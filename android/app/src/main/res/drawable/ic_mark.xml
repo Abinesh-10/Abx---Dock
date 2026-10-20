@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The AbxDock mark (web/icon.svg scaled ×0.7 around the centre) inside the adaptive icon's 66dp safe zone -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#ECEBE6" android:strokeWidth="2.8"
+        android:pathData="M43.5,33 h21 a10.5,10.5 0 0 1 10.5,10.5 v21 a10.5,10.5 0 0 1 -10.5,10.5 h-21 a10.5,10.5 0 0 1 -10.5,-10.5 v-21 a10.5,10.5 0 0 1 10.5,-10.5 z" />
+    <path android:fillColor="#ECEBE6"
+        android:pathData="M41.8,55.4 h4.1 a1.8,1.8 0 0 1 1.8,1.8 v4.1 a1.8,1.8 0 0 1 -1.8,1.8 h-4.1 a1.8,1.8 0 0 1 -1.8,-1.8 v-4.1 a1.8,1.8 0 0 1 1.8,-1.8 z" />
+    <path android:fillColor="#FF5B1F"
+        android:pathData="M51.95,55.4 h4.1 a1.8,1.8 0 0 1 1.8,1.8 v4.1 a1.8,1.8 0 0 1 -1.8,1.8 h-4.1 a1.8,1.8 0 0 1 -1.8,-1.8 v-4.1 a1.8,1.8 0 0 1 1.8,-1.8 z" />
+    <path android:fillColor="#ECEBE6"
+        android:pathData="M62.1,55.4 h4.1 a1.8,1.8 0 0 1 1.8,1.8 v4.1 a1.8,1.8 0 0 1 -1.8,1.8 h-4.1 a1.8,1.8 0 0 1 -1.8,-1.8 v-4.1 a1.8,1.8 0 0 1 1.8,-1.8 z" />
+</vector>

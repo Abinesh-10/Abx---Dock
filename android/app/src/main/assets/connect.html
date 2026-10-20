@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>AbxDock</title>
+<style>
+  :root { --bg: #0d0d0c; --panel: #161615; --line: #2a2a28; --ink: #f2f1ec; --dim: #8c8b86; --signal: #ff5b1f; color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 15px/1.45 "Google Sans", Roboto, system-ui, sans-serif; }
+  body { display: grid; place-items: center; padding: 24px 16px; }
+  main { width: min(440px, 100%); }
+  .mark { width: 44px; height: 44px; }
+  h1 { margin: 22px 0 4px; font-size: 26px; font-weight: 600; letter-spacing: -.02em; }
+  .status { display: flex; align-items: center; gap: 10px; color: var(--dim); min-height: 22px; }
+  .dots { display: inline-flex; gap: 4px; }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--signal); animation: blink 1.2s infinite ease-in-out; }
+  .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+  .idle .dots { display: none; }
+  @keyframes blink { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: none; } }
+  .msg { margin-top: 14px; padding: 11px 14px; border-radius: 12px; background: #2a1a10; color: #ffb08a; font-size: 13.5px; }
+  .msg:empty { display: none; }
+  .list { display: grid; gap: 10px; margin-top: 22px; }
+  .pc { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px;
+        background: var(--panel); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform .15s, border-color .2s; }
+  .pc:active { transform: scale(.985); border-color: var(--signal); }
+  .pc svg { width: 22px; height: 22px; flex: none; stroke: var(--ink); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .pc b { display: block; font-weight: 600; font-size: 16px; }
+  .pc span { color: var(--dim); font-size: 13px; }
+  .pc .go { margin-left: auto; color: var(--dim); }
+  .empty { margin-top: 22px; color: var(--dim); font-size: 13.5px; line-height: 1.7; }
+  .empty b { color: var(--ink); font-weight: 600; }
+  .row { display: flex; gap: 8px; margin-top: 26px; }
+  input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); font: inherit; outline: none; }
+  input:focus { border-color: var(--signal); }
+  button.btn { height: 46px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ink); color: #000; font: 600 14px/1 inherit; font-family: inherit; }
+  button.ghost { margin-top: 12px; width: 100%; background: transparent; color: var(--dim); border: 1px solid var(--line); }
+  .cap { margin-top: 26px; font: 500 11px ui-monospace, monospace; letter-spacing: .14em; color: var(--dim); text-transform: uppercase; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="mark" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#0d0d0c"/><rect x="18" y="18" width="60" height="60" rx="15" fill="none" stroke="#ecebe6" stroke-width="4"/><rect x="28" y="50" width="11" height="11" rx="2.6" fill="#ecebe6"/><rect x="42.5" y="50" width="11" height="11" rx="2.6" fill="#ff5b1f"/><rect x="57" y="50" width="11" height="11" rx="2.6" fill="#ecebe6"/></svg>
+  <h1>Find your PC</h1>
+  <div class="status" id="status"><span class="dots"><i></i><i></i><i></i></span><span id="statusText">Looking on Wi-Fi and USB…</span></div>
+  <div class="msg" id="msg"></div>
+  <div class="list" id="list"></div>
+  <div class="empty" id="empty" hidden>
+    Nothing yet. On the PC, open <b>AbxDock</b> (it lives in the tray). Then either put this device on the <b>same Wi-Fi or hotspot</b>,
+    or <b>plug it in by USB</b> with USB debugging on.
+  </div>
+  <div class="cap">Or type the address shown on the PC</div>
+  <div class="row"><input id="addr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"><button class="btn" id="go">Connect</button></div>
+  <button class="btn ghost" id="again">Scan again</button>
+</main>
+<script>
+  const $ = (s) => document.querySelector(s);
+  const N = window.AbxNative;
+  const saved = N ? N.savedFp() : '';
+  const msg = decodeURIComponent(location.hash.slice(1));
+  $('#msg').textContent = msg;
+  let scanning = false, timer = 0, autoTried = false;
+
+  const icon = (usb) => usb
+    ? '<svg viewBox="0 0 24 24"><path d="M12 3v14"/><path d="M9 6l3-3 3 3"/><path d="M7 10v2a2 2 0 0 0 2 2h3"/><path d="M17 8v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="19" r="2"/></svg>'
+    : '<svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>';
+
+  function scan() {
+    if (!N || scanning) return;
+    scanning = true; clearTimeout(timer);
+    $('#status').classList.remove('idle'); $('#statusText').textContent = 'Looking on Wi-Fi and USB…';
+    N.discover();
+  }
+
+  window.onPcs = (pcs, typed) => {
+    scanning = false;
+    $('#status').classList.add('idle');
+    // Our own PC (same certificate as last time): go straight back, cable first.
+    const mine = pcs.filter((p) => p.fp === saved).sort((a, b) => b.usb - a.usb)[0];
+    if (mine && !autoTried && !typed) { autoTried = true; $('#statusText').textContent = `Connecting to ${mine.host}…`; N.connect(JSON.stringify(mine)); return; }
+    $('#statusText').textContent = pcs.length ? (pcs.length === 1 ? 'Found 1 PC' : `Found ${pcs.length} PCs`) : (typed ? 'Nothing answered at that address' : 'No PC found yet');
+    $('#list').innerHTML = '';
+    for (const p of pcs) {
+      const b = document.createElement('button');
+      b.className = 'pc';
+      b.innerHTML = `${icon(p.usb)}<div><b></b><span>${p.usb ? 'USB cable' : 'Wi-Fi · ' + p.ip}</span></div><span class="go">›</span>`;
+      b.querySelector('b').textContent = p.host;
+      b.onclick = () => N.connect(JSON.stringify(p));
+      $('#list').appendChild(b);
+    }
+    $('#empty').hidden = pcs.length > 0;
+    if (!pcs.length && !typed) timer = setTimeout(scan, 4000);        // keep looking quietly
+  };
+
+  $('#again').onclick = () => { autoTried = true; scan(); };
+  const lookup = () => { const v = $('#addr').value.trim(); if (!v || !N) return; scanning = true; $('#status').classList.remove('idle'); $('#statusText').textContent = 'Checking ' + v + '…'; N.lookup(v); };
+  $('#go').onclick = lookup;
+  $('#addr').addEventListener('keydown', (e) => { if (e.key === 'Enter') lookup(); });
+  scan();
+</script>
+</body>
+</html>

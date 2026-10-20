@@ -1,0 +1,14 @@
+<Application x:Class="AbxDock.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnExplicitShutdown">
+  <Application.Resources>
+    <FontFamily x:Key="Display">Segoe UI Variable Display, Segoe UI</FontFamily>
+    <FontFamily x:Key="Text">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <SolidColorBrush x:Key="Ink" Color="#F2F1EC"/>
+    <SolidColorBrush x:Key="Dim" Color="#8C8B86"/>
+    <SolidColorBrush x:Key="Faint" Color="#3A3A38"/>
+    <SolidColorBrush x:Key="Signal" Color="#FF5B1F"/>
+  </Application.Resources>
+</Application>

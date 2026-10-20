@@ -1,0 +1,19 @@
+{
+  "name": "abxdock",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "start": "node dev-host.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
+    "@fontsource-variable/inter": "5.3.0",
+    "@fontsource-variable/noto-sans-tamil": "5.3.0",
+    "@fontsource-variable/nunito": "5.3.0",
+    "@fontsource-variable/outfit": "5.3.0",
+    "@phosphor-icons/web": "2.1.2"
+  }
+}

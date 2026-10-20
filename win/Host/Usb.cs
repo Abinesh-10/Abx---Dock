@@ -1,0 +1,63 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+namespace AbxDock.Host;
+
+/// <summary>
+/// USB docking: when an Android device with USB debugging is plugged in, forward its localhost:7878 to this PC
+/// (adb reverse). The app then reaches the PC over the cable — no Wi-Fi needed, lowest latency.
+/// Only runs if adb is installed (Android SDK platform-tools or on PATH).
+/// </summary>
+public static class Usb
+{
+    public static string Adb { get; private set; } = "";
+
+    static string FindAdb()
+    {
+        var c = new List<string>();
+        foreach (var v in new[] { "ANDROID_HOME", "ANDROID_SDK_ROOT" })
+            if (Environment.GetEnvironmentVariable(v) is { Length: > 0 } sdk) c.Add(Path.Combine(sdk, "platform-tools", "adb.exe"));
+        c.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk", "platform-tools", "adb.exe"));
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')) if (dir != "") c.Add(Path.Combine(dir, "adb.exe"));
+        return c.FirstOrDefault(File.Exists) ?? "";
+    }
+
+    static async Task<string> Run(string args)
+    {
+        using var p = Process.Start(new ProcessStartInfo(Adb, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
+        var output = await p.StandardOutput.ReadToEndAsync();
+        await p.WaitForExitAsync();
+        return output;
+    }
+
+    public static void Start()
+    {
+        Adb = FindAdb();
+        if (Adb == "") return;
+        _ = Task.Run(async () =>
+        {
+            var linked = new HashSet<string>();
+            while (true)
+            {
+                try
+                {
+                    var now = (await Run("devices")).Split('\n').Skip(1)
+                        .Select(l => l.Trim().Split('\t')).Where(p => p.Length == 2 && p[1] == "device").Select(p => p[0]).ToHashSet();
+                    foreach (var serial in now.Except(linked).ToList())
+                    {
+                        await Run($"-s {serial} reverse tcp:{Server.HttpPort} tcp:{Server.HttpPort}");
+                        linked.Add(serial);
+                        Activity.Raise("phone", "USB device ready");
+                    }
+                    linked.IntersectWith(now);
+                }
+                catch { }
+                await Task.Delay(4000);
+            }
+        });
+    }
+}

@@ -1,0 +1,11 @@
+// AbxDock for Android. Framework APIs only (no AndroidX), so the APK stays tiny and builds offline.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath "com.android.tools.build:gradle:8.11.0"
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.20"
+    }
+}
