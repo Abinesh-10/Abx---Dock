@@ -581,7 +581,7 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 .lyr p.on .w { color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat; background-size: 100% 100%;
   background-image: linear-gradient(90deg, var(--ly, var(--sb-fg)) calc(var(--x, -10000) * 1px - .45em), color-mix(in srgb, var(--ly, var(--sb-fg)) 32%, transparent) calc(var(--x, -10000) * 1px + .45em));
   transition: none; }
-.lyr p.on .w.hot { filter: drop-shadow(0 0 calc(.12em + .28em * var(--g, 0)) color-mix(in srgb, var(--ly, var(--sb-fg)) calc(var(--g, 0) * 62%), transparent)); }
+.lyr p.on .w.hot { filter: drop-shadow(0 0 .1em color-mix(in srgb, var(--ly, var(--sb-fg)) calc(var(--g, 0) * 70%), transparent)) drop-shadow(0 0 .38em color-mix(in srgb, var(--ly, var(--sb-fg)) calc(var(--g, 0) * 55%), transparent)); }   /* a held word lights from within: a soft halo that follows the letters, no box */
 .lyr.snap p, .lyr.snap .lyr-in { transition: none !important; }
 
 .lyr p.gap { display: flex; align-items: center; justify-content: center; gap: .5em; height: 2.2em; padding: 0; transition: opacity .55s ease; }

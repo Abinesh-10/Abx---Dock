@@ -92,10 +92,12 @@
         lift = rise * rise * (3 - 2 * rise);
       }
       put(s, '_a', lift, 0.002);
-      // glow only for held words: in while held, out softly after
-      const held = clamp((w.d - 0.45) / 1.0);
+      // glow only for words the singer really holds ("Youuuu"): it swells in while the note is held, and melts away after
       let g = 0;
-      if (held > 0 && p > w.t - 0.1) g = held * smooth((p - w.t + 0.1) / 0.35) * (1 - smooth((p - (w.t + w.d)) / 0.7));
+      if (w.d >= 0.8) {
+        const peak = 0.55 + 0.45 * clamp((w.d - 0.8) / 1.4);
+        g = peak * smooth((p - w.t - 0.2) / Math.min(1.1, w.d * 0.6)) * (1 - smooth((p - (w.t + w.d)) / 0.7));
+      }
       put(s, '_g', g, 0.004);
       const hot = g > 0.01;
       if (s._hot !== hot) { s._hot = hot; s.classList.toggle('hot', hot); }
