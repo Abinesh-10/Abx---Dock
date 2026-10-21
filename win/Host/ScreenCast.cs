@@ -28,6 +28,8 @@ public static class ScreenCast
         public readonly System.Threading.Channels.Channel<(byte[] data, WebSocketMessageType type)> Out =
             System.Threading.Channels.Channel.CreateUnbounded<(byte[], WebSocketMessageType)>(new() { SingleReader = true });
         public int Queued;
+        public int BehindCount;
+        public DateTime BehindAt;
     }
     static readonly ConcurrentDictionary<WebSocket, Viewer> Viewers = new();
     static readonly object Gate = new();
@@ -38,7 +40,16 @@ public static class ScreenCast
     static int gopBytes;
     const int MaxQueued = 6;                 // more than this waiting for one phone = it's behind
     const int WarmSeconds = 45;              // encoder keeps running this long after the last viewer leaves
-    public static int Fps { get; set; } = 60;
+
+    // Quality steps, best first: frame rate and bitrate. A phone on the cable starts at the top, one on Wi-Fi a step down,
+    // one far away (Tailscale, mobile data) at the bottom. If a viewer keeps falling behind, everyone moves one step down
+    // (the encoder restarts at the lower setting) instead of the picture stuttering; it goes back up when someone joins fresh.
+    static readonly (int fps, int mbps)[] Levels = { (60, 16), (60, 9), (45, 6), (30, 3) };
+    static int level = 1;
+    static DateTime levelAt = DateTime.MinValue;
+    public static int Fps => Levels[level].fps;
+    public static int Mbps => Levels[level].mbps;
+    static int StartLevel(string q) => q switch { "usb" => 0, "remote" or "tailscale" => 3, _ => 1 };
 
     static (int w, int h, int x, int y) Screen()
     {
@@ -46,13 +57,16 @@ public static class ScreenCast
         return (b.Width, b.Height, b.X, b.Y);
     }
 
-    public static async Task Serve(WebSocket ws)
+    public static async Task Serve(WebSocket ws, string q = "")
     {
         var v = new Viewer { Ws = ws };
         stopLater?.Cancel();
+        // The first viewer (or one joining a stopped encoder) sets the starting step from how it is connected.
+        bool idle = Viewers.IsEmpty;
+        if (idle) { var want = StartLevel(q); if (want != level) { level = want; Stop(); } levelAt = DateTime.UtcNow; }
         var (w, h, _, _) = Screen();
         _ = Sender(v);
-        Enqueue(v, JsonSerializer.SerializeToUtf8Bytes(new { t = "screen", w, h, fps = Fps }), WebSocketMessageType.Text);
+        Enqueue(v, JsonSerializer.SerializeToUtf8Bytes(new { t = "screen", w, h, fps = Fps, mbps = Mbps, level }), WebSocketMessageType.Text);
         lock (Gop)
         {
             // the picture as it is right now: the last keyframe and everything since
@@ -133,12 +147,13 @@ public static class ScreenCast
     static Process Launch(string exe, string enc)
     {
         // Low latency, no B-frames, a keyframe every second (with SPS/PPS repeated): what a joining phone is replayed.
+        int m = Mbps;
         var codec = enc switch
         {
-            "h264_nvenc" => "-c:v h264_nvenc -preset p1 -tune ull -zerolatency 1 -delay 0 -rc cbr -b:v 12M -bufsize 2M",
-            "h264_qsv" => "-c:v h264_qsv -preset veryfast -low_delay_brc 1 -b:v 12M",
-            "h264_amf" => "-c:v h264_amf -usage ultralowlatency -quality speed -rc cbr -b:v 12M",
-            _ => "-c:v h264_mf -hw_encoding 1 -scenario display_remoting -b:v 12M",
+            "h264_nvenc" => $"-c:v h264_nvenc -preset p1 -tune ull -zerolatency 1 -delay 0 -rc cbr -b:v {m}M -bufsize {Math.Max(1, m / 6.0):0.#}M",
+            "h264_qsv" => $"-c:v h264_qsv -preset veryfast -low_delay_brc 1 -b:v {m}M",
+            "h264_amf" => $"-c:v h264_amf -usage ultralowlatency -quality speed -rc cbr -b:v {m}M",
+            _ => $"-c:v h264_mf -hw_encoding 1 -scenario display_remoting -b:v {m}M",
         };
         var args = $"-hide_banner -loglevel error -filter_complex ddagrab=0:framerate={Fps}:draw_mouse=1 {codec} -bf 0 -g {Fps} " +
                    "-bsf:v h264_metadata=aud=insert,dump_extra=freq=keyframe -f h264 pipe:1";
@@ -205,11 +220,29 @@ public static class ScreenCast
             foreach (var v in Viewers.Values)
             {
                 if (v.NeedKey && !key) continue;
-                if (!key && Volatile.Read(ref v.Queued) > MaxQueued) { v.NeedKey = true; continue; }   // this phone is behind: skip to the next keyframe
+                if (!key && Volatile.Read(ref v.Queued) > MaxQueued) { v.NeedKey = true; Behind(v); continue; }   // this phone is behind: skip to the next keyframe
                 v.NeedKey = false;
                 Enqueue(v, frame, WebSocketMessageType.Binary);
             }
         }
+    }
+
+    // A viewer that falls behind four times within eight seconds can't take this quality: step everyone down one level.
+    static void Behind(Viewer v)
+    {
+        var now = DateTime.UtcNow;
+        if (now - v.BehindAt > TimeSpan.FromSeconds(8)) v.BehindCount = 0;
+        v.BehindAt = now;
+        if (++v.BehindCount < 4 || level >= Levels.Length - 1 || now - levelAt < TimeSpan.FromSeconds(6)) return;
+        v.BehindCount = 0; level++; levelAt = now;
+        Notice($"Screen: slower link, now {Fps} fps at {Mbps} Mbps");
+        _ = Task.Run(() =>
+        {
+            Stop();
+            var hdr = JsonSerializer.SerializeToUtf8Bytes(new { t = "screen", w = Screen().w, h = Screen().h, fps = Fps, mbps = Mbps, level });
+            foreach (var vw in Viewers.Values) { vw.NeedKey = true; Enqueue(vw, hdr, WebSocketMessageType.Text); }
+            Ensure();
+        });
     }
 
     static void Enqueue(Viewer v, byte[] bytes, WebSocketMessageType type)

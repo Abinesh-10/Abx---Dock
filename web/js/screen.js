@@ -8,17 +8,26 @@ const g = cv.getContext('2d', { alpha: false, desynchronized: true });
 let ws = null, dec = null, waitKey = true, ts = 0, size = null, retry = 0, timer = 0, live = false, linger = 0;
 const early = [];                       // frames that arrive while the decoder is still being set up
 let codecOk = store.get('abx.codec');
+let shown = 0, dropped = 0, statT = 0, noPic = 0;
+// What this phone sees is written to the PC (diag.log), so a stream that won't play can be diagnosed without a cable.
+const diag = (tag, data) => { try { api('diag', { tag, ...data }).catch(() => {}); } catch {} };
+// How the phone reaches the PC decides how much video it can take: cable, Wi-Fi, or far away (Tailscale).
+const quality = () => (native?.route?.() === 'tailscale' ? 'remote' : native?.route?.() === 'usb' ? 'usb' : 'wifi');
 
 export function startScreen() {
   live = true;
   clearTimeout(linger);
-  if (!('VideoDecoder' in window)) { say('Live screen needs the AbxDock app (a secure, pinned connection).'); return; }
+  if (!('VideoDecoder' in window)) {
+    say('This phone’s browser can’t play the live screen (it needs a secure connection). Open it in the AbxDock app.');
+    diag('novd', { secure: window.isSecureContext, proto: location.protocol, host: location.host });
+    return;
+  }
   if (ws && ws.readyState <= 1) return;         // still streaming from a moment ago: the picture is already live
   open();
 }
 // Leaving the view keeps the stream for a little while, so coming straight back is instant.
 export function stopScreen() {
-  live = false; clearTimeout(timer); clearTimeout(linger);
+  live = false; clearTimeout(timer); clearTimeout(linger); clearInterval(statT);
   setFull(false);
   linger = setTimeout(close, 20000);
 }
@@ -34,24 +43,35 @@ function say(t) { hint.textContent = t; hint.hidden = !t; }
 function open() {
   say('Connecting to the PC screen…');
   waitKey = true;
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/screen?t=${S.token}`);
+  noPic = 0; shown = 0; dropped = 0;
+  const q = quality();
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/screen?t=${S.token}&q=${q}`);
+  diag('open', { q, secure: window.isSecureContext, proto: location.protocol, route: native?.route?.() || '' });
+  clearInterval(statT);
+  statT = setInterval(() => {
+    if (!live) return;
+    if (shown) { diag('stat', { fps: Math.round(shown / 2), dropped, q: dec?.decodeQueueSize || 0 }); noPic = 0; }
+    else if (++noPic >= 2) { say('Waiting for the picture… (tap the PC screen view again if it stays blank)'); diag('nopic', { ws: ws?.readyState, dec: dec?.state || 'none' }); }
+    shown = 0; dropped = 0;
+  }, 2000);
   ws.binaryType = 'arraybuffer';
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') {
       const m = JSON.parse(e.data);
-      if (m.t === 'screen') { size = m; cv.width = m.w; cv.height = m.h; setup(); }
+      if (m.t === 'screen') { size = m; cv.width = m.w; cv.height = m.h; setup(); diag('hdr', { w: m.w, h: m.h, fps: m.fps, mbps: m.mbps, level: m.level }); }
       return;
     }
     const b = new Uint8Array(e.data);
     const key = b[0] === 1;
     if (!dec || dec.state !== 'configured') { if (key) early.length = 0; if (key || early.length) early.push(b); return; }
     if (waitKey && !key) return;
-    if (dec.decodeQueueSize > 3 && !key) return;             // the phone is behind: drop until it catches up
+    if (dec.decodeQueueSize > 3 && !key) { dropped++; return; }             // the phone is behind: drop until it catches up
     waitKey = false;
     feed(b, key);
   };
   ws.onopen = () => { retry = 0; };
-  ws.onclose = () => { if (live) timer = setTimeout(open, Math.min(4000, 500 * ++retry)); say('Reconnecting…'); };
+  ws.onclose = (e) => { diag('close', { code: e.code, live }); if (live) timer = setTimeout(open, Math.min(4000, 500 * ++retry)); say('Reconnecting…'); };
+  ws.onerror = () => diag('wserr', {});
 }
 
 function feed(b, key) {
@@ -61,8 +81,8 @@ function feed(b, key) {
 async function setup() {
   if (dec && dec.state !== 'closed') dec.close();
   dec = new VideoDecoder({
-    output: (frame) => { g.drawImage(frame, 0, 0, cv.width, cv.height); frame.close(); if (!hint.hidden) say(''); },
-    error: () => { waitKey = true; setTimeout(setup, 300); },
+    output: (frame) => { g.drawImage(frame, 0, 0, cv.width, cv.height); frame.close(); shown++; if (!hint.hidden) say(''); },
+    error: (e) => { diag('decerr', { msg: String(e?.message || e) }); waitKey = true; setTimeout(setup, 300); },
   });
   // High profile; the stream carries its own SPS/PPS (Annex B), so no description is needed.
   // The codec that worked last time is configured straight away, with no probing.
@@ -76,12 +96,13 @@ async function setup() {
   for (const codec of ['avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D4028', 'avc1.42E01F']) {
     try {
       if ((await VideoDecoder.isConfigSupported(cfg(codec))).supported) {
-        codecOk = codec; store.set('abx.codec', codec);
+        codecOk = codec; store.set('abx.codec', codec); diag('codec', { codec });
         go(codec); return;
       }
     } catch {}
   }
   say('This phone can’t decode the PC’s video.');
+  diag('nocodec', {});
 }
 
 // ---------------------------------------------------------------- touch → PC mouse

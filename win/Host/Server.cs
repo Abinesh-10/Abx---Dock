@@ -299,7 +299,7 @@ public static class Server
         {
             if (!Store.D.tokens.Contains(ctx.Request.Query["t"].ToString())) { ctx.Response.StatusCode = 401; return; }
             using var sws = await ctx.WebSockets.AcceptWebSocketAsync();
-            await ScreenCast.Serve(sws);
+            await ScreenCast.Serve(sws, ctx.Request.Query["q"].ToString());
             return;
         }
 
@@ -475,6 +475,18 @@ public static class Server
                     await Reply(ctx, 200, new { msg });
                     return;
                 }
+            // What the phone's screen view sees, appended to a log on the PC (so a problem can be read without a cable).
+            case "/api/diag" when post:
+                try
+                {
+                    var f = Path.Combine(Paths.Data, "diag.log");
+                    if (File.Exists(f) && new FileInfo(f).Length > 300_000) File.Delete(f);
+                    var line = $"{DateTime.Now:HH:mm:ss} {ctx.Connection.RemoteIpAddress} {(await Body(ctx)).GetRawText()}";
+                    File.AppendAllText(f, line + "\n");
+                }
+                catch { }
+                await Reply(ctx, 204);
+                return;
             case "/api/phone/poll":
                 await Reply(ctx, 200, await PhoneHub.Poll(tok, ctx.RequestAborted));
                 return;
