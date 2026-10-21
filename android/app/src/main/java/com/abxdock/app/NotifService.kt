@@ -2,6 +2,9 @@ package com.abxdock.app
 
 import android.app.Notification
 import android.app.RemoteInput
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -50,6 +53,12 @@ class NotifService : NotificationListenerService() {
         poller = Thread({ pollLoop() }, "abx-notif-poll").apply { isDaemon = true; start() }
         mediaThread = Thread({ mediaLoop() }, "abx-media").apply { isDaemon = true; start() }
         runCatching { registerReceiver(batReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
+        runCatching {
+            registerReceiver(btReceiver, IntentFilter().apply {
+                addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
+                addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            })
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -57,6 +66,7 @@ class NotifService : NotificationListenerService() {
         poller?.interrupt()
         mediaThread?.interrupt()
         runCatching { unregisterReceiver(batReceiver) }
+        runCatching { unregisterReceiver(btReceiver) }
     }
 
     // ---- the phone's battery, for the PC's notch ----
@@ -81,6 +91,33 @@ class NotifService : NotificationListenerService() {
         PcLink.call(this, "POST", "api/phone/status", JSONObject().put("bat", batPct).put("charging", batCharging))
     }
 
+    // ---- earbuds connected to this phone, and their charge (what Android hears from them over Bluetooth) ----
+    private var budsSig = "?"
+    private var budsAt = 0L
+    private val btReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { out.execute { Thread.sleep(1500); sendBuds(true) } }   // a moment for the level to arrive
+    }
+    private fun sendBuds(force: Boolean = false) {
+        if (android.os.Build.VERSION.SDK_INT >= 31 && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return
+        val arr = JSONArray()
+        runCatching {
+            for (d in adapter.bondedDevices) {
+                val connected = runCatching { d.javaClass.getMethod("isConnected").invoke(d) as Boolean }.getOrDefault(false)
+                if (!connected || d.bluetoothClass?.majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) continue
+                val level = runCatching { d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int }.getOrDefault(-1)
+                if (level !in 0..100) continue
+                val name = runCatching { d.alias }.getOrNull() ?: d.name ?: "Earbuds"
+                arr.put(JSONObject().put("name", name).put("level", level))
+            }
+        }
+        val sig = arr.toString()
+        val now = SystemClock.elapsedRealtime()
+        if (!force && sig == budsSig && now - budsAt < 120_000) return
+        budsSig = sig; budsAt = now
+        PcLink.call(this, "POST", "api/phone/status", JSONObject().put("buds", arr))
+    }
+
     // ---- what this phone is playing ----
     private var mediaThread: Thread? = null
     @Volatile private var controller: MediaController? = null
@@ -96,6 +133,7 @@ class NotifService : NotificationListenerService() {
         while (listening) {
             runCatching { pollMedia(msm, me) }
             if (SystemClock.elapsedRealtime() - batSentAt > 120_000) out.execute { sendBattery() }      // the PC may have restarted
+            if (SystemClock.elapsedRealtime() - budsAt > 60_000) out.execute { sendBuds() }
             sleep(2000)
         }
     }

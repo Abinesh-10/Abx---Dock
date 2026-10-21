@@ -410,6 +410,13 @@ class Bridge(private val a: MainActivity) {
         uri
     }.getOrNull()
 
+    /** Earbuds' charge needs Android's "Nearby devices" permission (Android 12+). */
+    @JavascriptInterface fun budsAllowed(): Boolean = android.os.Build.VERSION.SDK_INT < 31 ||
+        a.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    @JavascriptInterface fun askBuds() {
+        if (android.os.Build.VERSION.SDK_INT >= 31) a.runOnUiThread { a.requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 9) }
+    }
+
     /** The clipboard text, for the PC bridge. Android only lets the app in front read it. */
     @JavascriptInterface fun getClip(): String {
         var out = ""

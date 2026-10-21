@@ -47,6 +47,11 @@ public static class PhoneHub
     public static void Status(string token, JsonElement b)
     {
         Phones.GetOrAdd(token, _ => new Phone());
+        // earbuds connected to the phone: [{ name, level }]
+        if (b.TryGetProperty("buds", out var bl) && bl.ValueKind == JsonValueKind.Array)
+            Buds.FromPhone(bl.EnumerateArray()
+                .Where(x => x.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && x.TryGetProperty("level", out var l) && l.ValueKind == JsonValueKind.Number)
+                .Select(x => new Bud(Trim(x.GetProperty("name").GetString(), 40), Math.Clamp(x.GetProperty("level").GetInt32(), 0, 100), "phone")).Take(4).ToList());
         if (b.TryGetProperty("bat", out var l) && l.ValueKind == JsonValueKind.Number)
         {
             int level = Math.Clamp(l.GetInt32(), 0, 100); bool ch = b.TryGetProperty("charging", out var c) && c.ValueKind == JsonValueKind.True;

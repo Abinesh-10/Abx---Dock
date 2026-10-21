@@ -50,6 +50,7 @@ public sealed class NotchController : IDisposable
         toasts.Gone += id => h.Post(new { t = "toast-gone", id });
         PhoneHub.Posted += OnPhoneNotif;
         PhoneHub.Removed += OnPhoneGone;
+        Buds.Changed += list => ui.InvokeAsync(() => h.Post(new { t = "buds", list }));
         PhoneHub.Battery += (lv, ch) => ui.InvokeAsync(() => h.Post(new { t = "pbat", level = lv, charging = ch, name = Server.PhoneName }));
         battery = Battery.Read();
 
@@ -149,6 +150,7 @@ public sealed class NotchController : IDisposable
         var (lv, mu) = vol.Get();
         h.Post(new { t = "vol", level = lv, muted = mu, hud = false });
         h.Post(new { t = "phone", count = Server.PhoneCount, name = Server.PhoneName });
+        h.Post(new { t = "buds", list = Buds.All, quiet = true });
         if (PhoneHub.PhoneBattery is { } pb) h.Post(new { t = "pbat", level = pb.level, charging = pb.charging, name = Server.PhoneName });
         if (Recorder.Recording) OnRec(true);
         await PushShelf();

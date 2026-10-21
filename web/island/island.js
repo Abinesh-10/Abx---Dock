@@ -823,6 +823,37 @@ function renderBattery() {
   $('.batt-ic b', el).style.width = Math.max(6, b.level) + '%';
 }
 
+// Earbuds: the lowest of the connected ones on the chip; a buds that connects says hello with its charge.
+let budsKnown = null;
+function onBuds(list, quiet) {
+  const el = $('#buds');
+  el.classList.toggle('none', !list.length);
+  if (list.length) {
+    const b = list.reduce((a, c) => (c.level < a.level ? c : a));
+    el.title = list.map((x) => `${x.name} ${x.level}%${x.via === 'phone' ? ' (phone)' : ''}`).join(' · ');
+    el.classList.toggle('low', b.level <= 20);
+    $('.batt-v', el).textContent = b.level + '%';
+    $('.batt-ic b', el).style.width = Math.max(6, b.level) + '%';
+  }
+  const names = new Set(list.map((x) => x.name));
+  if (budsKnown && !quiet) {
+    const fresh = list.find((x) => !budsKnown.has(x.name));
+    if (fresh) showBudsNotice(fresh);
+  }
+  budsKnown = names;
+}
+function showBudsNotice(b) {
+  const el = $('.v-notice');
+  el.style.setProperty('--n', b.level <= 20 ? '#ff453a' : '#f5f5f7');
+  $('.n-ic').className = 'ph-fill n-ic ph-headphones';
+  $('.n-t').textContent = b.name;
+  $('.n-right').innerHTML = `${b.level}%<span class="mini-batt"><b style="width:${b.level}%"></b></span>`;
+  noticeWidth = Math.round(Math.max(270, Math.min(420, $('.n-left').scrollWidth + 130)) / 4) * 4;
+  el.style.setProperty('--nw', noticeWidth + 'px');
+  notice = { until: Date.now() + 3200, url: '' };
+  refresh();
+}
+
 // The phone's battery, beside the PC's: shown while the phone is linked and reporting (red when low, green when charging).
 let pbatWarned = 0;
 function renderPhoneBattery() {
@@ -1187,6 +1218,7 @@ window.chrome?.webview?.addEventListener('message', (e) => {
       if (m.plugChanged && m.plugged && m.present) showCharging();
       break;
     case 'phone': S.phones = m.count; S.phoneName = m.name || ''; renderTray(); renderPhoneBattery(); break;
+    case 'buds': onBuds(m.list || [], m.quiet); break;
     case 'pbat': S.pbat = m.level < 0 ? null : { level: m.level, charging: m.charging }; renderPhoneBattery(); break;
     case 'sending': onSending(m.files || []); break;
     case 'todos': S.todos = (m.items || []).filter((t) => !t.done); renderTodos(); break;

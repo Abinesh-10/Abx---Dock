@@ -34,7 +34,7 @@ public static class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.8.1";
+    public const string AppVersion = "0.8.2";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -129,7 +129,8 @@ public static class Server
             }
         });
         _ = Task.Run(Beacon);
-        Clip.Start(); Presence.Start(); Game.Start(); _ = Task.Run(VitalsLoop);
+        Clip.Start(); Presence.Start(); Game.Start(); Buds.Start(); _ = Task.Run(VitalsLoop);
+        Buds.Changed += list => Broadcast(new { t = "buds", list });
         Game.Changed += name =>
         {
             Broadcast(new { t = "game", on = name != "", name });
@@ -273,6 +274,7 @@ public static class Server
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "now", n.active, n.title, n.artist, n.album, n.app, n.status, n.playing, n.pos, n.dur, n.art }));
         try { await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "running", ids = Wins.RunningApps() })); } catch { }
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "game", on = Game.Name != "", name = Game.Name }));
+        await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "buds", list = Buds.All }));
         var buf = new byte[8192];
         var msg = new MemoryStream();
         try
@@ -575,6 +577,9 @@ public static class Server
                     return;
                 }
             // frames per second need Windows' permission (once); this asks for it, on the PC
+            case "/api/buds":
+                await Reply(ctx, 200, Buds.All);
+                return;
             case "/api/fps":
                 await Reply(ctx, 200, new { status = Fps.Status, tool = Fps.Tool() != "" });
                 return;

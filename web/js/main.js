@@ -17,6 +17,7 @@ import { emitGame, previewGame, fpsState, fpsAllow } from './game.js';
 import './clip.js';
 import './cardui.js';
 import './phonestatus.js';
+import './buds.js';
 
 mountMarks();
 const ACCENTS = { signal: '#ff5b1f', amber: '#f4b400', mint: '#2fd49a', cobalt: '#4470ff', bone: '#e6e1d3' };
@@ -311,6 +312,19 @@ function syncNotif() {
   $('#notifSub').textContent = needsModule() ? 'One-time: AbxDock adds this from your PC, then asks to update'
     : on ? 'Reply or dismiss them from the Dynamic Island' : 'Show this phone’s notifications in the PC’s Dynamic Island';
 }
+// Earbuds connected to the phone: Android asks once for "Nearby devices".
+function syncBuds() {
+  if (!native?.budsAllowed) return;
+  const on = native.budsAllowed();
+  $('#budsRow').hidden = false;
+  $('#budsBtn').textContent = on ? 'On' : 'Allow';
+  $('#budsBtn').classList.toggle('on', on);
+  $('#budsSub').textContent = on ? 'Their charge shows on the PC and here, within a minute' : 'Show their charge on the PC and here';
+}
+$('#budsBtn').onclick = () => { if (!native.budsAllowed()) native.askBuds(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBuds(); });
+setInterval(() => { if (!$('#settings').hidden) syncBuds(); }, 1500);
+syncBuds();
 $('#notifBtn').onclick = () => (needsModule() ? native.installFull() : native?.openNotifAccess?.());
 let resumeSetup = false;          // back from "Install unknown apps" with it allowed: carry on by itself
 document.addEventListener('visibilitychange', () => {

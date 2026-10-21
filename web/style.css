@@ -941,3 +941,13 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
   .cu-acts button { height: 40px; border-radius: 13px; }
   .cu-lines button { padding: 7px 12px; font-size: 14px; }
 }
+
+/* earbuds' charge, in the header (from the PC: buds on the PC or on this phone) */
+.buds-chip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 15px; background: var(--sunk); border: 1px solid var(--line);
+  font: 500 12px var(--mono); color: var(--text); font-variant-numeric: tabular-nums; animation: budsIn .5s var(--ease) both; }
+.buds-chip .ph-fill { font-size: 15px; color: var(--dim); }
+.buds-chip .mb { position: relative; width: 22px; height: 11px; border: 1.3px solid var(--dim); border-radius: 3.5px; padding: 1.2px; }
+.buds-chip .mb::after { content: ""; position: absolute; right: -3.5px; top: 2.8px; width: 1.8px; height: 3.4px; border-radius: 0 1px 1px 0; background: var(--dim); }
+.buds-chip .mb i { display: block; height: 100%; border-radius: 1.5px; background: var(--text); transition: width .6s var(--ease); }
+.buds-chip.low .mb i { background: #ff453a; }
+@keyframes budsIn { from { opacity: 0; transform: scale(.9); } }
