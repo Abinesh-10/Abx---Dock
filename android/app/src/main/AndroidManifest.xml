@@ -39,6 +39,21 @@
             </intent-filter>
         </activity>
 
+        <!-- "Send to PC" in the share sheet: text goes to the PC's clipboard (see ShareActivity.kt). -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="Send to PC"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <!-- Android's answer to a self-update (see Installer.kt). -->
         <receiver android:name=".Installer$Status" android:exported="false" />
         <!-- The notification listener is only in the "full" build: src/full/AndroidManifest.xml -->

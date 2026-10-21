@@ -23,6 +23,30 @@ public static class Media
     static double lastPos; static DateTime lastAt; static bool lastPlaying; static int jump;
     public static event Action<NowPlaying> Changed;      // fires on any change, and every ~5 s while playing to resync clocks
 
+    // ---- music playing on the paired phone (its media session, read by the app's notification service) ----
+    sealed record PhoneTrack(bool active, string title, string artist, string album, string app, bool playing, double pos, double dur, DateTime at, string artKey);
+    static PhoneTrack phone;
+    static byte[] phoneArt; static string phoneArtType = "image/jpeg";
+    /// <summary>"pc" or "phone": where the song now shown is actually playing (controls go there).</summary>
+    public static string Source { get; private set; } = "pc";
+
+    public static void FromPhone(System.Text.Json.JsonElement b)
+    {
+        string S(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
+        double D(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetDouble() : 0;
+        bool Flag(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
+        if (!Flag("active")) { phone = null; return; }
+        var artKey = S("artKey");
+        var art = S("art");
+        if (art.Length > 0 && art.Length < 600_000) { try { phoneArt = Convert.FromBase64String(art); phoneArtType = phoneArt.Length > 0 && phoneArt[0] == 0x89 ? "image/png" : "image/jpeg"; } catch { } }
+        else if (artKey == "") phoneArt = null;
+        var (title, artist) = Tidy(S("title"), S("artist"));
+        phone = new PhoneTrack(true, title, artist, S("album"), S("app"), Flag("playing"), D("pos"), D("dur"), DateTime.UtcNow, artKey);
+    }
+
+    static bool PhoneIsTheSource(NowPlaying pc) =>
+        phone is { active: true } p && DateTime.UtcNow - p.at < TimeSpan.FromSeconds(25) && !pc.playing && (p.playing || !pc.active);
+
     public static async Task Start()
     {
         if (Environment.GetEnvironmentVariable("ABXDOCK_DEMO") == "1") { Demo(); return; }
@@ -134,6 +158,20 @@ public static class Media
                 pb.PlaybackStatus.ToString(), playing, Math.Max(0, pos), Math.Max(0, dur),
                 p.Thumbnail != null && artKey == key ? Apps.Fnv(key) : "");
         }
+        Source = "pc";
+        if (PhoneIsTheSource(n))
+        {
+            var ph = phone;
+            double ppos = ph.pos + (ph.playing ? (DateTime.UtcNow - ph.at).TotalSeconds : 0);
+            if (ph.dur > 0) ppos = Math.Min(ppos, ph.dur);
+            var pkey = $"phone|{ph.title}|{ph.artist}|{ph.album}|{ph.artKey}";
+            if (phoneArt != null) { Art = phoneArt; ArtType = phoneArtType; artKey = pkey; }
+            var nowPos = Math.Max(0, ppos);
+            if (lastAt != default && ph.playing == lastPlaying && Math.Abs(nowPos - (lastPos + (ph.playing ? (DateTime.UtcNow - lastAt).TotalSeconds : 0))) > 1.0) jump++;
+            lastPos = nowPos; lastAt = DateTime.UtcNow; lastPlaying = ph.playing;
+            n = new(true, ph.title, ph.artist, ph.album, ph.app, ph.playing ? "Playing" : "Paused", ph.playing, nowPos, Math.Max(0, ph.dur), phoneArt != null ? Apps.Fnv(pkey) : "");
+            Source = "phone";
+        }
         Current = n;
         var newSig = $"{n.active}|{n.title}|{n.artist}|{n.album}|{n.app}|{n.status}|{n.dur}|{n.art}|{Math.Round(n.pos / 5)}|{jump}";
         if (newSig != sig) { sig = newSig; Changed?.Invoke(n); }
@@ -156,11 +194,12 @@ public static class Media
     }
 
     // ---- control from the Island ----
-    public static async Task Toggle() { var s = manager?.GetCurrentSession(); if (s != null) await s.TryTogglePlayPauseAsync(); }
-    public static async Task Next() { var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipNextAsync(); }
-    public static async Task Prev() { var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipPreviousAsync(); }
+    public static async Task Toggle() { if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "toggle" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TryTogglePlayPauseAsync(); }
+    public static async Task Next() { if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "next" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipNextAsync(); }
+    public static async Task Prev() { if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "prev" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipPreviousAsync(); }
     public static async Task Seek(double seconds)
     {
+        if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "seek", v = seconds }); return; }
         var s = manager?.GetCurrentSession();
         if (s != null) await s.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(Math.Max(0, seconds)).Ticks);
     }

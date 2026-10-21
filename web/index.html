@@ -294,6 +294,7 @@
         <button class="gh"><i class="ph ph-game-controller"></i><b>Game mode</b><em>Song and PC vitals while you play</em><i class="ph ph-caret-down chev"></i></button>
         <div class="gb"><div class="gi">
           <div class="row"><span>Game mode<small class="row-sub">Auto shows it when a game starts on the PC</small></span><div class="seg" id="segGame"><button data-v="auto">Auto</button><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+          <div class="row"><span>Frame rate (FPS)<small class="row-sub" id="fpsSub">Reads frames from the game; Windows asks once</small></span><button class="key" id="fpsBtn">Allow</button></div>
           <div class="row"><span>Preview<small class="row-sub">See it now, with this PC's live numbers</small></span><button class="key" id="gameNow"><i class="ph ph-gauge"></i>Show</button></div>
         </div></div>
       </section>
@@ -321,6 +322,7 @@
         <div class="gb"><div class="gi">
           <div class="row"><span>Paired PC</span><span class="mono" id="hostName">&mdash;</span></div>
           <div class="row" id="aboutRow" hidden><span>Connected over</span><span class="mono" id="aboutTxt">&mdash;</span></div>
+          <div class="row" id="updRow" hidden><span>App update<small class="row-sub" id="updSub">A newer AbxDock is on your PC</small></span><button class="key acc" id="updBtn">Update</button></div>
           <div class="row"><span>This PC</span><button class="key warn" id="forget">Unpair</button></div>
         </div></div>
       </section>
@@ -410,6 +412,7 @@
       <div class="sb-card sb-widget" id="sbWidget"></div>
     </section>
   </div>
+  <section class="sb-game" id="sbGame" aria-hidden="true"></section>
   <div class="sb-dots" id="sbDots"><i></i><i></i><i></i></div>
 </div>
 

@@ -11,7 +11,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 // ------------------------------------------------------------------ state
 const S = {
   now: { active: false }, nowAt: 0, lastPlaying: 0, lyrics: null, lyricIdx: -1,
-  battery: { present: false, level: 100, plugged: false }, vol: { level: 0, muted: false }, bright: 0,
+  battery: { present: false, level: 100, plugged: false }, pbat: null, vol: { level: 0, muted: false }, bright: 0,
   phones: 0, phoneName: '', todos: [], rec: { on: false, started: 0 }, tray: [], sel: new Set(),
   prefs: { music: true, calendar: true, mirror: true, stats: true, color: 'auto', size: 'm', hud: true, notify: true, fullscreen: true, todo: true, todoLead: 15, linked: 0, notifyOk: true },
   cal: { events: [], source: '', linked: 0, loaded: false }, day: 0, inbox: [], unread: 0, artAcc: '#f2f1ec',
@@ -561,6 +561,7 @@ hudBar.addEventListener('pointerup', () => { hudDrag = false; });
 const NOTICE = {
   phone: ['ph-device-mobile', '#30d158'], 'phone-off': ['ph-device-mobile', 'rgba(235,235,245,.55)'], shot: ['ph-camera', '#f5f5f7'],
   sign: ['ph-signature', '#f5f5f7'], sent: ['ph-paper-plane-tilt', '#0a84ff'], usb: ['ph-usb', '#f5f5f7'], launch: ['ph-rocket-launch', '#f5f5f7'],
+  lock: ['ph-lock-simple', '#ff9f0a'], 'lock-off': ['ph-lock-simple-open', '#30d158'], clip: ['ph-clipboard-text', '#0a84ff'],
   meet: ['ph-calendar-dots', '#0a84ff'], cal: ['ph-calendar-check', '#30d158'], 'cal-bad': ['ph-calendar-x', '#ff9f0a'],
 };
 let noticeWidth = 300;
@@ -812,6 +813,22 @@ function renderBattery() {
   el.classList.toggle('low', !b.plugged && b.level <= 20);
   $('.batt-v', el).textContent = b.level + '%';
   $('.batt-ic b', el).style.width = Math.max(6, b.level) + '%';
+}
+
+// The phone's battery, beside the PC's: shown while the phone is linked and reporting (red when low, green when charging).
+let pbatWarned = 0;
+function renderPhoneBattery() {
+  const b = S.pbat, el = $('#pbat');
+  el.classList.toggle('none', !b || !S.phones);
+  if (!b) return;
+  el.classList.toggle('charging', b.charging);
+  el.classList.toggle('low', !b.charging && b.level <= 20);
+  $('.batt-v', el).textContent = b.level + '%';
+  $('.batt-ic b', el).style.width = Math.max(6, b.level) + '%';
+  // one gentle nudge at 20 % and again at 10 %, not while charging
+  const step = b.charging ? 0 : b.level <= 10 ? 10 : b.level <= 20 ? 20 : 0;
+  if (step && pbatWarned !== step && S.phones) { pbatWarned = step; showNotice('phone', `${S.phoneName || 'Phone'} battery ${b.level}%`, '', 3200); }
+  if (!step) pbatWarned = 0;
 }
 
 // ------------------------------------------------------------------ settings
@@ -1161,7 +1178,8 @@ window.chrome?.webview?.addEventListener('message', (e) => {
       renderBattery();
       if (m.plugChanged && m.plugged && m.present) showCharging();
       break;
-    case 'phone': S.phones = m.count; S.phoneName = m.name || ''; renderTray(); break;
+    case 'phone': S.phones = m.count; S.phoneName = m.name || ''; renderTray(); renderPhoneBattery(); break;
+    case 'pbat': S.pbat = { level: m.level, charging: m.charging }; renderPhoneBattery(); break;
     case 'sending': onSending(m.files || []); break;
     case 'todos': S.todos = (m.items || []).filter((t) => !t.done); renderTodos(); break;
     case 'send-progress': onSendProgress(m); break;

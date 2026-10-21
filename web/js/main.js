@@ -13,7 +13,8 @@ import { startAi } from './ai.js';
 import { loadRoutines } from './routines.js';
 import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
 import { SOFT, STRONG, nameOf } from './palette.js';
-import { emitGame, previewGame } from './game.js';
+import { emitGame, previewGame, fpsState, fpsAllow } from './game.js';
+import './clip.js';
 
 mountMarks();
 const ACCENTS = { signal: '#ff5b1f', amber: '#f4b400', mint: '#2fd49a', cobalt: '#4470ff', bone: '#e6e1d3' };
@@ -214,6 +215,22 @@ const pcPref = (k, v) => { S.pcPrefs = { ...S.pcPrefs, [k]: v }; sync(); api('pc
 $('#lockAway').onclick = () => pcPref('lockAway', !S.pcPrefs?.lockAway);
 $('#clipSync').onclick = () => pcPref('clipboard', !S.pcPrefs?.clipboard);
 $('#gameNow').onclick = () => { closeSheet(); previewGame(); };
+async function syncFps() {
+  const st = await fpsState();
+  if (!st) return;
+  const ok = st.status === 'ok';
+  $('#fpsBtn').textContent = ok ? 'On' : st.tool ? 'Allow' : 'No tool';
+  $('#fpsBtn').classList.toggle('on', ok);
+  $('#fpsSub').textContent = ok ? 'Reading the game’s frame rate'
+    : !st.tool ? 'Needs PresentMon (NVIDIA FrameView or Intel PresentMon) on this PC'
+    : st.status === 'needs-access' ? 'Allow once on the PC, then sign out and back in'
+    : 'Reads frames from the game; Windows asks once';
+}
+$('#fpsBtn').onclick = async () => {
+  $('#fpsBtn').textContent = '…'; toast('Approve the Windows prompt on the PC', 4000);
+  const ok = await fpsAllow();
+  toast(ok ? 'Allowed. Sign out of Windows and back in once to finish' : 'Windows didn’t allow it', 4500); syncFps();
+};
 
 // ---------- colours: lyric text and bass line, each with soft and strong tones ----------
 const colors = $('#colors');
@@ -261,8 +278,17 @@ function syncAbout() {
   if (!a) return;
   const route = { usb: 'USB cable', wifi: 'Wi-Fi', tailscale: 'Tailscale' }[a.route] || '—';
   $('#aboutTxt').textContent = `${route} · app ${a.app} · ui ${String(a.ui).slice(0, 6)}`;
+  // the PC carries the newest app: offer it when this phone has an older one
+  fetch('/api/hello').then((r) => r.json()).then((h) => {
+    const n = (v) => String(v || '0').split('.').map(Number);
+    const [x, y] = [n(h.appv), n(a.app)];
+    const newer = x.some((v, i) => v !== y[i] && (v > (y[i] || 0)) && x.slice(0, i).every((w, j) => w === y[j]));
+    $('#updRow').hidden = !(native?.installFull && newer);
+    $('#updSub').textContent = `${a.app} → ${h.appv}. Tap Update; Android may ask once`;
+  }).catch(() => {});
 }
-$('#setBtn').onclick = () => { sync(); syncNotif(); syncAbout(); loadPcPrefs(); sheet.hidden = false; };
+$('#updBtn').onclick = () => { $('#updBtn').textContent = '…'; native?.installFull?.(); };
+$('#setBtn').onclick = () => { sync(); syncNotif(); syncAbout(); loadPcPrefs(); syncFps(); sheet.hidden = false; };
 const closeSheet = () => { sheet.hidden = true; };
 $('#setClose').onclick = closeSheet;
 sheet.addEventListener('pointerdown', (e) => { if (e.target === sheet) closeSheet(); });

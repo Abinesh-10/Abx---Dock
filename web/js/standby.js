@@ -292,9 +292,11 @@ function showFace(name, announce = true) {
 export const setFace = (name) => showFace(name, false);
 export const setClockFont = (v) => { prefs.clockFont = v; savePrefs(); root.dataset.clock = v; };
 
+export const standbyActive = () => active;
 export function enterStandby() {
   if (active) return;
   active = true;
+  document.dispatchEvent(new Event('abx-standby'));
   clearTimeout(idleTimer);
   root.classList.remove('out');
   root.dataset.clock = prefs.clockFont;
@@ -309,6 +311,7 @@ export function enterStandby() {
 export function exitStandby() {
   if (!active) return;
   active = false;
+  document.dispatchEvent(new Event('abx-standby'));
   bassWanted(false);
   cancelAnimationFrame(raf);
   clearInterval(shiftTimer);

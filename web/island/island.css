@@ -204,6 +204,7 @@ img { -webkit-user-drag: none; }
 .batt-bolt { display: none; font-size: 11px; color: #30d158; margin-left: -3px; }
 .batt.charging .batt-bolt { display: block; }
 .batt.none { display: none; }
+.batt-ph { font-size: 12px; opacity: .6; margin-right: -2px; }
 
 .pane { position: absolute; inset: 46px 18px 16px; opacity: 0; pointer-events: none; transform: translateY(6px); transition: opacity .18s, transform .3s var(--spring); }
 .pane.on { opacity: 1; pointer-events: auto; transform: none; transition: opacity .3s .05s, transform .5s var(--spring); }

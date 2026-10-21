@@ -39,6 +39,7 @@ public sealed class StoreData
     public string pin { get; set; } = "";
     public bool island { get; set; } = true;
     public NotchPrefs notch { get; set; } = new();
+    public PcPrefs pc { get; set; } = new();
     public List<Routine> routines { get; set; } = new();
     public List<Todo> todos { get; set; } = new();
 }
@@ -51,6 +52,13 @@ public sealed class Todo
     public bool done { get; set; }
     public long at { get; set; }
     public long due { get; set; }                       // when it's due (ms since 1970), 0 = no time
+}
+
+/// <summary>Settings the phone's Setup changes but that the PC acts on.</summary>
+public sealed class PcPrefs
+{
+    public bool lockAway { get; set; }               // lock the PC when the phone has been out of reach for two minutes
+    public bool clipboard { get; set; } = true;      // text copied on one side is copied on the other
 }
 
 /// <summary>The notch's own settings (right-click the notch → Settings).</summary>
@@ -81,7 +89,7 @@ public static class Store
         StoreData d;
         try { d = JsonSerializer.Deserialize<StoreData>(File.ReadAllText(Paths.Config)) ?? new(); }
         catch { d = new(); }
-        d.usage ??= new(); d.tokens ??= new(); d.layout ??= new(); d.notch ??= new(); d.notch.calendars ??= new(); d.routines ??= new(); d.todos ??= new();
+        d.usage ??= new(); d.tokens ??= new(); d.layout ??= new(); d.notch ??= new(); d.pc ??= new(); d.notch.calendars ??= new(); d.routines ??= new(); d.todos ??= new();
         // The pairing PIN stays the same across restarts; "New PIN" in the tray makes a fresh one.
         if (string.IsNullOrEmpty(d.pin)) { d.pin = NewPin(); Save(d); }
         return d;

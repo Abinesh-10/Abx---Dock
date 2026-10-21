@@ -28,6 +28,30 @@ public static class PhoneHub
     static readonly ConcurrentDictionary<string, string> Icons = new();               // package → icon (sent once)
 
     public static event Action<PhoneNotif> Posted;
+    /// <summary>The phone's battery: (percent, charging).</summary>
+    public static event Action<int, bool> Battery;
+    public static (int level, bool charging)? PhoneBattery { get; private set; }
+    static DateTime lastPoll = DateTime.MinValue;
+    /// <summary>True while a phone's long-held poll is alive (the background service is running and reachable).</summary>
+    public static bool Polling => DateTime.UtcNow - lastPoll < TimeSpan.FromSeconds(75);
+    public static bool AnyPhone => !Phones.IsEmpty;
+
+    /// <summary>Sends an instruction (copy this text, press play) to every paired phone's background service.</summary>
+    public static void Broadcast(object action)
+    {
+        foreach (var p in Phones.Values) { p.Actions.Enqueue(action); p.Ready.Release(); }
+    }
+
+    public static void Status(string token, JsonElement b)
+    {
+        Phones.GetOrAdd(token, _ => new Phone());
+        if (b.TryGetProperty("bat", out var l) && l.ValueKind == JsonValueKind.Number)
+        {
+            int level = Math.Clamp(l.GetInt32(), 0, 100); bool ch = b.TryGetProperty("charging", out var c) && c.ValueKind == JsonValueKind.True;
+            PhoneBattery = (level, ch);
+            Battery?.Invoke(level, ch);
+        }
+    }
     public static event Action<string> Removed;
 
     /// <summary>Returns whether the PC still needs this app's icon (after a PC restart).</summary>
@@ -65,10 +89,12 @@ public static class PhoneHub
     public static async Task<object[]> Poll(string token, CancellationToken ct)
     {
         var p = Phones.GetOrAdd(token, _ => new Phone());
+        lastPoll = DateTime.UtcNow;
         try { await p.Ready.WaitAsync(TimeSpan.FromSeconds(25), ct); } catch (OperationCanceledException) { return Array.Empty<object>(); }
         var list = new List<object>();
         while (p.Actions.TryDequeue(out var a)) list.Add(a);
         while (p.Ready.CurrentCount > 0) p.Ready.Wait(0);                             // drained: reset the signal
+        lastPoll = DateTime.UtcNow;
         return list.ToArray();
     }
 

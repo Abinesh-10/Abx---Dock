@@ -2,10 +2,24 @@ package com.abxdock.app
 
 import android.app.Notification
 import android.app.RemoteInput
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Base64
@@ -19,6 +33,10 @@ import java.util.concurrent.Executors
  * Mirrors this phone's notifications to the paired PC's Dynamic Island, and carries out what the PC sends back:
  * reply (through the app's own quick-reply, exactly like replying from the shade) or dismiss.
  * Android binds this service itself once the user allows "Notification access" for AbxDock.
+ *
+ * Since it is allowed to see media sessions too, it also tells the PC what this phone is playing (so the PC's notch and
+ * every dock screen show it, lyrics included, and the controls work), how full the battery is, and it carries out
+ * clipboard text and play/pause the PC sends back.
  */
 class NotifService : NotificationListenerService() {
     private val shown = ConcurrentHashMap<String, StatusBarNotification>()   // what the PC is showing, by key
@@ -30,11 +48,118 @@ class NotifService : NotificationListenerService() {
     override fun onListenerConnected() {
         listening = true
         poller = Thread({ pollLoop() }, "abx-notif-poll").apply { isDaemon = true; start() }
+        mediaThread = Thread({ mediaLoop() }, "abx-media").apply { isDaemon = true; start() }
+        runCatching { registerReceiver(batReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
     }
 
     override fun onListenerDisconnected() {
         listening = false
         poller?.interrupt()
+        mediaThread?.interrupt()
+        runCatching { unregisterReceiver(batReceiver) }
+    }
+
+    // ---- the phone's battery, for the PC's notch ----
+    private var batPct = -1
+    private var batCharging = false
+    private var batSentAt = 0L
+    private val batReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level < 0 || scale <= 0) return
+            val pct = level * 100 / scale
+            val charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            if (pct == batPct && charging == batCharging) return
+            batPct = pct; batCharging = charging
+            out.execute { sendBattery() }
+        }
+    }
+    private fun sendBattery() {
+        if (batPct < 0) return
+        batSentAt = SystemClock.elapsedRealtime()
+        PcLink.call(this, "POST", "api/phone/status", JSONObject().put("bat", batPct).put("charging", batCharging))
+    }
+
+    // ---- what this phone is playing ----
+    private var mediaThread: Thread? = null
+    @Volatile private var controller: MediaController? = null
+    private var lastSig = ""
+    private var lastPostAt = 0L
+    private var lastPos = 0L
+    private var lastArtKey = ""
+    private var lastArtAt = 0L
+
+    private fun mediaLoop() {
+        val msm = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        val me = ComponentName(this, NotifService::class.java)
+        while (listening) {
+            runCatching { pollMedia(msm, me) }
+            if (SystemClock.elapsedRealtime() - batSentAt > 120_000) out.execute { sendBattery() }      // the PC may have restarted
+            sleep(2000)
+        }
+    }
+
+    private fun pollMedia(msm: MediaSessionManager, me: ComponentName) {
+        val all = msm.getActiveSessions(me).filter { it.packageName != packageName }
+        val c = all.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: all.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED && it.metadata != null }
+        controller = c
+        val md = c?.metadata
+        val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim() ?: ""
+        val artist = (md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.trim() ?: ""
+        if (c == null || (title.isEmpty() && artist.isEmpty())) {
+            if (lastSig != "none") { lastSig = "none"; PcLink.call(this, "POST", "api/phone/media", JSONObject().put("active", false)) }
+            return
+        }
+        val st = c.playbackState
+        val playing = st?.state == PlaybackState.STATE_PLAYING
+        val now = SystemClock.elapsedRealtime()
+        val pos = (st?.position ?: 0L) + if (playing && st != null) ((now - st.lastPositionUpdateTime) * st.playbackSpeed).toLong() else 0L
+        val dur = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val album = md?.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim() ?: ""
+        val key = "$title|$artist|$album"
+        val sig = "$key|$playing|$dur"
+        val expected = lastPos + if (playing) now - lastPostAt else 0L
+        val drift = kotlin.math.abs(pos - expected)
+        if (sig == lastSig && drift < 1500 && now - lastPostAt < 5000) return           // nothing new; a steady beat every 5 s keeps the PC in step
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(c.packageName, 0)).toString() }.getOrDefault(c.packageName)
+        val j = JSONObject().put("active", true).put("title", title).put("artist", artist).put("album", album).put("app", app)
+            .put("playing", playing).put("pos", pos / 1000.0).put("dur", dur / 1000.0).put("artKey", key)
+        if (key != lastArtKey || now - lastArtAt > 30_000) {
+            cover(md)?.let { j.put("art", it); lastArtAt = now }
+            lastArtKey = key
+        }
+        lastSig = sig; lastPostAt = now; lastPos = pos
+        PcLink.call(this, "POST", "api/phone/media", j)
+    }
+
+    /** The cover as a small JPEG (base64), or null. */
+    private fun cover(md: MediaMetadata?): String? = runCatching {
+        val b = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON) ?: return@runCatching null
+        val k = 360f / maxOf(b.width, b.height)
+        val s = if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true) else b
+        val o = ByteArrayOutputStream(); s.compress(Bitmap.CompressFormat.JPEG, 82, o)
+        Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)
+    }.getOrNull()
+
+    private fun mediaCommand(a: JSONObject) {
+        val t = controller?.transportControls ?: return
+        when (a.optString("cmd")) {
+            "toggle" -> if (controller?.playbackState?.state == PlaybackState.STATE_PLAYING) t.pause() else t.play()
+            "next" -> t.skipToNext()
+            "prev" -> t.skipToPrevious()
+            "seek" -> t.seekTo((a.optDouble("v", 0.0) * 1000).toLong())
+        }
+        lastSig = ""                                                              // tell the PC how it went right away
+    }
+
+    /** Text copied on the PC. Android lets any app write the clipboard (only reading needs to be in front). */
+    private fun copyText(text: String) {
+        Handler(Looper.getMainLooper()).post {
+            runCatching { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("AbxDock", text)) }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -137,6 +262,10 @@ class NotifService : NotificationListenerService() {
     private fun sleep(ms: Long) = try { Thread.sleep(ms) } catch (_: InterruptedException) { }
 
     private fun handle(a: JSONObject) {
+        when (a.optString("a")) {
+            "media" -> { mediaCommand(a); return }
+            "clip" -> { copyText(a.optString("text")); return }
+        }
         val key = a.optString("key")
         val sbn = shown[key] ?: runCatching { activeNotifications.firstOrNull { it.key == key } }.getOrNull() ?: return
         when (a.optString("a")) {

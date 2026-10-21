@@ -816,3 +816,57 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 #standby .sb-widgets.lyrics .sb-clockcard, #standby .lyr-song, #standby .lyr-prog { transition: opacity 1.4s ease, transform 1.4s var(--ease); }
 #standby.minl .lyr { font-size: clamp(22px, 7.2vh, 54px); }
 #standby.minl .sb-widgets.lyrics .sb-widget { width: min(78vw, 980px); }
+
+/* ---------- Game mode: the song on the left, the PC's vitals on the right ---------- */
+.sb-game { position: absolute; inset: 0; display: none; grid-template-columns: minmax(0, 36%) minmax(0, 1fr); gap: 5.5vw; align-items: center; padding: 7vh 6vw; color: var(--sb-fg); }
+#standby.gaming .sb-game { display: grid; animation: gmIn .9s var(--ease) both; }
+#standby.gaming .sb-stage, #standby.gaming #sbBass, #standby.gaming .sb-dots { display: none; }
+@keyframes gmIn { from { opacity: 0; transform: translateY(2vh) scale(.985); } }
+
+.gm-song { display: flex; flex-direction: column; gap: 3.2vh; min-width: 0; transition: opacity .6s; }
+.gm-art { position: relative; width: 100%; max-width: 62vh; aspect-ratio: 1; margin: 0 auto; border-radius: 4.2vh; overflow: hidden; background: rgba(255, 255, 255, .05);
+  display: grid; place-items: center; box-shadow: 0 3vh 8vh rgba(0, 0, 0, .6); transition: transform .8s var(--ease), filter .8s; }
+.gm-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gm-art i { font-size: 9vh; color: var(--sb-faint); }
+.gm-song.paused .gm-art { transform: scale(.94); filter: saturate(.5) brightness(.8); }
+.gm-song.none .gm-meta { opacity: .0; }
+.gm-song.none .gm-art { opacity: .35; }
+.gm-meta { display: flex; flex-direction: column; gap: .7vh; max-width: 62vh; width: 100%; margin: 0 auto; transition: opacity .5s; }
+.gm-t { font: 700 clamp(18px, 4.4vh, 36px)/1.15 "Inter Display", var(--sans); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-a { font-size: clamp(13px, 2.6vh, 20px); color: var(--sb-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-prog { display: flex; align-items: center; gap: 1.2vh; margin-top: 1.6vh; font: 500 clamp(10px, 1.9vh, 14px) var(--mono); color: var(--sb-dim); font-variant-numeric: tabular-nums; }
+.gm-prog span { width: 3.6em; } .gm-prog .rm { text-align: right; }
+.gm-prog .bar { flex: 1; height: 3px; border-radius: 2px; background: var(--sb-faint); overflow: hidden; }
+.gm-prog .bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--sb-fg); opacity: .8; transition: width 1s linear; }
+
+.gm-vitals { display: flex; flex-direction: column; gap: 2.4vh; min-width: 0; }
+.gm-head { display: flex; align-items: center; gap: 1.4vh; font: 600 clamp(11px, 2.1vh, 16px) var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--sb-dim); min-width: 0; }
+.gm-head span { white-space: nowrap; }
+.gm-head em { font-style: normal; letter-spacing: .06em; text-transform: none; color: var(--sb-faint); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .9em; }
+.gm-head .live { width: 1.1vh; height: 1.1vh; border-radius: 50%; background: #30d158; box-shadow: 0 0 1.6vh #30d158; animation: gmLive 2s ease-in-out infinite; flex: none; }
+@keyframes gmLive { 50% { opacity: .35; } }
+.gm-fps { display: flex; align-items: baseline; gap: 1.6vh; margin-top: -.6vh; }
+.gm-fps b { font: 700 clamp(64px, 25vh, 240px)/.9 "Inter Display", var(--sans); letter-spacing: -.045em; font-variant-numeric: tabular-nums; min-width: 2.2ch; }
+.gm-fps b.na { opacity: .16; letter-spacing: 0; }
+.gm-fps span { font: 600 clamp(12px, 2.6vh, 20px) var(--mono); letter-spacing: .22em; color: var(--sb-dim); }
+.gm-fps em { font: 500 clamp(11px, 2.2vh, 17px) var(--mono); font-style: normal; color: var(--sb-dim); margin-left: auto; }
+.gm-spark { width: 100%; height: 9vh; overflow: visible; }
+.gm-spark .l { fill: none; stroke: var(--sb-acc, var(--accent)); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--sb-acc, var(--accent)) 60%, transparent)); }
+.gm-spark .a { fill: color-mix(in srgb, var(--sb-acc, var(--accent)) 14%, transparent); stroke: none; }
+.gm-note { margin: 0; font-size: clamp(11px, 2.1vh, 15px); color: var(--sb-dim); }
+.gm-rings { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3vw; margin-top: .6vh; }
+.gm-ring { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6vh; min-width: 0; }
+.gm-ring svg { width: min(100%, 24vh); height: auto; transform: rotate(-90deg); overflow: visible; }
+.gm-ring circle { fill: none; stroke-width: 6.5; }
+.gm-ring .bg { stroke: var(--sb-faint); }
+.gm-ring .fg { stroke: var(--sb-acc, var(--accent)); stroke-linecap: round; transition: stroke-dashoffset 1s linear, stroke .6s; filter: drop-shadow(0 0 4px color-mix(in srgb, currentColor 30%, transparent)); }
+.gm-ring b { position: absolute; top: 0; left: 0; right: 0; height: min(100%, 24vh); display: flex; align-items: center; justify-content: center; font: 700 clamp(22px, 6.4vh, 52px) "Inter Display", var(--sans); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.gm-ring b i { font-style: normal; font-size: .36em; margin-left: .12em; color: var(--sb-dim); font-weight: 600; }
+.gm-ring em { font: 600 clamp(10px, 1.9vh, 14px) var(--mono); font-style: normal; letter-spacing: .2em; text-transform: uppercase; color: var(--sb-dim); }
+.gm-ring .sub { font: 500 clamp(10px, 1.9vh, 14px) var(--mono); color: var(--sb-faint); white-space: nowrap; }
+.gm-bars { display: flex; flex-direction: column; gap: 1.4vh; }
+.gm-bar { display: grid; grid-template-columns: 11em 1fr auto; gap: 1.6vh; align-items: center; font: 500 clamp(10px, 1.9vh, 14px) var(--mono); color: var(--sb-dim); }
+.gm-bar div { height: 4px; border-radius: 2px; background: var(--sb-faint); overflow: hidden; }
+.gm-bar i { display: block; height: 100%; transform-origin: 0 50%; transform: scaleX(0); border-radius: 2px; background: var(--sb-acc, var(--accent)); transition: transform 1s linear, background .5s; }
+.gm-bar b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--sb-fg); }
+@media (max-aspect-ratio: 1/1) { .sb-game { grid-template-columns: 1fr; align-content: center; overflow-y: auto; } .gm-art { max-width: 34vh; } }

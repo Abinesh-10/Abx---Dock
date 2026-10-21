@@ -379,6 +379,24 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun installFull() = a.installFull()
     @JavascriptInterface fun canInstall(): Boolean = a.packageManager.canRequestPackageInstalls()
 
+    /** The clipboard text, for the PC bridge. Android only lets the app in front read it. */
+    @JavascriptInterface fun getClip(): String {
+        var out = ""
+        val latch = java.util.concurrent.CountDownLatch(1)
+        a.runOnUiThread {
+            out = runCatching {
+                val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(a)?.toString() ?: ""
+            }.getOrDefault("")
+            latch.countDown()
+        }
+        latch.await(800, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return out
+    }
+    @JavascriptInterface fun setClip(text: String) {
+        a.runOnUiThread { runCatching { (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("AbxDock", text)) } }
+    }
+
     /** The PC we used last time, by certificate — the finder reconnects to it on its own, even at a new IP. */
     @JavascriptInterface fun savedFp(): String = a.savedFp()
 }

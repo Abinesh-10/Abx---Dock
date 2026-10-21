@@ -33,6 +33,8 @@ public static class Activity
 public static class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
+    /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
+    public const string AppVersion = "0.8.0";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -91,7 +93,7 @@ public static class Server
     /// (Wi-Fi/Ethernet first, then Tailscale) and the version of its web UI.
     /// </summary>
     static object Hello() => new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint,
-        addrs = Addresses().Concat(TailnetAddresses()).Distinct().ToList(), ts = TailnetAddresses(), webv = WebPack.Version };
+        addrs = Addresses().Concat(TailnetAddresses()).Distinct().ToList(), ts = TailnetAddresses(), webv = WebPack.Version, appv = AppVersion };
 
     public static async Task Start()
     {
@@ -127,6 +129,35 @@ public static class Server
             }
         });
         _ = Task.Run(Beacon);
+        Clip.Start(); Presence.Start(); Game.Start(); _ = Task.Run(VitalsLoop);
+        Game.Changed += name =>
+        {
+            Broadcast(new { t = "game", on = name != "", name });
+            if (!VitalSubs.IsEmpty) Fps.Watch(Game.Exe);
+        };
+    }
+
+    // ---- the phone's Game screen asks for the PC's vitals (CPU, GPU, memory, fps), once a second, only while it is showing ----
+    static readonly ConcurrentDictionary<WebSocket, bool> VitalSubs = new();
+    static void VitalsSub(WebSocket ws, bool on)
+    {
+        if (on) VitalSubs[ws] = true; else VitalSubs.TryRemove(ws, out _);
+        Fps.Watch(VitalSubs.IsEmpty ? null : Game.Exe);
+    }
+    static async Task VitalsLoop()
+    {
+        while (true)
+        {
+            await Task.Delay(1000);
+            if (VitalSubs.IsEmpty) continue;
+            try
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(Vitals.Sample(), Json);
+                foreach (var ws in VitalSubs.Keys)
+                    if (Clients.TryGetValue(ws, out var gate) && gate.CurrentCount > 0) _ = SendRaw(ws, gate, bytes);
+            }
+            catch { }
+        }
     }
 
     // ---- discovery: the Android app broadcasts "ABXDOCK?" and every AbxDock PC on the network answers ----
@@ -200,6 +231,7 @@ public static class Server
     {
         switch (S(m, "t"))
         {
+            case "vitals": VitalsSub(from, m.TryGetProperty("on", out var vo) && vo.ValueKind == JsonValueKind.True); break;
             case "bass": Bass(from, m.TryGetProperty("on", out var bo) && bo.ValueKind == JsonValueKind.True); break;
             case "key": if (S(m, "k") is { } k && MediaKeys.TryGetValue(k, out var mk)) Native.Key(mk, 2); break;
             case "vk":
@@ -233,13 +265,14 @@ public static class Server
         Clients[ws] = gate;
         var ua = ctx.Request.Headers.UserAgent.ToString();
         Names[ws] = DeviceName(ua);
-        if (IsPhone(ua)) Phones[ws] = true;
+        if (IsPhone(ua)) { Phones[ws] = true; Presence.Heard(ctx.Connection.RemoteIpAddress); }
         ClientsChanged?.Invoke(Clients.Count);
         if (Clients.Count == 1) Activity.Raise("phone", "Phone connected");
         var n = Media.Current;
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", host = Host, rec = Recorder.Recording }));
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "now", n.active, n.title, n.artist, n.album, n.app, n.status, n.playing, n.pos, n.dur, n.art }));
         try { await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "running", ids = Wins.RunningApps() })); } catch { }
+        await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "game", on = Game.Name != "", name = Game.Name }));
         var buf = new byte[8192];
         var msg = new MemoryStream();
         try
@@ -260,7 +293,7 @@ public static class Server
             Clients.TryRemove(ws, out _);
             Names.TryRemove(ws, out _);
             Phones.TryRemove(ws, out _);
-            Bass(ws, false);
+            Bass(ws, false); VitalsSub(ws, false);
             if (Held.TryRemove(ws, out var stuck)) lock (stuck) foreach (var k in stuck) Native.Key(k, 1);
             ClientsChanged?.Invoke(Clients.Count);
             if (Clients.IsEmpty) Activity.Raise("phone-off", "Phone disconnected");
@@ -488,7 +521,44 @@ public static class Server
                 await Reply(ctx, 204);
                 return;
             case "/api/phone/poll":
+                Presence.Heard(ctx.Connection.RemoteIpAddress);
                 await Reply(ctx, 200, await PhoneHub.Poll(tok, ctx.RequestAborted));
+                return;
+            // music playing on this phone (shown on the PC's notch and on every dock screen, lyrics included) and its battery
+            case "/api/phone/media" when post:
+                Presence.Heard(ctx.Connection.RemoteIpAddress);
+                Media.FromPhone(await Body(ctx));
+                await Reply(ctx, 204);
+                return;
+            case "/api/phone/status" when post:
+                Presence.Heard(ctx.Connection.RemoteIpAddress);
+                PhoneHub.Status(tok, await Body(ctx));
+                await Reply(ctx, 204);
+                return;
+            // settings the PC acts on (lock when the phone leaves, clipboard bridge)
+            case "/api/pcprefs":
+                if (post)
+                {
+                    var b = await Body(ctx);
+                    Store.Update(d =>
+                    {
+                        if (b.TryGetProperty("lockAway", out var la) && la.ValueKind is JsonValueKind.True or JsonValueKind.False) d.pc.lockAway = la.GetBoolean();
+                        if (b.TryGetProperty("clipboard", out var cb) && cb.ValueKind is JsonValueKind.True or JsonValueKind.False) d.pc.clipboard = cb.GetBoolean();
+                    });
+                }
+                await Reply(ctx, 200, Store.D.pc);
+                return;
+            case "/api/clipboard" when post:
+                Presence.Heard(ctx.Connection.RemoteIpAddress);
+                await Clip.FromPhone(S(await Body(ctx), "text"));
+                await Reply(ctx, 204);
+                return;
+            // frames per second need Windows' permission (once); this asks for it, on the PC
+            case "/api/fps":
+                await Reply(ctx, 200, new { status = Fps.Status, tool = Fps.Tool() != "" });
+                return;
+            case "/api/fps/allow" when post:
+                await Reply(ctx, 200, new { ok = await Task.Run(Fps.Allow) });
                 return;
 
             // Upcoming events (the same calendars the notch shows), for Standby's "Up next".

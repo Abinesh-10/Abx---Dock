@@ -49,6 +49,7 @@ public sealed class NotchController : IDisposable
         toasts.Gone += id => h.Post(new { t = "toast-gone", id });
         PhoneHub.Posted += OnPhoneNotif;
         PhoneHub.Removed += OnPhoneGone;
+        PhoneHub.Battery += (lv, ch) => ui.InvokeAsync(() => h.Post(new { t = "pbat", level = lv, charging = ch, name = Server.PhoneName }));
         battery = Battery.Read();
 
         // Every 3 s: battery, upcoming meetings, and whether the visualiser should be running.
@@ -144,6 +145,7 @@ public sealed class NotchController : IDisposable
         var (lv, mu) = vol.Get();
         h.Post(new { t = "vol", level = lv, muted = mu, hud = false });
         h.Post(new { t = "phone", count = Server.PhoneCount, name = Server.PhoneName });
+        if (PhoneHub.PhoneBattery is { } pb) h.Post(new { t = "pbat", level = pb.level, charging = pb.charging, name = Server.PhoneName });
         if (Recorder.Recording) OnRec(true);
         await PushShelf();
         var br = await Task.Run(() => Native.Brightness(""));
