@@ -206,9 +206,9 @@ function setArt(url) {
   }
   $('.art').classList.toggle('has', !!url);
   $('.wash').classList.toggle('has', !!url);
-  if (!url) { S.artAcc = '#f2f1ec'; paint(); return; }
+  if (!url) { S.artAcc = '#f2f1ec'; paint(); root.style.removeProperty('--ly'); return; }
   const img = new Image();
-  img.onload = () => { S.artAcc = vivid(img); paint(); };
+  img.onload = () => { S.artAcc = vivid(img); paint(); const c = LyricFX.tint(img); if (c) root.style.setProperty('--ly', c); else root.style.removeProperty('--ly'); };
   img.src = url;
 }
 

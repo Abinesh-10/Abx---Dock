@@ -171,12 +171,20 @@ function sync() {
   mark($('#segMode'), prefs.mode); mark($('#segPer'), S.perPage); mark($('#segSb'), prefs.sbIdle); mark($('#segFace'), prefs.sbFace); mark($('#segClock'), prefs.clockFont);
   for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) $('#' + k).classList.toggle('on', !!prefs[k]);
   $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.accent));
+  $$('#lyTints button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.lyTint));
 }
 Object.entries(ACCENTS).forEach(([a, c]) => {
   const b = document.createElement('button');
   b.dataset.a = a; b.style.background = c; b.setAttribute('aria-label', a);
   b.onclick = () => { prefs.accent = a; savePrefs(); applyLook(); sync(); };
   $('#accents').appendChild(b);
+});
+['auto', ...Object.keys(LyricFX.TINTS)].forEach((a) => {
+  const b = document.createElement('button');
+  b.dataset.a = a; b.setAttribute('aria-label', a === 'auto' ? 'Match the cover' : a);
+  if (a === 'auto') b.className = 'auto'; else b.style.background = LyricFX.TINTS[a];
+  b.onclick = () => { prefs.lyTint = a; savePrefs(); sync(); };
+  $('#lyTints').appendChild(b);
 });
 const seg = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { fn(b.dataset.v); sync(); } });
 seg('#segMode', (v) => { prefs.mode = v; savePrefs(); applyLook(); });

@@ -146,5 +146,31 @@
     p.style.setProperty('--go', fade.toFixed(3));
   }
 
-  window.LyricFX = { build, html, step, settle, index, esc, prepare, dots };
+  // The lyric colour from a song's artwork: its dominant hue (colourful pixels vote, greys barely do), softened to a pastel
+  // that stays easy to read on black. A grey or near-black cover returns '' so the lyrics keep their normal white.
+  function tint(img) {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 24;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, 0, 0, 24, 24);
+      const d = g.getImageData(0, 0, 24, 24).data, bins = Array.from({ length: 24 }, () => ({ w: 0, h: 0, s: 0 }));
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), v = mx - mn;
+        if (mx < 0.2 || v < 0.12) continue;
+        let h = mx === r ? ((gg - b) / v) % 6 : mx === gg ? (b - r) / v + 2 : (r - gg) / v + 4;
+        h = (h * 60 + 360) % 360;
+        const w = (v / mx) * (1 - Math.abs(mx - 0.6)), k = bins[Math.floor(h / 15) % 24];
+        k.w += w; k.h += h * w; k.s += (v / mx) * w;
+      }
+      let best = null;
+      for (const k of bins) if (!best || k.w > best.w) best = k;
+      if (!best || best.w < 1.2) return '';
+      return `hsl(${Math.round(best.h / best.w)} ${Math.round(Math.max(38, Math.min(72, (best.s / best.w) * 100)))}% 85%)`;
+    } catch { return ''; }                                          // a cover the browser won't let us read: plain white
+  }
+
+  // Mild colours that sit well on black, for people who'd rather pick one than follow the cover.
+  const TINTS = { cream: '#f1f0eb', peach: '#ffd2b5', rose: '#ffc3d0', lilac: '#d6c8ff', sky: '#bcdcff', mint: '#bdeed3', sand: '#ecdcb8' };
+
+  window.LyricFX = { build, html, step, settle, index, esc, prepare, dots, tint, TINTS };
 })();

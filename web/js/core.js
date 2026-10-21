@@ -31,7 +31,7 @@ export const store = {
 const PREF_KEY = 'abx.prefs';
 export const prefs = {
   mode: 'graphite', accent: 'signal', labels: true, dpi: 1600, accel: true, natural: true, haptics: true,
-  sbIdle: 2, sbFace: 'digital', sbNight: true, lyrics: true, bass: false, clockFont: 'classic',
+  sbIdle: 2, sbFace: 'digital', sbNight: true, lyrics: true, bass: false, lyTint: 'auto', clockFont: 'classic',
   ...safe(() => JSON.parse(store.get(PREF_KEY) || '{}'), {}),
 };
 for (const k of ['theme', 'padSpeed', 'dimMin', 'restMin', 'h24']) delete prefs[k];   // retired settings (12-hour clock is fixed)

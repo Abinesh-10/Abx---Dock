@@ -270,8 +270,9 @@ input { font: inherit; color: var(--text); outline: none; user-select: text; -we
 .pv-mini { justify-self: start; margin: -2px 0 2px 10px; font: 600 8px "Inter Display", var(--sans); opacity: .7; }
 .pv-l { display: block; width: 44px; height: 4px; border-radius: 2px; background: #f1f0eb; }
 .pv-l.dim { width: 34px; opacity: .3; }
-.swatches { display: flex; gap: 8px; }
+.swatches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .swatches button { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line-2); position: relative; }
+.swatches.ly button.auto { background: conic-gradient(#ffc3d0, #ffd2b5, #ecdcb8, #bdeed3, #bcdcff, #d6c8ff, #ffc3d0); }
 .swatches button.on::after { content: ""; position: absolute; inset: -5px; border: 1.5px solid var(--text); border-radius: 10px; }
 /* Switch: a pill whose knob is always a clear white circle, off or on; the track fills with the Signal colour when on. */
 .switch { flex: none; width: 52px; height: 32px; padding: 0; border-radius: 16px; border: 0; position: relative; cursor: pointer;
@@ -563,7 +564,7 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
   font: 700 clamp(19px, 6.2vh, 46px) / 1.22 "Inter Display", "Noto Sans Tamil", var(--sans); letter-spacing: -.022em;
   -webkit-mask-image: linear-gradient(transparent, #000 13%, #000 87%, transparent); mask-image: linear-gradient(transparent, #000 13%, #000 87%, transparent); }
 .lyr-in { transition: transform .9s cubic-bezier(.19, 1, .22, 1); will-change: transform; }
-.lyr p { margin: 0; padding: .32em 0; color: var(--sb-fg); opacity: 0; scale: .92; transform-origin: 50% 50%;
+.lyr p { margin: 0; padding: .32em 0; color: var(--ly, var(--sb-fg)); opacity: 0; scale: .92; transform-origin: 50% 50%;
   transition: scale .75s cubic-bezier(.19, 1, .22, 1), opacity .55s ease, filter .55s ease; }
 .lyr p.lag { animation: lag .9s cubic-bezier(.19, 1, .22, 1) backwards; }
 @keyframes lag { from { translate: 0 .3em; } to { translate: 0 0; } }
@@ -578,13 +579,13 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
    with one gentle transition. */
 .lyr p .w { display: inline-block; transform: translate3d(0, calc(var(--a, 0) * -.075em), 0); transition: transform .8s cubic-bezier(.22, 1, .36, 1); will-change: transform; }
 .lyr p.on .w { color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat; background-size: 100% 100%;
-  background-image: linear-gradient(90deg, var(--sb-fg) calc(var(--x, -10000) * 1px - .45em), color-mix(in srgb, var(--sb-fg) 32%, transparent) calc(var(--x, -10000) * 1px + .45em));
+  background-image: linear-gradient(90deg, var(--ly, var(--sb-fg)) calc(var(--x, -10000) * 1px - .45em), color-mix(in srgb, var(--ly, var(--sb-fg)) 32%, transparent) calc(var(--x, -10000) * 1px + .45em));
   transition: none; }
-.lyr p.on .w.hot { filter: drop-shadow(0 0 calc(.12em + .28em * var(--g, 0)) color-mix(in srgb, var(--sb-fg) calc(var(--g, 0) * 62%), transparent)); }
+.lyr p.on .w.hot { filter: drop-shadow(0 0 calc(.12em + .28em * var(--g, 0)) color-mix(in srgb, var(--ly, var(--sb-fg)) calc(var(--g, 0) * 62%), transparent)); }
 .lyr.snap p, .lyr.snap .lyr-in { transition: none !important; }
 
 .lyr p.gap { display: flex; align-items: center; justify-content: center; gap: .5em; height: 2.2em; padding: 0; transition: opacity .55s ease; }
-.lyr p.gap i { width: .44em; height: .44em; border-radius: 50%; background: var(--sb-fg); opacity: .2; }
+.lyr p.gap i { width: .44em; height: .44em; border-radius: 50%; background: var(--ly, var(--sb-fg)); opacity: .2; }
 .lyr p.gap.on { opacity: var(--go, 1); scale: var(--gs, 1); transition: none; }
 .lyr p.gap:not(.on) { opacity: .3; }
 .sb-dots { position: absolute; left: 50%; bottom: 3.5vh; transform: translateX(-50%); display: flex; gap: 8px; opacity: 0; transition: opacity .6s; }
@@ -775,3 +776,5 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 #app.scr-full #v-screen { padding: 0; }
 #app.scr-full .scr-wrap { border-radius: 0; }
 #app.scr-full .scr-bar { right: 14px; bottom: 14px; opacity: .35; }
+
+#standby.night #sbWidget { --ly: var(--sb-fg) !important; }   /* the red night look wins over any lyric colour */

@@ -134,6 +134,20 @@ const quoteIdx = (d) => {
   return (slot + day * 7) % QUOTES.length;
 };
 
+// The lyrics take a soft tone: from the song's cover (read once per cover), or the preset picked in Setup.
+const tints = new Map();
+function lyricTint(box, artUrl) {
+  const set = (c) => (c ? box.style.setProperty('--ly', c) : box.style.removeProperty('--ly'));
+  const t = prefs.lyTint || 'auto';
+  if (t !== 'auto') return set(t === 'cream' ? '' : LyricFX.TINTS[t]);
+  if (!artUrl) return set('');
+  if (tints.has(artUrl)) return set(tints.get(artUrl));
+  set('');
+  const img = new Image();
+  img.onload = () => { const c = LyricFX.tint(img); tints.set(artUrl, c); if (box.isConnected) set(c); };
+  img.src = artUrl;
+}
+
 function widget(d, n) {
   const box = $('#sbWidget');
   const hasNp = n.active && (n.title || n.artist);
@@ -141,7 +155,7 @@ function widget(d, n) {
   const showLyr = !!(ly && ly.mode === 'synced' && ly.lines?.length);
   bassWanted(prefs.bass && showLyr && n.playing);                   // the edge glow listens to the PC's bass only while it is on screen
   if (!hasNp) loadCal();
-  const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode + ly._v : ''}` : `quote|${quoteIdx(d)}`;
+  const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode + ly._v + prefs.lyTint : ''}` : `quote|${quoteIdx(d)}`;
   if (key !== widgetKey) {
     widgetKey = key;
     lyrIdx = -2;
@@ -154,6 +168,7 @@ function widget(d, n) {
     const eq = `<span class="eq${n.playing ? '' : ' paused'}"><i></i><i></i><i></i></span>`;
     const title = esc(n.title.replace(/\s*[([](from|feat\.?|ft\.?|with)\b[^)\]]*[)\]]/gi, '') || n.title);
     const prog = n.dur ? '<div class="lyr-prog"><span class="el"></span><div class="bar"><i></i></div><span class="rm"></span></div>' : '';
+    if (showLyr) lyricTint(box, n.artUrl);
     if (showLyr) {
       // Lyrics only: no card, no artwork — the three lines, then a quiet song credit.
       const L = ly._p || (ly._p = LyricFX.prepare(ly.lines));
