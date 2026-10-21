@@ -255,46 +255,94 @@
 <aside id="settings" class="overlay side" hidden>
   <div class="panel setup">
     <header class="phead"><div class="ptitle"><h2>Setup</h2></div><button class="key sq" id="setClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
+    <div class="rows" id="setRows">
+
+      <section class="grp" data-g="look">
+        <button class="gh"><i class="ph ph-palette"></i><b>Look</b><em>Theme, colour, icons</em><i class="ph ph-caret-down chev"></i></button>
+        <div class="gb"><div class="gi">
+          <div class="row"><span>Appearance</span><div class="seg" id="segMode"><button data-v="graphite">Graphite</button><button data-v="paper">Paper</button><button data-v="oled">OLED</button></div></div>
+          <div class="row"><span>Signal colour</span><div class="swatches" id="accents"></div></div>
+          <div class="row"><span>Icons per page</span><div class="seg" id="segPer"><button data-v="4">4</button><button data-v="6">6</button><button data-v="8">8</button><button data-v="12">12</button></div></div>
+          <div class="row"><span>Show labels</span><button class="switch" id="labels" role="switch" aria-label="Show labels"></button></div>
+        </div></div>
+      </section>
+
+      <section class="grp" data-g="standby">
+        <button class="gh"><i class="ph ph-moon-stars"></i><b>Standby</b><em>Clock, lyrics, colours</em><i class="ph ph-caret-down chev"></i></button>
+        <div class="gb"><div class="gi">
+          <div class="row"><span>Start Standby</span><button class="key acc" id="sbNow"><i class="ph ph-moon-stars"></i>Now</button></div>
+          <div class="row"><span>After no touch for</span><div class="seg" id="segSb"><button data-v="0">Off</button><button data-v="1">1m</button><button data-v="2">2m</button><button data-v="5">5m</button><button data-v="10">10m</button></div></div>
+          <div class="row tall"><span>Screen</span><div class="pick" id="segFace">
+            <button data-v="digital"><span class="pv"><b class="pv-big">9:41</b></span><small>Big clock</small></button>
+            <button data-v="analog"><span class="pv"><svg viewBox="0 0 40 40" class="pv-dial"><circle cx="20" cy="20" r="17"/><path d="M20 20V9M20 20l7 4"/></svg><b class="pv-side">TUE<br>20</b></span><small>Dial + date</small></button>
+            <button data-v="widgets"><span class="pv pv-col"><b class="pv-mini">9:41</b><i class="pv-l dim"></i><i class="pv-l"></i><i class="pv-l dim"></i></span><small>Music &amp; lyrics</small></button>
+          </div></div>
+          <div class="row tall"><span>Clock font</span><div class="pick" id="segClock">
+            <button data-v="classic"><span class="pv" style="font: 600 26px 'Inter Display'; letter-spacing: -.03em; font-feature-settings: 'cv01'">9:41</span><small>Classic</small></button>
+            <button data-v="rounded"><span class="pv" style="font: 560 26px 'Nunito'">9:41</span><small>Rounded</small></button>
+            <button data-v="geometric"><span class="pv" style="font: 300 26px 'Outfit'">9:41</span><small>Geometric</small></button>
+            <button data-v="thin"><span class="pv" style="font: 200 26px 'Inter Display'; font-feature-settings: 'cv01'">9:41</span><small>Thin</small></button>
+          </div></div>
+          <div class="row"><span>Lyrics<small class="row-sub">On the Music &amp; lyrics screen</small></span><button class="switch" id="lyrics" role="switch" aria-label="Lyrics"></button></div>
+          <div class="row"><span>Minimal lyrics<small class="row-sub">While a song plays, the clock and credits fade so the words are the whole screen</small></span><button class="switch" id="minLyr" role="switch" aria-label="Minimal lyrics"></button></div>
+          <div class="row"><span>Bass glow<small class="row-sub">Arcs of light in the corners move with the bass</small></span><button class="switch" id="bass" role="switch" aria-label="Bass glow"></button></div>
+          <div class="row"><span>Colours<small class="row-sub" id="colSub">Lyrics and bass line</small></span><button class="key" id="colBtn"><i class="ph ph-palette"></i>Customise</button></div>
+        </div></div>
+      </section>
+
+      <section class="grp" data-g="game">
+        <button class="gh"><i class="ph ph-game-controller"></i><b>Game mode</b><em>Song and PC vitals while you play</em><i class="ph ph-caret-down chev"></i></button>
+        <div class="gb"><div class="gi">
+          <div class="row"><span>Game mode<small class="row-sub">Auto shows it when a game starts on the PC</small></span><div class="seg" id="segGame"><button data-v="auto">Auto</button><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+          <div class="row"><span>Preview<small class="row-sub">See it now, with this PC's live numbers</small></span><button class="key" id="gameNow"><i class="ph ph-gauge"></i>Show</button></div>
+        </div></div>
+      </section>
+
+      <section class="grp" data-g="link">
+        <button class="gh"><i class="ph ph-devices"></i><b>Phone &amp; PC</b><em>Lock, clipboard, notifications</em><i class="ph ph-caret-down chev"></i></button>
+        <div class="gb"><div class="gi">
+          <div class="row"><span>Lock when I leave<small class="row-sub">Locks the PC about two minutes after this phone goes out of reach</small></span><button class="switch" id="lockAway" role="switch" aria-label="Lock when I leave"></button></div>
+          <div class="row"><span>Clipboard<small class="row-sub">Copy on one, paste on the other</small></span><button class="switch" id="clipSync" role="switch" aria-label="Clipboard sync"></button></div>
+          <div class="row" id="notifRow" hidden><span>Notifications on PC<small class="row-sub" id="notifSub">Show this phone's notifications in the PC's Dynamic Island</small></span><button class="key" id="notifBtn">Allow</button></div>
+        </div></div>
+      </section>
+
+      <section class="grp" data-g="tools">
+        <button class="gh"><i class="ph ph-sliders-horizontal"></i><b>Controls</b><em>Trackpad, haptics, signature</em><i class="ph ph-caret-down chev"></i></button>
+        <div class="gb"><div class="gi">
+          <div class="row"><span>Natural scrolling</span><button class="switch" id="natural" role="switch" aria-label="Natural scrolling"></button></div>
+          <div class="row"><span>Haptics</span><button class="switch" id="haptics" role="switch" aria-label="Haptics"></button></div>
+          <div class="row"><span>Signature pad<small class="row-sub">Sign with your finger, paste it into any document on the PC</small></span><button class="key" id="signOpen"><i class="ph ph-signature"></i>Open</button></div>
+        </div></div>
+      </section>
+
+      <section class="grp" data-g="conn">
+        <button class="gh"><i class="ph ph-plugs-connected"></i><b>Connection</b><em id="connSum">Paired PC</em><i class="ph ph-caret-down chev"></i></button>
+        <div class="gb"><div class="gi">
+          <div class="row"><span>Paired PC</span><span class="mono" id="hostName">&mdash;</span></div>
+          <div class="row" id="aboutRow" hidden><span>Connected over</span><span class="mono" id="aboutTxt">&mdash;</span></div>
+          <div class="row"><span>This PC</span><button class="key warn" id="forget">Unpair</button></div>
+        </div></div>
+      </section>
+
+    </div>
+  </div>
+</aside>
+
+<!-- ============ COLOURS ============ -->
+<aside id="colors" class="overlay side" hidden>
+  <div class="panel setup">
+    <header class="phead"><div class="ptitle"><h2>Colours</h2></div><button class="key sq" id="colClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
     <div class="rows">
-      <span class="cap sect">Display</span>
-      <div class="row"><span>Appearance</span><div class="seg" id="segMode"><button data-v="graphite">Graphite</button><button data-v="paper">Paper</button><button data-v="oled">OLED</button></div></div>
-      <div class="row"><span>Signal colour</span><div class="swatches" id="accents"></div></div>
-      <div class="row"><span>Icons per page</span><div class="seg" id="segPer"><button data-v="4">4</button><button data-v="6">6</button><button data-v="8">8</button><button data-v="12">12</button></div></div>
-      <div class="row"><span>Show labels</span><button class="switch" id="labels" role="switch" aria-label="Show labels"></button></div>
-
-      <span class="cap sect">Trackpad</span>
-      <div class="row"><span>Natural scrolling</span><button class="switch" id="natural" role="switch" aria-label="Natural scrolling"></button></div>
-
-      <span class="cap sect">Tools</span>
-      <div class="row"><span>Signature pad<small class="row-sub">Sign with your finger, paste it into any document on the PC</small></span><button class="key" id="signOpen"><i class="ph ph-signature"></i>Open</button></div>
-
-      <span class="cap sect">This phone</span>
-      <div class="row"><span>Haptics</span><button class="switch" id="haptics" role="switch" aria-label="Haptics"></button></div>
-
-      <span class="cap sect">Standby (always-on clock)</span>
-      <div class="row"><span>Start Standby</span><button class="key acc" id="sbNow"><i class="ph ph-moon-stars"></i>Now</button></div>
-      <div class="row"><span>After no touch for</span><div class="seg" id="segSb"><button data-v="0">Off</button><button data-v="1">1m</button><button data-v="2">2m</button><button data-v="5">5m</button><button data-v="10">10m</button></div></div>
-      <div class="row tall"><span>Screen</span><div class="pick" id="segFace">
-        <button data-v="digital"><span class="pv"><b class="pv-big">9:41</b></span><small>Big clock</small></button>
-        <button data-v="analog"><span class="pv"><svg viewBox="0 0 40 40" class="pv-dial"><circle cx="20" cy="20" r="17"/><path d="M20 20V9M20 20l7 4"/></svg><b class="pv-side">TUE<br>20</b></span><small>Dial + date</small></button>
-        <button data-v="widgets"><span class="pv pv-col"><b class="pv-mini">9:41</b><i class="pv-l dim"></i><i class="pv-l"></i><i class="pv-l dim"></i></span><small>Music &amp; lyrics</small></button>
-      </div></div>
-      <div class="row tall"><span>Clock font</span><div class="pick" id="segClock">
-        <button data-v="classic"><span class="pv" style="font: 600 26px 'Inter Display'; letter-spacing: -.03em; font-feature-settings: 'cv01'">9:41</span><small>Classic</small></button>
-        <button data-v="rounded"><span class="pv" style="font: 560 26px 'Nunito'">9:41</span><small>Rounded</small></button>
-        <button data-v="geometric"><span class="pv" style="font: 300 26px 'Outfit'">9:41</span><small>Geometric</small></button>
-        <button data-v="thin"><span class="pv" style="font: 200 26px 'Inter Display'; font-feature-settings: 'cv01'">9:41</span><small>Thin</small></button>
-      </div></div>
-      <div class="row"><span>Lyrics <small class="faint">on the Music &amp; lyrics screen</small></span><button class="switch" id="lyrics" role="switch" aria-label="Lyrics"></button></div>
-      <div class="row"><span>Lyric colour <small class="faint">Cover follows the song’s artwork</small></span><div class="seg" id="segTint"><button data-v="auto">Cover</button><button data-v="cream">White</button><button data-v="warm">Warm</button><button data-v="cool">Cool</button></div></div>
-      <div class="row"><span>Bass glow <small class="faint">arcs of light in the lyric screen's corners move with the bass, in your Signal colour</small></span><button class="switch" id="bass" role="switch" aria-label="Bass glow"></button></div>
-      <div class="row"><span>Red at night <small class="faint">10pm–6am · dims everything to red</small></span><button class="mini" id="nightDemo">Preview</button><button class="switch" id="sbNight" role="switch" aria-label="Red at night"></button></div>
-
-      <span class="cap sect">Connection</span>
-      <div class="row"><span>Paired PC</span><span class="mono" id="hostName">—</span></div>
-      <div class="row" id="aboutRow" hidden><span>Connected over</span><span class="mono" id="aboutTxt">—</span></div>
-      <div class="row"><span>This PC</span><button class="key warn" id="forget">Unpair</button></div>
-      <div class="row" id="notifRow" hidden><span>Notifications on PC<small class="row-sub" id="notifSub">Show this phone's notifications in the PC's Dynamic Island</small></span><button class="key" id="notifBtn">Allow</button></div>
+      <div class="cat" id="colCat"><button data-v="lyric">Lyric</button><button data-v="bass">Bass line</button></div>
+      <div class="cprev" id="colPrev"></div>
+      <p class="cname" id="colName"></p>
+      <span class="cap sect" id="colAutoCap">Automatic</span>
+      <div class="cgrid" id="colAutoG"></div>
+      <span class="cap sect">Soft</span>
+      <div class="cgrid" id="colSoft"></div>
+      <span class="cap sect">Strong</span>
+      <div class="cgrid" id="colStrong"></div>
     </div>
   </div>
 </aside>

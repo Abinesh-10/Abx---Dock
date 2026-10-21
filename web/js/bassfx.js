@@ -1,7 +1,8 @@
 // Bass light for the lyrics screen: the PC reports the strength of the kick and sub bass of what it is playing (js: {t:'bass', b, k}).
 // A thin arc of light in the Signal colour sits in each rounded corner of the screen and stretches along both edges with
 // the bass, fading out at its ends. Nothing near the lyrics moves. Driven by one spring, so it never jitters.
-import { send, on } from './core.js';
+import { send, on, prefs } from './core.js';
+import { rgbOf } from './palette.js';
 
 let cv = null, g = null, raf = 0, want = false, last = 0;
 let b = 0, pk = 0, x = 0, v = 0, W = 0, H = 0, dpr = 1, rgb = '255,255,255', rgbAt = -1e9, heard = 0;
@@ -16,8 +17,9 @@ function size() {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
-// The Signal colour from Setup, read as r,g,b (checked twice a second, so changing it applies at once).
+// The bass line's colour from Setup (its own pick, or the Signal colour), read as r,g,b (checked twice a second, so changing it applies at once).
 function signal() {
+  if (prefs.bassColor && prefs.bassColor !== 'signal') return rgbOf(prefs.bassColor);
   const now = performance.now();
   if (now - rgbAt < 500) return rgb;
   rgbAt = now;

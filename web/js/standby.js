@@ -1,5 +1,5 @@
 // Standby: an always-on clock in the spirit of iOS StandBy.
-// Three faces (Digital / Analog / Widgets), rolling digits, red night mode, burn-in pixel shift.
+// Three faces (Digital / Analog / Widgets), rolling digits, burn-in pixel shift.
 // Starts after a period with no touches, from Setup, or by tapping the clock. Tap to wake, swipe to change face.
 import { $, $$, prefs, savePrefs, buzz, api } from './core.js';
 import { getNow } from './nowplaying.js';
@@ -138,8 +138,8 @@ const quoteIdx = (d) => {
 const tints = new Map();
 function lyricTint(box, artUrl) {
   const set = (c) => (c ? box.style.setProperty('--ly', c) : box.style.removeProperty('--ly'));
-  const t = prefs.lyTint || 'auto';
-  if (t !== 'auto') return set(t === 'cream' ? '' : LyricFX.TINTS[t]);
+  const t = prefs.lyColor || 'auto';
+  if (t !== 'auto') return set(t);
   if (!artUrl) return set('');
   if (tints.has(artUrl)) return set(tints.get(artUrl));
   set('');
@@ -153,9 +153,10 @@ function widget(d, n) {
   const hasNp = n.active && (n.title || n.artist);
   const ly = hasNp ? getLyrics() : null;
   const showLyr = !!(ly && ly.mode === 'synced' && ly.lines?.length);
+  root.classList.toggle('minl', !!(showLyr && n.playing && prefs.minLyr));   // minimal: the words are the whole screen
   bassWanted(prefs.bass && showLyr && n.playing);                   // the edge glow listens to the PC's bass only while it is on screen
   if (!hasNp) loadCal();
-  const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode + ly._v + prefs.lyTint : ''}` : `quote|${quoteIdx(d)}`;
+  const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode + ly._v + prefs.lyColor : ''}` : `quote|${quoteIdx(d)}`;
   if (key !== widgetKey) {
     widgetKey = key;
     lyrIdx = -2;
@@ -254,7 +255,6 @@ function frame() {
   if (face !== 'widgets') bassWanted(false);
 
   const hr = d.getHours();
-  root.classList.toggle('night', nightDemo > Date.now() || (prefs.sbNight && (hr >= 22 || hr < 6)));
   const { text, ap } = parts(d);
   const n = getNow();
   const longDate = `${d.toLocaleDateString('en-GB', { weekday: 'long' })} · ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'long' })}`;
@@ -291,14 +291,6 @@ function showFace(name, announce = true) {
 }
 export const setFace = (name) => showFace(name, false);
 export const setClockFont = (v) => { prefs.clockFont = v; savePrefs(); root.dataset.clock = v; };
-
-// Shows the red night look for a few seconds, whatever the time, so it can be judged without waiting for 10pm.
-let nightDemo = 0;
-export function previewNight() {
-  nightDemo = Date.now() + 15000;
-  if (!active) enterStandby();
-  lastSec = -1;
-}
 
 export function enterStandby() {
   if (active) return;

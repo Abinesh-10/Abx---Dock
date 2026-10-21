@@ -31,11 +31,12 @@ export const store = {
 const PREF_KEY = 'abx.prefs';
 export const prefs = {
   mode: 'graphite', accent: 'signal', labels: true, dpi: 1600, accel: true, natural: true, haptics: true,
-  sbIdle: 2, sbFace: 'digital', sbNight: true, lyrics: true, bass: false, lyTint: 'auto', clockFont: 'classic',
+  sbIdle: 2, sbFace: 'digital', lyrics: true, minLyr: true, bass: false, lyColor: 'auto', bassColor: 'signal', game: 'auto', clockFont: 'classic',
   ...safe(() => JSON.parse(store.get(PREF_KEY) || '{}'), {}),
 };
 for (const k of ['theme', 'padSpeed', 'dimMin', 'restMin', 'h24']) delete prefs[k];   // retired settings (12-hour clock is fixed)
-if (!['auto', 'cream', 'warm', 'cool'].includes(prefs.lyTint)) prefs.lyTint = 'auto';   // the old swatch picks fold into the new three
+// earlier picks: the night look is gone; the old lyric-tint names become colours
+{ const old = { cream: '#f1f0eb', warm: '#ffd2b5', cool: '#bcdcff' }[prefs.lyTint]; if (old) prefs.lyColor = old; delete prefs.lyTint; delete prefs.sbNight; }
 export const savePrefs = () => store.set(PREF_KEY, JSON.stringify(prefs));
 if (!prefs.v2) { prefs.clockFont = 'classic'; prefs.v2 = true; savePrefs(); }   // one-time move to the new default clock
 

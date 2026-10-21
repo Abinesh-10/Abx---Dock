@@ -1,4 +1,4 @@
-import { $, $$, S, prefs, savePrefs, setToken, api, connect, disconnect, key, repeatable, on, toast, meter, mountMarks, native } from './core.js';
+import { $, $$, S, prefs, savePrefs, setToken, api, connect, disconnect, key, repeatable, on, toast, meter, mountMarks, buzz, store, native } from './core.js';
 import { render, saveLayout } from './dock.js';
 import './library.js';
 import './pad.js';
@@ -11,7 +11,9 @@ import { startWins, stopWins } from './wins.js';
 import { startScreen, stopScreen } from './screen.js';
 import { startAi } from './ai.js';
 import { loadRoutines } from './routines.js';
-import { enterStandby, bumpIdle, setFace, setClockFont, previewNight } from './standby.js';
+import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
+import { SOFT, STRONG, nameOf } from './palette.js';
+import { emitGame, previewGame } from './game.js';
 
 mountMarks();
 const ACCENTS = { signal: '#ff5b1f', amber: '#f4b400', mint: '#2fd49a', cobalt: '#4470ff', bone: '#e6e1d3' };
@@ -167,12 +169,16 @@ $('#rail').addEventListener('click', (e) => { const b = e.target.closest('[data-
 // ---------- setup ----------
 const sheet = $('#settings');
 const mark = (seg, val) => $$('button', seg).forEach((b) => b.classList.toggle('on', b.dataset.v === String(val)));
+const SWITCHES = ['natural', 'haptics', 'labels', 'lyrics', 'minLyr', 'bass'];
 function sync() {
   mark($('#segMode'), prefs.mode); mark($('#segPer'), S.perPage); mark($('#segSb'), prefs.sbIdle); mark($('#segFace'), prefs.sbFace); mark($('#segClock'), prefs.clockFont);
-  for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) $('#' + k).classList.toggle('on', !!prefs[k]);
+  mark($('#segGame'), prefs.game);
+  for (const k of SWITCHES) $('#' + k).classList.toggle('on', !!prefs[k]);
+  for (const k of ['lockAway', 'clipSync']) $('#' + k).classList.toggle('on', !!S.pcPrefs?.[k === 'clipSync' ? 'clipboard' : k]);
   $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.accent));
-  mark($('#segTint'), prefs.lyTint);
+  $('#colSub').textContent = `Lyrics ${colourName(prefs.lyColor, 'Cover')} · Bass ${colourName(prefs.bassColor, 'Signal')}`;
 }
+const colourName = (v, auto) => (v === 'auto' || v === 'signal' ? auto : nameOf(v)?.[0] || 'Custom');
 Object.entries(ACCENTS).forEach(([a, c]) => {
   const b = document.createElement('button');
   b.dataset.a = a; b.style.background = c; b.setAttribute('aria-label', a);
@@ -185,11 +191,65 @@ seg('#segPer', (v) => { S.perPage = +v; render(); saveLayout(); });
 seg('#segSb', (v) => { prefs.sbIdle = +v; savePrefs(); bumpIdle(); });
 seg('#segFace', (v) => setFace(v));
 seg('#segClock', (v) => setClockFont(v));
-seg('#segTint', (v) => { prefs.lyTint = v; savePrefs(); });
-$('#nightDemo').onclick = () => { closeSheet(); previewNight(); };
-for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) {
+seg('#segGame', (v) => { prefs.game = v; savePrefs(); emitGame(); });
+for (const k of SWITCHES) {
   $('#' + k).onclick = () => { prefs[k] = !prefs[k]; savePrefs(); sync(); if (k === 'labels') render(); };
 }
+
+// ---------- Setup sections: one open at a time, the last one remembered ----------
+const groups = $$('#setRows .grp');
+const openGroup = (name) => groups.forEach((g) => g.classList.toggle('open', g.dataset.g === name));
+openGroup(store.get('abx.grp') ?? 'standby');
+$('#setRows').addEventListener('click', (e) => {
+  const h = e.target.closest('.gh');
+  if (!h) return;
+  const g = h.parentElement, was = g.classList.contains('open');
+  openGroup(was ? '' : g.dataset.g); store.set('abx.grp', was ? '' : g.dataset.g); buzz(6);
+  if (!was) setTimeout(() => g.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 120);
+});
+
+// ---------- settings that live on the PC (it is the PC that locks and syncs the clipboard) ----------
+async function loadPcPrefs() { try { S.pcPrefs = await (await api('pcprefs')).json(); sync(); } catch {} }
+const pcPref = (k, v) => { S.pcPrefs = { ...S.pcPrefs, [k]: v }; sync(); api('pcprefs', { [k]: v }).catch(() => {}); };
+$('#lockAway').onclick = () => pcPref('lockAway', !S.pcPrefs?.lockAway);
+$('#clipSync').onclick = () => pcPref('clipboard', !S.pcPrefs?.clipboard);
+$('#gameNow').onclick = () => { closeSheet(); previewGame(); };
+
+// ---------- colours: lyric text and bass line, each with soft and strong tones ----------
+const colors = $('#colors');
+let colTab = 'lyric';
+const AUTO_CHIP = { lyric: ['auto', 'Match the song’s cover', 'cover'], bass: ['signal', 'Your Signal colour', 'sig'] };
+function drawColors() {
+  mark($('#colCat'), colTab);
+  const key = colTab === 'lyric' ? 'lyColor' : 'bassColor', cur = prefs[key], [autoV, autoLabel, autoCls] = AUTO_CHIP[colTab];
+  const chip = ([name, hex]) => `<button data-c="${hex}" class="${hex === cur ? 'on' : ''}" aria-label="${name}" style="background:${hex}"></button>`;
+  $('#colAutoCap').textContent = colTab === 'lyric' ? 'Automatic' : 'Automatic';
+  $('#colAutoG').innerHTML = `<button data-c="${autoV}" class="${autoCls}${cur === autoV ? ' on' : ''}" aria-label="${autoLabel}"></button><span class="cauto">${autoLabel}</span>`;
+  $('#colSoft').innerHTML = SOFT.map(chip).join('');
+  $('#colStrong').innerHTML = STRONG.map(chip).join('');
+  const hit = nameOf(cur);
+  $('#colName').textContent = hit ? `${hit[0]} · ${hit[2]}` : autoLabel;
+  const c = hit ? hit[1] : null;
+  $('#colPrev').dataset.k = colTab;
+  $('#colPrev').style.setProperty('--pc', c || (colTab === 'bass' ? 'var(--accent)' : '#fff'));
+  $('#colPrev').classList.toggle('auto', !c && colTab === 'lyric');
+  $('#colPrev').innerHTML = colTab === 'lyric'
+    ? '<p><span class="lit">Let her go</span> <span class="dim">and you let it</span></p>'
+    : '<svg viewBox="0 0 220 110" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round">'
+      + '<path d="M12 46V26a14 14 0 0 1 14-14h20"/><path d="M208 46V26a14 14 0 0 0-14-14h-20"/>'
+      + '<path d="M12 64v20a14 14 0 0 0 14 14h20"/><path d="M208 64v20a14 14 0 0 1-14 14h-20"/></g></svg>';
+}
+$$('#colCat button').forEach((b) => { b.onclick = () => { colTab = b.dataset.v; drawColors(); buzz(6); }; });
+colors.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-c]');
+  if (!b) return;
+  prefs[colTab === 'lyric' ? 'lyColor' : 'bassColor'] = b.dataset.c;
+  savePrefs(); drawColors(); sync(); buzz(8);
+});
+$('#colBtn').onclick = () => { drawColors(); colors.hidden = false; };
+$('#colClose').onclick = () => { colors.hidden = true; };
+colors.addEventListener('pointerdown', (e) => { if (e.target === colors) colors.hidden = true; });
+
 // Volume and brightness live behind one button, so the header stays calm.
 const ctlPop = $('#ctlPop');
 $('#ctlBtn').onclick = (e) => { e.stopPropagation(); ctlPop.hidden = !ctlPop.hidden; };
@@ -202,7 +262,7 @@ function syncAbout() {
   const route = { usb: 'USB cable', wifi: 'Wi-Fi', tailscale: 'Tailscale' }[a.route] || '—';
   $('#aboutTxt').textContent = `${route} · app ${a.app} · ui ${String(a.ui).slice(0, 6)}`;
 }
-$('#setBtn').onclick = () => { sync(); syncNotif(); syncAbout(); sheet.hidden = false; };
+$('#setBtn').onclick = () => { sync(); syncNotif(); syncAbout(); loadPcPrefs(); sheet.hidden = false; };
 const closeSheet = () => { sheet.hidden = true; };
 $('#setClose').onclick = closeSheet;
 sheet.addEventListener('pointerdown', (e) => { if (e.target === sheet) closeSheet(); });
