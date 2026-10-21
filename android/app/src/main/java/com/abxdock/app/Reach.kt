@@ -12,12 +12,6 @@ import java.util.concurrent.TimeUnit
  * address is never taken for the PC.
  */
 object Reach {
-    /** Tailscale hands out addresses in 100.64.0.0/10. */
-    fun isTailnet(ip: String): Boolean {
-        val p = ip.split('.')
-        return p.size == 4 && p[0] == "100" && (p[1].toIntOrNull() ?: -1) in 64..127
-    }
-
     /**
      * The working route to [pc], or null if none answers. A local route (cable, same network) beats Tailscale when both
      * answer: it's faster and stays in the room. So a Tailscale answer waits a moment for a local one before it's taken.
@@ -37,7 +31,7 @@ object Reach {
                 val left = deadline - System.currentTimeMillis()
                 if (left <= 0) break
                 val got = runCatching { done.poll(left, TimeUnit.MILLISECONDS)?.get() }.getOrNull() ?: continue
-                if (got.usb || !isTailnet(got.ip)) return merge(pc, got)
+                if (got.usb || got.ip !in got.ts) return merge(pc, got)
                 if (tail == null) { tail = got; deadline = minOf(deadline, System.currentTimeMillis() + 400) }
             }
             return tail?.let { merge(pc, it) }
@@ -45,7 +39,9 @@ object Reach {
     }
 
     /** The fresh answer, still remembering addresses the PC listed before (its home and office Wi-Fi, say). */
-    private fun merge(old: Pc, got: Pc): Pc = got.copy(addrs = (got.addrs + old.addrs).filter { it != "127.0.0.1" }.distinct().take(12))
+    private fun merge(old: Pc, got: Pc): Pc = got.copy(
+        addrs = (got.addrs + old.addrs).filter { it != "127.0.0.1" }.distinct().take(12),
+        ts = (got.ts + old.ts).distinct().take(4))
 
     // ---- for background work (notifications, calls) when the dock screen isn't open ----
     @Volatile private var lastTry = 0L

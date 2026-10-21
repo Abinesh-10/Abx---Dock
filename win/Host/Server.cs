@@ -73,10 +73,14 @@ public static class Server
             .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254.") && !a.Address.ToString().StartsWith("192.168.56."))
             .Select(a => a.Address.ToString()).Distinct().ToList();
 
-    /// <summary>This PC's Tailscale address (100.64.0.0/10): how a phone on the same tailnet reaches it from any network.</summary>
+    /// <summary>
+    /// This PC's Tailscale address (100.64.0.0/10): how a phone on the same tailnet reaches it from any network. Only the
+    /// Tailscale adapter counts: mobile carriers hand out addresses from the same range, and those reach nothing.
+    /// </summary>
     public static List<string> TailnetAddresses() =>
         NetworkInterface.GetAllNetworkInterfaces()
-            .Where(n => n.OperationalStatus == OperationalStatus.Up)
+            .Where(n => n.OperationalStatus == OperationalStatus.Up
+                        && System.Text.RegularExpressions.Regex.IsMatch(n.Name + " " + n.Description, "tailscale", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
             .SelectMany(n => n.GetIPProperties().UnicastAddresses)
             .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && IsTailnet(a.Address))
             .Select(a => a.Address.ToString()).Distinct().ToList();
@@ -87,7 +91,7 @@ public static class Server
     /// (Wi-Fi/Ethernet first, then Tailscale) and the version of its web UI.
     /// </summary>
     static object Hello() => new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint,
-        addrs = Addresses().Concat(TailnetAddresses()).Distinct().ToList(), webv = WebPack.Version };
+        addrs = Addresses().Concat(TailnetAddresses()).Distinct().ToList(), ts = TailnetAddresses(), webv = WebPack.Version };
 
     public static async Task Start()
     {

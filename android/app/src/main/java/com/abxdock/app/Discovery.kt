@@ -18,27 +18,27 @@ import java.net.URL
  */
 data class Pc(
     val host: String, val ip: String, val http: Int, val https: Int, val fp: String, val usb: Boolean = false,
-    val addrs: List<String> = emptyList(), val webv: String = "",
+    val addrs: List<String> = emptyList(), val webv: String = "", val ts: List<String> = emptyList(),
 ) {
     /** USB is a private cable, so plain HTTP is fine there; over the air it's always the pinned TLS port. */
     val url: String get() = if (usb) "http://127.0.0.1:$http/" else "https://$ip:$https/"
 
     /** How the phone is reaching the PC: "usb", "tailscale" or "wifi". */
-    val route: String get() = when { usb -> "usb"; Reach.isTailnet(ip) -> "tailscale"; else -> "wifi" }
+    val route: String get() = when { usb -> "usb"; ip in ts -> "tailscale"; else -> "wifi" }
 
     fun toJson(): JSONObject = JSONObject().put("host", host).put("ip", ip).put("http", http).put("https", https).put("fp", fp)
-        .put("usb", usb).put("addrs", JSONArray(addrs)).put("webv", webv).put("route", route)
+        .put("usb", usb).put("addrs", JSONArray(addrs)).put("webv", webv).put("ts", JSONArray(ts)).put("route", route)
 
     companion object {
         fun fromJson(j: JSONObject) = Pc(j.getString("host"), j.getString("ip"), j.optInt("http", 7878), j.optInt("https", 7443), j.getString("fp"),
-            j.optBoolean("usb"), addrsOf(j), j.optString("webv"))
+            j.optBoolean("usb"), list(j, "addrs"), j.optString("webv"), list(j, "ts"))
 
         /** A PC's own answer (UDP beacon or /api/hello), reached at [ip]. */
         fun fromHello(j: JSONObject, ip: String) = Pc(j.getString("host"), ip, j.optInt("http", 7878), j.optInt("https", 7443), j.getString("fp"),
-            false, addrsOf(j), j.optString("webv"))
+            false, list(j, "addrs"), j.optString("webv"), list(j, "ts"))
 
-        private fun addrsOf(j: JSONObject): List<String> =
-            j.optJSONArray("addrs")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
+        private fun list(j: JSONObject, key: String): List<String> =
+            j.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
     }
 }
 

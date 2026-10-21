@@ -498,18 +498,37 @@ function showHud(kind, level, muted = false) {
   if (!same || icon !== prev.icon) { void ic.offsetWidth; ic.classList.add('pop'); }
   else if (level !== prev.level) { void ic.offsetWidth; ic.classList.add(level > prev.level ? 'pop' : 'dn'); }
   $('.hud-name').textContent = kind === 'vol' ? (muted ? 'Muted' : 'Volume') : 'Brightness';
-  const shown = muted ? 0 : level;
-  const bar = $('.hud-bar b');
-  bar.style.transform = `scaleX(${shown})`;
-  $('.hud-bar u').style.transform = `scaleX(${shown})`;
-  const text = muted ? '—' : String(Math.round(level * 100));
-  if (num.textContent !== text) { num.textContent = text; num.classList.remove('bump'); void num.offsetWidth; num.classList.add('bump'); }
+  hudMuted = !!muted;
+  if (muted) num.textContent = '—';
+  // A different kind of level, or a drag: the fill is put straight there. Otherwise it glides from where it is.
+  hudTo(muted ? 0 : level, !same || hudDrag);
   el.classList.toggle('muted', !!muted);
   el.classList.toggle('bright', kind === 'bright');
   el.classList.toggle('drag', hudDrag);
   if (level >= 0.995 && prev.level < 0.995 && !muted) { el.classList.remove('max'); void el.offsetWidth; el.classList.add('max'); }
   hudShown = { kind, level, muted, icon };
   refresh();
+}
+// The fill and the number follow one spring, so key presses in a row (holding Volume Up) flow into one continuous
+// movement instead of restarting an animation each time. The fill slides (its rounded end never squashes) and the
+// number counts along with it.
+const hudFill = $('.hud-bar b'), hudNum = $('.hud-v em');
+let hx = 0, hvel = 0, hgoal = 0, hraf = 0, hlast = 0, hudMuted = false;
+function hudTo(goal, snap) {
+  hgoal = goal;
+  if (snap) { hx = goal; hvel = 0; }
+  if (!hraf) { hlast = 0; hraf = requestAnimationFrame(hudStep); }
+}
+function hudStep(ts) {
+  const dt = Math.min(0.034, (ts - (hlast || ts)) / 1000); hlast = ts;
+  const k = 380, c = 2 * Math.sqrt(k) * 0.9;                       // a touch under critical: settles softly, never wobbles
+  hvel += ((hgoal - hx) * k - hvel * c) * dt; hx += hvel * dt;
+  const done = Math.abs(hgoal - hx) < 0.0006 && Math.abs(hvel) < 0.003;
+  if (done) { hx = hgoal; hvel = 0; }
+  const x = Math.max(0, Math.min(1, hx));
+  hudFill.style.transform = `translate3d(${((x - 1) * 100).toFixed(3)}%,0,0)`;
+  if (!hudMuted) { const t = String(Math.round(x * 100)); if (hudNum.textContent !== t) hudNum.textContent = t; }
+  hraf = done ? 0 : requestAnimationFrame(hudStep);
 }
 function setVolume(l, show) {
   l = Math.max(0, Math.min(1, l));

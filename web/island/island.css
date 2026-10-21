@@ -130,26 +130,28 @@ img { -webkit-user-drag: none; }
 .v-hud { display: grid; grid-template-columns: 30px minmax(0, 1fr) 40px; align-items: center; column-gap: 14px; padding: 8px 18px 0 18px; }
 .hud-ic-w { display: grid; place-items: center; width: 30px; height: 30px; }
 .hud-ic { font-size: 24px; color: var(--ink); transition: color .25s; }
-.hud-ic.pop { animation: hudPop .42s cubic-bezier(.3, 1.7, .5, 1); }
-.hud-ic.dn { animation: hudDn .36s cubic-bezier(.3, 1.4, .5, 1); }
-@keyframes hudPop { 0% { transform: scale(.78); } 55% { transform: scale(1.18); } 100% { transform: scale(1); } }
-@keyframes hudDn { 0% { transform: scale(1.14); } 100% { transform: scale(1); } }
+.hud-ic.pop { animation: hudPop .38s cubic-bezier(.3, 1.45, .5, 1); }
+.hud-ic.dn { animation: hudDn .32s cubic-bezier(.3, 1.3, .5, 1); }
+@keyframes hudPop { 0% { transform: scale(.86); } 55% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes hudDn { 0% { transform: scale(1.06); } 100% { transform: scale(1); } }
 .hud-mid { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
-.hud-name { font-size: 11px; font-weight: 650; letter-spacing: .02em; color: var(--dim); line-height: 1; }
-.hud-bar { position: relative; display: block; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, .17); overflow: hidden; cursor: pointer; }
-/* the fill never changes width (that would lay out): it scales from its left edge, on the compositor */
-.hud-bar b { position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, #ffffff, #f2f2f7); transform-origin: 0 50%; transform: scaleX(0);
-  transition: transform .34s cubic-bezier(.22, 1.25, .36, 1); will-change: transform; }
-.hud-bar u { position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, transparent 55%, rgba(255, 255, 255, .6)); transform-origin: 0 50%; transform: scaleX(0); opacity: 0; transition: transform .34s cubic-bezier(.22, 1.25, .36, 1), opacity .3s; pointer-events: none; }
-.v-hud.drag .hud-bar b, .v-hud.drag .hud-bar u { transition: none; }
-.v-hud.max .hud-bar { animation: hudMax .32s cubic-bezier(.3, 1.6, .5, 1); }
-@keyframes hudMax { 40% { transform: scaleX(1.035) scaleY(1.25); } }
-.hud-v { text-align: right; font-size: 17px; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1; color: var(--ink); overflow: hidden; height: 20px; }
+.hud-name { font-size: 11px; font-weight: 650; letter-spacing: .02em; color: var(--dim); line-height: 1; transition: color .25s; }
+/* the track; it thickens a little under the pointer, iOS-style, so it reads as something to drag */
+.hud-bar { position: relative; display: block; height: 9px; border-radius: 5px; background: rgba(255, 255, 255, .16); overflow: hidden; cursor: pointer;
+  transform: translateZ(0); transition: transform .32s var(--spring); }
+.v-hud:hover .hud-bar, .v-hud.drag .hud-bar { transform: scaleY(1.28); }
+/* the fill is a full-width rounded bar slid in from the left (moved every frame by the HUD spring in island.js):
+   its rounded end keeps its shape at every level */
+.hud-bar b { position: absolute; inset: 0; border-radius: 5px; background: linear-gradient(90deg, #e9e9ee, #ffffff); transform: translate3d(-100%, 0, 0);
+  will-change: transform; transition: background .3s, opacity .3s; }
+.hud-bar u { display: none; }
+.v-hud.max .hud-bar { animation: hudMax .34s cubic-bezier(.3, 1.5, .5, 1); }
+@keyframes hudMax { 40% { transform: scaleY(1.45); } }
+.hud-v { text-align: right; font-size: 17px; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1; color: var(--ink); overflow: hidden; height: 20px; transition: color .25s; }
 .hud-v em { display: inline-block; font-style: normal; }
-.hud-v em.bump { animation: hudNum .26s cubic-bezier(.3, 1.5, .5, 1); }
-@keyframes hudNum { from { transform: translateY(5px); opacity: .5; } }
 .v-hud.muted .hud-ic { color: var(--dim); }
-.v-hud.muted .hud-bar b { background: rgba(255, 255, 255, .35); }
+.v-hud.muted .hud-v { color: var(--dim); }
+.v-hud.muted .hud-bar b { opacity: .35; }
 .v-hud.bright .hud-bar b { background: linear-gradient(90deg, #ffe27a, #ffb340); }
 .v-hud.bright .hud-ic { color: #ffd25e; }
 
