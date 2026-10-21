@@ -251,9 +251,8 @@ img { -webkit-user-drag: none; }
 @keyframes lyIn { from { opacity: 0; transform: translateY(16px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes lyOut { to { opacity: 0; transform: translateY(-14px) scale(.97); } }
 /* each word is plain inline text (natural spacing and kerning) whose fill is a soft edge sliding through it; no glow, no lift */
-.ly-line .w { color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat;
-  background-image: linear-gradient(90deg, #fff 0, #fff 46%, rgba(255, 255, 255, .32) 54%, rgba(255, 255, 255, .32) 100%);
-  background-size: 230% 100%; background-position: calc((1 - var(--f, 0)) * 100%) 0; }
+.ly-line .w { display: inline-block; transform: translate3d(0, calc(var(--a, 0) * -.06em), 0); color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat; background-size: 100% 100%;
+  background-image: linear-gradient(90deg, #fff calc(var(--x, -10000) * 1px - .45em), rgba(255, 255, 255, .32) calc(var(--x, -10000) * 1px + .45em)); }
 .ly-next { position: absolute; left: 0; right: 0; top: 40px; height: 18px; font-size: 13px; line-height: 18px; font-weight: 520; letter-spacing: -.004em;
   color: rgba(245, 245, 247, .38); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .45s ease; }
 .ly-next.swap { opacity: 0; transition: none; }

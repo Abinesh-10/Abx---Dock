@@ -1,10 +1,13 @@
 // Karaoke engine shared by the phone's Standby and the PC's Island (a classic script: window.LyricFX).
-// A line is a row of word spans. Each span gets two numbers every frame, straight from the song's clock:
-//   --f  how much of the word has been sung (0..1): a soft edge sweeps through it at the singer's pace, so a word the
-//        singer holds ("Tooo Meeee") fills slowly and one spoken fast fills quickly, with no steps in between;
-//   --a  how "alive" the word is (rises as it starts, falls after it ends): drives the lift and glow, bigger the longer
-//        the word is held.
-// Nothing here uses CSS transitions, so there is no stop-and-start between words.
+// The way Apple Music does it: ONE soft edge of light travels along the whole line, at the singer's pace inside each word
+// and gliding through the spaces between them, so the line lights as one continuous sweep rather than word by word.
+// The line is read as a single strip (row breaks removed); the edge's place on it is eased a touch so it never jerks.
+// Each word span gets, every frame:
+//   --x  where the edge is, in px from the word's left (the CSS draws a soft gradient around it; --f is the same as 0..1);
+//   --a  how far the word has risen (0..1): it floats up smoothly as the light reaches it and stays up for the rest of
+//        the line; the whole line settles back together when it ends (a CSS transition, see the styles);
+//   --g  the glow of a held word ("Tooo Meeee"), easing in while it's held and fading after.
+// Nothing changes in steps, so there is no stop-and-start between words.
 (function () {
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -37,36 +40,67 @@
     }).join('');
   }
 
-  // p = the song's clock for this line. Touches only words whose numbers actually moved.
+  // The line as one strip: each word's start along it and its width, measured once (layout is stable while it's shown).
+  function strip(spans) {
+    if (spans._u && spans._u.n === spans.length) return spans._u;
+    const fs = parseFloat(getComputedStyle(spans[0]).fontSize) || 20;
+    let u = 0;
+    const out = spans.map((s) => { const w = s.offsetWidth || fs * 0.5; const r = { u, w }; u += w + fs * 0.26; return r; });
+    out.n = spans.length; out.soft = fs * 0.45; out.end = u;
+    spans._u = out;
+    return out;
+  }
+
+  // Where the edge should be at clock p: through a word at the singer's pace; across the space to the next word in
+  // the last moment before it is sung (a long pause holds at the end of the word, it doesn't creep).
+  function target(L, words, p) {
+    if (!words.length || p < words[0].t) return L[0].u - L.soft * 2;
+    let k = 0;
+    while (k + 1 < words.length && words[k + 1].t <= p) k++;
+    const w = words[k], end = w.t + w.d, a = L[k];
+    if (p <= end) return a.u + a.w * clamp((p - w.t) / w.d);
+    if (k + 1 >= words.length) return a.u + a.w + L.soft * 2.2;
+    const nx = words[k + 1], lead = Math.min(0.28, nx.t - end);
+    return a.u + a.w + (L[k + 1].u - (a.u + a.w)) * smooth((p - (nx.t - lead)) / lead);
+  }
+
+  function put(s, k, v, eps) { if (s[k] === v || (s[k] != null && Math.abs(s[k] - v) < eps)) return; s[k] = v; s.style.setProperty(k === '_x' ? '--x' : k === '_a' ? '--a' : k === '_g' ? '--g' : '--f', k === '_x' ? v.toFixed(1) : v.toFixed(3)); }
+
+  // p = the song's clock for this line. Touches only what actually moved.
   function step(spans, words, p) {
+    if (!spans.length) return;
+    const L = strip(spans), now = performance.now();
+    const goal = target(L, words, p);
+    const dt = Math.min(0.1, (now - (spans._t || now)) / 1000); spans._t = now;
+    // eased follow: rounds off the corners where the singer speeds up or slows down; a seek jumps straight there
+    if (spans._U == null || Math.abs(goal - spans._U) > L.soft * 12) spans._U = goal;
+    else spans._U += (goal - spans._U) * (1 - Math.exp(-dt / 0.055));
+    const U = spans._U, soft = L.soft;
     for (let k = 0; k < spans.length; k++) {
-      const w = words[k], s = spans[k];
-      let f, a = 0;
-      if (p <= w.t - 0.3) {
-        // A word still far in the future: untouched unless a seek left it lit.
-        if (s._f === 0 && s._a === 0) continue;
-        f = 0;
-      } else if (p >= w.t + w.d + 0.5) {
-        if (s._f === 1 && s._a === 0) continue;
-        f = 1;
-      } else {
-        f = clamp((p - w.t) / w.d);
-        a = smooth((p - w.t + 0.06) / 0.16) * (1 - smooth((p - (w.t + w.d)) / 0.36));
-      }
-      if (s._f !== f && (Math.abs(f - (s._f ?? -1)) > 0.0015 || f === 0 || f === 1)) { s._f = f; s.style.setProperty('--f', f.toFixed(4)); }
-      if (s._a !== a && (Math.abs(a - (s._a ?? -1)) > 0.004 || a === 0)) {
-        s._a = a; s.style.setProperty('--a', a.toFixed(3));
-        const hot = a > 0.01;
-        if (s._hot !== hot) { s._hot = hot; s.classList.toggle('hot', hot); }
-      }
+      const s = spans[k], a = L[k], w = words[k];
+      const x = U - a.u;                                            // the edge, in this word's own px
+      put(s, '_x', clamp(x, -soft * 2, a.w + soft * 2), 0.4);
+      put(s, '_f', clamp((x + soft) / (a.w + soft * 2)), 0.002);
+      // rises as the light reaches it (over about half a word, never quicker than a breath), then stays up
+      const rise = clamp((x + soft) / Math.max(a.w * 0.6 + soft * 2, soft * 3));
+      put(s, '_a', rise * rise * (3 - 2 * rise), 0.003);
+      // glow only for held words: in while held, out softly after
+      const held = clamp((w.d - 0.45) / 1.0);
+      let g = 0;
+      if (held > 0 && p > w.t - 0.1) g = held * smooth((p - w.t + 0.1) / 0.35) * (1 - smooth((p - (w.t + w.d)) / 0.7));
+      put(s, '_g', g, 0.004);
+      const hot = g > 0.01;
+      if (s._hot !== hot) { s._hot = hot; s.classList.toggle('hot', hot); }
     }
   }
 
-  // Everything sung (1) or not yet (0): used for the lines either side of the current one, and after a seek.
+  // Everything sung (1) or not yet (0): the lines either side of the current one, and after a seek.
   function settle(spans, v) {
+    spans._U = null;
     for (const s of spans) {
-      s._f = v; s._a = 0;
-      s.style.setProperty('--f', String(v)); s.style.setProperty('--a', '0');
+      s._x = v ? 1e4 : -1e4; s._f = v; s._a = 0; s._g = 0;
+      s.style.setProperty('--x', String(s._x)); s.style.setProperty('--f', String(v));
+      s.style.setProperty('--a', '0'); s.style.setProperty('--g', '0');
       if (s._hot) { s._hot = false; s.classList.remove('hot'); }
     }
   }

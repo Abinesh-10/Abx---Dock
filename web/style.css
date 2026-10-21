@@ -246,7 +246,8 @@ input { font: inherit; color: var(--text); outline: none; user-select: text; -we
 .rows { overflow-y: auto; padding: 4px 18px 18px; }
 .sect { display: block; margin: 20px 0 6px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; border-bottom: 1px solid var(--line); }
-.row > span:first-child { font-size: 14px; }
+.row > span:first-child { flex: 1 1 auto; min-width: 0; font-size: 14px; line-height: 1.3; }
+.row > .switch, .row > .key, .row > .seg { flex: none; }
 .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); }
 .seg button { height: 30px; padding: 0 11px; border-radius: 7px; font: 500 12px var(--mono); color: var(--dim); }
 .seg button.on { background: var(--panel); color: var(--text); box-shadow: 0 1px 0 var(--line-2); }
@@ -272,10 +273,15 @@ input { font: inherit; color: var(--text); outline: none; user-select: text; -we
 .swatches { display: flex; gap: 8px; }
 .swatches button { width: 26px; height: 26px; border-radius: 7px; border: 1px solid var(--line-2); position: relative; }
 .swatches button.on::after { content: ""; position: absolute; inset: -5px; border: 1.5px solid var(--text); border-radius: 10px; }
-.switch { width: 46px; height: 28px; border-radius: 8px; background: var(--sunk); border: 1px solid var(--line-2); position: relative; transition: background .2s; }
-.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 5px; background: var(--dim); transition: transform .25s var(--ease), background .2s; }
-.switch.on { background: var(--accent); border-color: transparent; }
-.switch.on::after { transform: translateX(18px); background: var(--on-accent); }
+/* Switch: a pill whose knob is always a clear white circle, off or on; the track fills with the Signal colour when on. */
+.switch { flex: none; width: 52px; height: 32px; padding: 0; border-radius: 16px; border: 0; position: relative; cursor: pointer;
+  background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); transition: background .28s var(--ease), box-shadow .28s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 3px 8px rgba(0, 0, 0, .25); transition: transform .34s cubic-bezier(.3, 1.35, .5, 1), width .2s; }
+.switch:active::after { width: 30px; }
+.switch.on { background: var(--accent); box-shadow: none; }
+.switch.on::after { transform: translateX(20px); }
+.switch.on:active::after { transform: translateX(16px); }
 input[type="range"] { width: 170px; accent-color: var(--accent); }
 
 .shot { width: min(760px, 100%); }
@@ -406,7 +412,7 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 .in-card .in-open { padding: 0 12px; }
 @keyframes inCard { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
 @keyframes inOut { to { opacity: 0; transform: translateX(30px); } }
-.row small { font-size: 12px; margin-left: 6px; }
+.row small { display: block; margin: 3px 0 0; font-size: 12px; line-height: 1.35; font-weight: 400; }
 .time { cursor: pointer; border-radius: 10px; }
 .time:active { opacity: .7; }
 
@@ -566,14 +572,15 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 .lyr p[data-d="0"]:not(.on) { opacity: .45; }                    /* waiting for the first line */
 .lyr p.on { opacity: 1; filter: none; scale: 1; }
 
-/* One soft edge sweeps through each word (--f) at the singer's pace; --a lifts and lights the word being sung, more so the longer it is held (--h).
-   No transitions here on purpose: the numbers change every frame, so motion is continuous from word to word. */
-.lyr p .w { display: inline-block; }
-.lyr p.on .w { color: transparent; -webkit-background-clip: text; background-clip: text;
-  background-image: linear-gradient(90deg, var(--sb-fg) 0, var(--sb-fg) 44%, color-mix(in srgb, var(--sb-fg) 30%, transparent) 56%, color-mix(in srgb, var(--sb-fg) 30%, transparent) 100%);
-  background-size: 230% 100%; background-position: calc((1 - var(--f, 0)) * 100%) 0; background-repeat: no-repeat;
-  transform: translateY(calc(var(--a, 0) * (-.02em - .05em * var(--h, 0)))) scale(calc(1 + var(--a, 0) * .035 * var(--h, 0))); }
-.lyr p.on .w.hot { filter: drop-shadow(0 0 calc(.14em + .3em * var(--h, 0)) color-mix(in srgb, var(--sb-fg) calc(var(--a, 0) * (22% + 50% * var(--h, 0))), transparent)); }
+/* One soft edge of light travels along the whole line (--x: where it is, in px from each word's left), so the line
+   lights as one continuous sweep. Words float up smoothly as the light reaches them and stay up (--a); held words glow
+   (--g). Per-frame values, so no transitions on the line being sung; when a line ends, its words settle back together
+   with one gentle transition. */
+.lyr p .w { display: inline-block; transform: translate3d(0, calc(var(--a, 0) * -.075em), 0); transition: transform .8s cubic-bezier(.22, 1, .36, 1); will-change: transform; }
+.lyr p.on .w { color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat; background-size: 100% 100%;
+  background-image: linear-gradient(90deg, var(--sb-fg) calc(var(--x, -10000) * 1px - .45em), color-mix(in srgb, var(--sb-fg) 32%, transparent) calc(var(--x, -10000) * 1px + .45em));
+  transition: none; }
+.lyr p.on .w.hot { filter: drop-shadow(0 0 calc(.12em + .28em * var(--g, 0)) color-mix(in srgb, var(--sb-fg) calc(var(--g, 0) * 62%), transparent)); }
 .lyr.snap p, .lyr.snap .lyr-in { transition: none !important; }
 
 .lyr p.gap { display: flex; align-items: center; justify-content: center; gap: .5em; height: 2.2em; padding: 0; transition: opacity .55s ease; }
