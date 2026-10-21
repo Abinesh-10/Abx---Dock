@@ -141,7 +141,7 @@ function widget(d, n) {
   const showLyr = !!(ly && ly.mode === 'synced' && ly.lines?.length);
   bassWanted(prefs.bass && showLyr && n.playing);                   // the edge glow listens to the PC's bass only while it is on screen
   if (!hasNp) loadCal();
-  const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode : ''}` : `quote|${quoteIdx(d)}`;
+  const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode + ly._v : ''}` : `quote|${quoteIdx(d)}`;
   if (key !== widgetKey) {
     widgetKey = key;
     lyrIdx = -2;

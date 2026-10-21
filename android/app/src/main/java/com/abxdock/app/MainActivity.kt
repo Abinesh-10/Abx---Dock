@@ -276,7 +276,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() { recognizer?.destroy(); if (live === this) live = null; super.onDestroy() }
 
-    private fun appVersion(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"
+    fun appVersion(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"
     private fun deviceName(): String =
         (android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL)
             .replace(Regex("[()\r\n]"), "").take(40)
@@ -320,6 +320,9 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun reroute() = a.runOnUiThread { a.reroute() }
     /** "usb", "wifi" or "tailscale". */
     @JavascriptInterface fun route(): String = a.route()
+    /** For Setup's About line: this app's version, the UI version in use, and the route. */
+    @JavascriptInterface fun about(): String =
+        JSONObject().put("app", a.appVersion()).put("ui", WebBundle.active(a)).put("route", a.route()).toString()
     /** Back to the PC finder without forgetting the pairing. */
     @JavascriptInterface fun findPc() = a.runOnUiThread { a.showFinder() }
 

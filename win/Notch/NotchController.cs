@@ -233,6 +233,15 @@ public sealed class NotchController : IDisposable
             h.Post(new { t = "lyrics", key, lines = (object)null });
             var r = await Task.Run(() => Lyrics.Find(n.title, n.artist, n.album, n.dur));
             if (key == trackKey && r.mode == "synced") h.Post(new { t = "lyrics", key, lines = r.lines, words = r.words, off = r.off });
+            // A quick line-by-line answer comes first; the word-timed one replaces it once the full search is done.
+            for (int i = 0; r.pending && i < 10 && key == trackKey; i++)
+            {
+                await Task.Delay(1200);
+                var done = await Task.Run(() => Lyrics.Find(n.title, n.artist, n.album, n.dur));
+                if (key != trackKey) break;
+                if (!done.pending && done.mode == "synced" && (done.words || done.src != r.src)) h.Post(new { t = "lyrics", key, lines = done.lines, words = done.words, off = done.off });
+                r = done;
+            }
         }
     }
 

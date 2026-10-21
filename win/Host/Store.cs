@@ -15,9 +15,17 @@ public static class Paths
     public static readonly string Config = Path.Combine(Data, "config.json");
     public static readonly string Web = Path.Combine(AppContext.BaseDirectory, "web");
 
+    // Caches from earlier versions: replaced by the folders above, so nothing reads them any more.
+    static readonly string[] Retired = { "icons", "icons-v3", "icons256", "lyrics-v2", "lyrics-v3" };
+
     static Paths()
     {
         foreach (var d in new[] { Data, Icons, Lyrics, Pictures }) Directory.CreateDirectory(d);
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            foreach (var name in Retired)
+                try { var dir = Path.Combine(Data, name); if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
+        });
     }
 }
 

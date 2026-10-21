@@ -191,7 +191,15 @@ for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) {
 const ctlPop = $('#ctlPop');
 $('#ctlBtn').onclick = (e) => { e.stopPropagation(); ctlPop.hidden = !ctlPop.hidden; };
 document.addEventListener('pointerdown', (e) => { if (!ctlPop.hidden && !e.target.closest('#ctlPop, #ctlBtn')) ctlPop.hidden = true; });
-$('#setBtn').onclick = () => { sync(); syncNotif(); sheet.hidden = false; };
+// Inside the app: which route the dock is on, and which app and UI versions are running.
+function syncAbout() {
+  const a = (() => { try { return JSON.parse(native?.about?.() || 'null'); } catch { return null; } })();
+  $('#aboutRow').hidden = !a;
+  if (!a) return;
+  const route = { usb: 'USB cable', wifi: 'Wi-Fi', tailscale: 'Tailscale' }[a.route] || '—';
+  $('#aboutTxt').textContent = `${route} · app ${a.app} · ui ${String(a.ui).slice(0, 6)}`;
+}
+$('#setBtn').onclick = () => { sync(); syncNotif(); syncAbout(); sheet.hidden = false; };
 const closeSheet = () => { sheet.hidden = true; };
 $('#setClose').onclick = closeSheet;
 sheet.addEventListener('pointerdown', (e) => { if (e.target === sheet) closeSheet(); });

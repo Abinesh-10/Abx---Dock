@@ -2,7 +2,7 @@
 import { S, prefs, on } from './core.js';
 
 let cur = { key: '', data: null };
-let retryTimer = 0;
+let retryTimer = 0, version = 0;
 
 function load(m, key, tries = 0) {
   const q = new URLSearchParams({ title: m.title, artist: m.artist || '', album: m.album || '', dur: String(Math.round(m.dur || 0)), t: S.token });
@@ -10,9 +10,15 @@ function load(m, key, tries = 0) {
     .then((r) => (r.ok ? r.json() : Promise.reject()))
     .then((d) => {
       if (cur.key !== key) return;
-      cur.data = d;
+      // A quick line-by-line answer shows at once; the word-timed one replaces it when the PC has it (only if it differs).
+      const old = cur.data;
+      if (!old || d.mode !== old.mode || d.words !== old.words || d.src !== old.src || (d.lines?.length || 0) !== (old.lines?.length || 0)) {
+        d._v = ++version;
+        cur.data = d;
+      }
+      if (d?.pending && tries < 10) retryTimer = setTimeout(() => cur.key === key && load(m, key, tries + 1), 1200);
       // The lyrics servers were busy: ask again in a bit, a few times.
-      if (d?.retry && tries < 4) retryTimer = setTimeout(() => cur.key === key && load(m, key, tries + 1), 12000 * (tries + 1));
+      else if (d?.retry && tries < 4) retryTimer = setTimeout(() => cur.key === key && load(m, key, tries + 1), 12000 * (tries + 1));
     })
     .catch(() => { if (cur.key === key && tries < 4) retryTimer = setTimeout(() => cur.key === key && load(m, key, tries + 1), 8000); });
 }

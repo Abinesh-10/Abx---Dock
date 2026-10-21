@@ -40,6 +40,7 @@ public sealed class LyricResult
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool words { get; set; }     // lines carry per-word timing
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double off { get; set; }     // the listener's nudge for this song, seconds
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public double cdur { get; set; }    // length of the cut these timings belong to
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool pending { get; set; }   // a quick first answer: ask again soon for word timing
 }
 
 /// <summary>
@@ -247,15 +248,14 @@ public static class Lyrics
             .Where(s => s.hash != "" && want != "" && BaseName(s.name) is var b && (b == want || b.Contains(want) || want.Contains(b)))
             .OrderBy(s => dur > 0 && s.d > 0 ? Math.Abs(s.d - dur) : 0).Take(3).ToList();      // the cut that is the same length as what's playing
         Dbg($"kugou songs={songs.Count}");
-        foreach (var s in songs)
+        // each version's lyrics are two more requests: fetch them side by side, not one after another
+        var got = await Task.WhenAll(songs.Select(async s =>
         {
             var (ls, b1) = await GetJson($"http://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword={Uri.EscapeDataString(kw)}&duration={(long)(s.d * 1000)}&hash={s.hash}");
-            busy |= b1;
-            if (ls is not { } l || !l.TryGetProperty("candidates", out var cs) || cs.ValueKind != JsonValueKind.Array || cs.GetArrayLength() == 0) continue;
+            if (ls is not { } l || !l.TryGetProperty("candidates", out var cs) || cs.ValueKind != JsonValueKind.Array || cs.GetArrayLength() == 0) return (b1, (Cand)null);
             var c = cs[0];
             var (dl, b2) = await GetJson($"http://lyrics.kugou.com/download?ver=1&client=pc&id={(c.TryGetProperty("id", out var cid) ? cid.ToString() : "")}&accesskey={Str(c, "accesskey")}&fmt=krc&charset=utf8");
-            busy |= b2;
-            if (dl is not { } d || Str(d, "content") is not { Length: > 8 } content) continue;
+            if (dl is not { } d || Str(d, "content") is not { Length: > 8 } content) return (b1 | b2, (Cand)null);
             try
             {
                 var raw = Convert.FromBase64String(content);
@@ -265,10 +265,11 @@ public static class Lyrics
                 using var sr = new StreamReader(z, Encoding.UTF8);
                 var lines = ParseKrc(sr.ReadToEnd(), s.name, s.singer);
                 Dbg($"kugou {s.name} d={s.d} lines={lines.Count}");
-                if (lines.Count >= 4) cands.Add(new Cand("kugou", s.name, s.singer, s.album, s.d, ToLrc(lines), "", false, lines));
+                return (b1 | b2, lines.Count >= 4 ? new Cand("kugou", s.name, s.singer, s.album, s.d, ToLrc(lines), "", false, lines) : null);
             }
-            catch (Exception ex) { Dbg("kugou parse: " + ex.Message); }
-        }
+            catch (Exception ex) { Dbg("kugou parse: " + ex.Message); return (b1 | b2, (Cand)null); }
+        }));
+        foreach (var (b, c) in got) { busy |= b; if (c != null) cands.Add(c); }
         return (busy, cands);
     }
     static readonly bool Debug = Environment.GetEnvironmentVariable("ABXDOCK_DEBUG") == "1";
@@ -476,15 +477,45 @@ public static class Lyrics
         }
     }
 
+    // One search per song at a time, shared by the island and the phone; its quick first answer, if it has one.
+    static readonly ConcurrentDictionary<string, (Task<LyricResult> full, TaskCompletionSource<LyricResult> early)> Running = new();
+
+    /// <summary>
+    /// Lyrics for the playing song. The full search (every source, word timing checked against the cut) takes a few
+    /// seconds the first time; as soon as crowd-synced line timing for this exact cut is in, that comes back at once with
+    /// <c>pending</c> set, and asking again a little later gets the finished result (from the cache once it's done).
+    /// </summary>
     public static async Task<LyricResult> Find(string title, string artist, string album, double dur)
     {
-        var r = await FindBase(title, artist, album, dur);
-        if (r.mode == "none" || r.retry) return r;
-        var o = OffsetOf(title, artist);
-        return new LyricResult { mode = r.mode, lines = r.lines, track = r.track, artist = r.artist, src = r.src, words = r.words, off = o, cdur = r.cdur };
+        var key = $"{title}|{artist}".ToLowerInvariant();
+        var run = Running.GetOrAdd(key, k =>
+        {
+            var early = new TaskCompletionSource<LyricResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var full = Task.Run(() => FindBase(title, artist, album, dur, early));
+            full.ContinueWith(t => Running.TryRemove(k, out var gone), TaskScheduler.Default);
+            return (full, early);
+        });
+        var first = await Task.WhenAny(run.full, run.early.Task);
+        if (first != run.full && await Task.WhenAny(run.full, Task.Delay(300)) != run.full)
+            return WithOffset(run.early.Task.Result, title, artist, pending: true);
+        return WithOffset(await run.full, title, artist);
     }
 
-    static async Task<LyricResult> FindBase(string title, string artist, string album, double dur)
+    static LyricResult WithOffset(LyricResult r, string title, string artist, bool pending = false)
+    {
+        if (r.mode == "none" || r.retry) return r;
+        return new LyricResult { mode = r.mode, lines = r.lines, track = r.track, artist = r.artist, src = r.src, words = r.words,
+            off = OffsetOf(title, artist), cdur = r.cdur, pending = pending };
+    }
+
+    /// <summary>Line-timed lyrics from one lrclib candidate, tidied the way the final result is.</summary>
+    static List<LyricLine> LinesOf(string synced)
+    {
+        var lines = ParseLrc(synced).Where(x => KeepLine(x.l)).Select(x => new LyricLine { t = x.t, l = TidyLine(x.l) }).ToList();
+        return lines.Where((x, i) => x.l != "" || (i > 0 && lines[i - 1].l != "")).ToList();      // collapse runs of blank lines
+    }
+
+    static async Task<LyricResult> FindBase(string title, string artist, string album, double dur, TaskCompletionSource<LyricResult> early = null)
     {
         var key = $"{title}|{artist}".ToLowerInvariant();
         // A remembered result is only good for the same cut: the timings of a 3:10 version are wrong against a 2:16 video.
@@ -510,7 +541,16 @@ public static class Lyrics
                 all.Add((c, s));
                 if (s < bestScore) { best = c; bestScore = s; }
                 if (c.src == "lrclib" && !string.IsNullOrEmpty(c.synced) && s < refScore) { refSynced = c.synced; refScore = s; }
-                if (c.src == "lrclib" && !string.IsNullOrEmpty(c.synced) && s < 70 && (dur <= 0 || c.dur <= 0 || Math.Abs(c.dur - dur) <= 3) && s < refCutScore) { refCut = c; refCutScore = s; }
+                if (c.src == "lrclib" && !string.IsNullOrEmpty(c.synced) && s < 70 && (dur <= 0 || c.dur <= 0 || Math.Abs(c.dur - dur) <= 3) && s < refCutScore)
+                {
+                    refCut = c; refCutScore = s;
+                    // A confident match for this exact cut: show it now (line by line) while word timing is looked for.
+                    if (early != null && !early.Task.IsCompleted && s <= 20 && !c.instrumental)
+                    {
+                        var quick = LinesOf(c.synced);
+                        if (quick.Count >= 4) early.TrySetResult(new LyricResult { mode = "synced", lines = quick, track = c.track, artist = c.artist, src = c.src, cdur = c.dur });
+                    }
+                }
             }
         }
         // Run lookups side by side; stop at the first sure match (same name, artist, length, synced) or when time runs out.
@@ -562,8 +602,7 @@ public static class Lyrics
         var result = new LyricResult();
         if (best != null && bestScore < 70)
         {
-            var synced = ParseLrc(best.synced).Where(x => KeepLine(x.l)).Select(x => new LyricLine { t = x.t, l = TidyLine(x.l) }).ToList();
-            synced = synced.Where((x, i) => x.l != "" || (i > 0 && synced[i - 1].l != "")).ToList();   // collapse runs of blank lines
+            var synced = LinesOf(best.synced);
             bool close = verified || dur <= 0 || best.dur <= 0 || Math.Abs(best.dur - dur) <= 4;         // timings only fit the same cut
             if (best.instrumental) result.mode = "instrumental";
             else if (best.krc != null && close)
