@@ -266,18 +266,27 @@ function marquee() {
 }
 new ResizeObserver(() => marquee()).observe($('.ttl'));
 
-// Visualiser: the PC reports how loud it is playing ~30 times a second; each bar follows that with its own
-// rhythm, and the compositor glides between reports (CSS transition), so it stays smooth at 165 Hz for free.
-const bars = $$('.eq i');
-const phase = bars.map((_, i) => [1.7 + i * 0.83, i * 1.9]);
+// Visualiser: the PC reports how loud it is playing ~30 times a second; each bar follows that with its own rhythm,
+// eased here (quick up, softer down). Only the bars on screen are touched, and only when they move, so the island
+// redraws ~30 times a second while music plays instead of at the screen's full rate.
+const pillBars = $$('.v-music .eq i'), openBars = $$('.v-open .eq i');
+const phase = openBars.map((_, i) => [1.7 + i * 0.83, i * 1.9]);
+const barNow = new Map();
 let env = 0.2;
 function onLevel(v) {
   document.body.classList.add('live');
   env = Math.max(v, env * 0.985, 0.08);                       // slow automatic gain: quiet songs still move
+  const set = view === 'music' ? pillBars : view === 'open' && tab === 'nook' ? openBars : null;
+  if (!set) return;
   const n = Math.min(1, v / env), t = performance.now() / 1000;
-  bars.forEach((b, i) => {
+  set.forEach((b, i) => {
     const wob = 0.55 + 0.45 * Math.sin(t * phase[i][0] * 3 + phase[i][1]);
-    b.style.transform = `scaleY(${(0.2 + 0.8 * Math.min(1, n * wob * 1.15)).toFixed(3)})`;
+    const goal = v <= 0 ? 0.2 : 0.2 + 0.8 * Math.min(1, n * wob * 1.15);
+    const was = barNow.get(b) ?? 0.2;
+    const next = v <= 0 ? 0.2 : was + (goal - was) * (goal > was ? 0.75 : 0.4);
+    if (Math.abs(next - was) < 0.008 && v > 0) return;
+    barNow.set(b, next);
+    b.style.transform = `scaleY(${next.toFixed(3)})`;
   });
 }
 

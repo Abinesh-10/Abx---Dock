@@ -35,10 +35,13 @@ img { -webkit-user-drag: none; }
    middle out. The incoming view grows from the island (scale + a whisper of blur, no delay); the outgoing one is gone
    in a tenth of a second. Opacity, transform and filter all run on the compositor. */
 .v { position: absolute; top: 0; left: 50%; margin-left: calc(var(--vw) / -2); width: var(--vw); height: var(--vh); opacity: 0; pointer-events: none;
-  transform: scale(.9); transform-origin: 50% 0; filter: blur(3px);
-  transition: opacity .1s ease-out, transform .18s ease-in, filter .1s; }
-.v.on { opacity: 1; pointer-events: auto; transform: none; filter: none;
-  transition: opacity .16s ease-out .02s, transform .42s cubic-bezier(.2, .9, .25, 1.04), filter .2s ease-out; }
+  transform: scale(.9); transform-origin: 50% 0; filter: blur(3px); visibility: hidden;
+  transition: opacity .1s ease-out, transform .18s ease-in, filter .1s, visibility 0s linear .18s; }
+.v.on { opacity: 1; pointer-events: auto; transform: none; filter: none; visibility: visible;
+  transition: opacity .16s ease-out .02s, transform .42s cubic-bezier(.2, .9, .25, 1.04), filter .2s ease-out, visibility 0s; }
+/* A view that isn't showing keeps nothing moving: an endless animation in an invisible layer still has the compositor
+   draw every frame at the screen's full rate (this was most of the island's idle CPU). */
+.v:not(.on), .v:not(.on) * { animation-play-state: paused !important; }
 .v-music { --vw: var(--mw, 292px); --vh: 28px; } .v-rec { --vw: 236px; --vh: 28px; } .v-hud { --vw: 344px; --vh: 58px; }
 .v-notice { --vw: var(--nw, 300px); --vh: 28px; } .v-toast { --vw: 432px; --vh: 80px; } .v-open { --vw: 664px; --vh: var(--oh, 216px); }
 
@@ -61,8 +64,9 @@ img { -webkit-user-drag: none; }
 .eq i:nth-child(3) { animation-duration: .74s; animation-delay: -.55s; } .eq i:nth-child(4) { animation-duration: .96s; animation-delay: -.2s; }
 @keyframes eq { 0%, 100% { transform: scaleY(.22); } 45% { transform: scaleY(1); } 70% { transform: scaleY(.5); } }
 .paused .eq i { animation: none; transform: scaleY(.22); transition: transform .4s; }
-/* driven by the real audio level: the compositor glides between the ~30 reports a second */
-.live .eq i { animation: none; transition: transform .1s linear; }
+/* driven by the real audio level, eased in script and drawn only when it changes (~30 times a second); a CSS glide
+   between reports would keep the island redrawing at the screen's full rate the whole time music plays */
+.live .eq i { animation: none; transition: none; }
 .eq-o { height: 16px; flex: none; gap: 2.6px; }
 .eq-o i { width: 3px; }
 
