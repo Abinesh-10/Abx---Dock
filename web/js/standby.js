@@ -193,8 +193,8 @@ function widget(d, n) {
 // Runs every frame on the Widgets face, Apple Music style: the sung line sits centred and fills word by word at the
 // singer's own pace (a held word fills slowly and glows longer); the lines either side stay readable but soft; on a
 // line change every line glides to its new place, the ones below following a beat later.
-// Width of the lift wave: about two words of the line, in px.
-const wave = (sp) => sp._w || (sp._w = Math.max(40, (parseFloat(getComputedStyle(sp[0]).fontSize) || 30) * 2.4));
+// Width of the lift wave: about three words of the line, in px.
+const wave = (sp) => sp._w || (sp._w = Math.max(40, (parseFloat(getComputedStyle(sp[0]).fontSize) || 30) * 3.4));
 function lyricTick() {
   const box = $('#sbWidget');
   if (!box.classList.contains('sb-lyr')) return;
