@@ -67,7 +67,7 @@
   function put(s, k, v, eps) { if (s[k] === v || (s[k] != null && Math.abs(s[k] - v) < eps)) return; s[k] = v; s.style.setProperty(k === '_x' ? '--x' : k === '_a' ? '--a' : k === '_g' ? '--g' : '--f', k === '_x' ? v.toFixed(1) : v.toFixed(3)); }
 
   // p = the song's clock for this line. Touches only what actually moved.
-  function step(spans, words, p) {
+  function step(spans, words, p, wave) {
     if (!spans.length) return;
     const L = strip(spans), now = performance.now();
     const goal = target(L, words, p);
@@ -80,10 +80,18 @@
       const s = spans[k], a = L[k], w = words[k];
       const x = U - a.u;                                            // the edge, in this word's own px
       put(s, '_x', clamp(x, -soft * 2, a.w + soft * 2), 0.4);
-      put(s, '_f', clamp((x + soft) / (a.w + soft * 2)), 0.002);
-      // rises as the light reaches it (over about half a word, never quicker than a breath), then stays up
-      const rise = clamp((x + soft) / Math.max(a.w * 0.6 + soft * 2, soft * 3));
-      put(s, '_a', rise * rise * (3 - 2 * rise), 0.003);
+      let lift;
+      if (wave) {
+        // a long, soft wave that travels with the light: each word floats up as the edge nears it, peaks as it passes, and
+        // eases most of the way back down behind it. Every part is a smoothstep, so there is no corner anywhere.
+        const t = (U - (a.u + a.w / 2)) / wave;
+        lift = smooth(clamp(t + 1)) * (1 - 0.6 * smooth(clamp(t / 1.4)));
+      } else {
+        // rises as the light reaches it (over about half a word, never quicker than a breath), then stays up
+        const rise = clamp((x + soft) / Math.max(a.w * 0.6 + soft * 2, soft * 3));
+        lift = rise * rise * (3 - 2 * rise);
+      }
+      put(s, '_a', lift, 0.002);
       // glow only for held words: in while held, out softly after
       const held = clamp((w.d - 0.45) / 1.0);
       let g = 0;
@@ -98,8 +106,8 @@
   function settle(spans, v) {
     spans._U = null;
     for (const s of spans) {
-      s._x = v ? 1e4 : -1e4; s._f = v; s._a = 0; s._g = 0;
-      s.style.setProperty('--x', String(s._x)); s.style.setProperty('--f', String(v));
+      s._x = v ? 1e4 : -1e4; s._a = 0; s._g = 0;
+      s.style.setProperty('--x', String(s._x));
       s.style.setProperty('--a', '0'); s.style.setProperty('--g', '0');
       if (s._hot) { s._hot = false; s.classList.remove('hot'); }
     }

@@ -577,7 +577,7 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
    lights as one continuous sweep. Words float up smoothly as the light reaches them and stay up (--a); held words glow
    (--g). Per-frame values, so no transitions on the line being sung; when a line ends, its words settle back together
    with one gentle transition. */
-.lyr p .w { display: inline-block; transform: translate3d(0, calc(var(--a, 0) * -.075em), 0); transition: transform .8s cubic-bezier(.22, 1, .36, 1); will-change: transform; }
+.lyr p .w { display: inline-block; transform: translate3d(0, calc(var(--a, 0) * -.06em), 0); transition: transform .9s cubic-bezier(.22, 1, .36, 1); }
 .lyr p.on .w { color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat; background-size: 100% 100%;
   background-image: linear-gradient(90deg, var(--ly, var(--sb-fg)) calc(var(--x, -10000) * 1px - .45em), color-mix(in srgb, var(--ly, var(--sb-fg)) 32%, transparent) calc(var(--x, -10000) * 1px + .45em));
   transition: none; }
