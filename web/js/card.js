@@ -7,7 +7,9 @@
 // Three sizes: story (9:16), post (4:5), square. Drawn on a canvas; nothing leaves the device.
 (() => {
   const SIZES = { story: [1080, 1920], post: [1080, 1350], square: [1080, 1080] };
-  const FONT = '"Inter Display", Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
+  // Geist for everything on the card: drawn for screens, it holds its shape at display sizes with tight tracking
+  // (Inter's display cut needs an optical-size setting a canvas can't pass, so large Inter came out heavy and loose).
+  const FONT = '"Geist", "Inter Display", system-ui, -apple-system, "Segoe UI", sans-serif';
   const MONO = '"Geist Mono", ui-monospace, Consolas, monospace';
 
   const load = (src) => new Promise((res) => {
@@ -101,6 +103,21 @@
     while (t.length > 1 && g.measureText(t + '…').width > w) t = t.slice(0, -1);
     return t.trimEnd() + '…';
   }
+  // Typographer's punctuation: curly quotes and apostrophes, a real ellipsis.
+  const typeset = (t) => t.replace(/\.\.\./g, '…').replace(/(^|[\s(\[])'/g, '$1‘').replace(/'/g, '’').replace(/(^|[\s(\[])"/g, '$1“').replace(/"/g, '”');
+
+  // "Imagine Dragons & JID - Enemy (Official Video)" by "League of Legends" is the song "Enemy" by Imagine Dragons & JID.
+  function songOf(meta) {
+    let title = (meta.title || '').replace(/\s*[([](official|lyrics?|audio|video|music video|visuali[sz]er|hd|4k)[^)\]]*[)\]]/gi, '').trim();
+    let artist = (meta.artist || '').trim();
+    const parts = title.split(/\s[-–—]\s/);
+    if (parts.length === 2 && parts[0] && parts[1]) {
+      const left = parts[0].trim(), right = parts[1].trim();
+      const known = artist && (left.toLowerCase().includes(artist.toLowerCase()) || artist.toLowerCase().includes(left.toLowerCase()));
+      if (known || !artist || /[&,]|\b(feat|ft|x)\b/i.test(left) || left.length <= 30) { title = right; artist = left; }
+    }
+    return { title: typeset(title), artist };
+  }
   const mmss = (t) => (isFinite(t) && t >= 0 ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` : '');
   const setSpacing = (g, px) => { try { g.letterSpacing = `${px}px`; } catch {} };
 
@@ -170,7 +187,7 @@
     const [W, H] = SIZES[opts.size] || SIZES.post;
     const from = typeof sel === 'number' ? sel : sel.from, to = typeof sel === 'number' ? sel : Math.min(sel.to, sel.from + 3);
     const chosen = lines.slice(from, to + 1).map((x) => (x.l || '').trim()).filter(Boolean);
-    try { await Promise.all([document.fonts.load(`700 90px ${FONT}`), document.fonts.load(`600 40px ${FONT}`), document.fonts.load(`500 28px ${MONO}`)]); } catch {}
+    try { await Promise.all([document.fonts.load(`640 90px ${FONT}`), document.fonts.load(`500 40px ${FONT}`), document.fonts.load(`500 24px ${MONO}`)]); } catch {}
     const art = await load(meta.artUrl);
     const pal = palette(art), sc = scheme(look, pal, opts.tint);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -179,61 +196,60 @@
     background(g, W, H, look, pal, art, sc, opts.tint);
 
     const story = H / W > 1.6, square = H === W;
-    const PAD = story ? 110 : 96, ink = (a = 1) => hsl(sc.ink, a);
+    const PAD = story ? 104 : 96, ink = (a = 1) => hsl(sc.ink, a);
+    const song = songOf(meta);
 
-    // ---- header: the cover and the song
-    const A = story ? 150 : square ? 124 : 150, top = story ? 200 : PAD;
-    if (art) {
-      g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 60; g.shadowOffsetY = 22;
-      round(g, PAD, top, A, A, A * 0.2); g.fillStyle = '#000'; g.fill(); g.restore();
-      g.save(); round(g, PAD, top, A, A, A * 0.2); g.clip();
-      const k = Math.max(A / art.width, A / art.height);
-      g.drawImage(art, PAD + (A - art.width * k) / 2, top + (A - art.height * k) / 2, art.width * k, art.height * k);
-      g.restore();
-      g.save(); round(g, PAD + 0.5, top + 0.5, A - 1, A - 1, A * 0.2); g.strokeStyle = 'rgba(255,255,255,.14)'; g.lineWidth = 1.5; g.stroke(); g.restore();
-    }
-    const tx = art ? PAD + A + 34 : PAD, tw = W - PAD - tx;
-    setSpacing(g, -0.6);
-    g.font = `700 ${square ? 40 : 46}px ${FONT}`; g.fillStyle = ink(1);
-    g.fillText(ellipsis(g, meta.title || '', tw), tx, top + A / 2 - 6);
-    g.font = `500 ${square ? 32 : 36}px ${FONT}`; g.fillStyle = ink(sc.dim);
-    g.fillText(ellipsis(g, meta.artist || '', tw), tx, top + A / 2 + 42);
+    // ---- top: the mark, small and quiet
+    const markY = story ? 168 : 112;
+    const accent = pal[0].s < 0.12 ? { h: 18, s: 0.95, l: 0.58 } : mix(pal[0], { s: clamp(pal[0].s * 1.2, 0.55, 1), l: look === 'light' ? 0.45 : 0.64 });
+    const sq = (x, c) => { g.fillStyle = c; round(g, x, markY - 15, 12, 12, 3.2); g.fill(); };
+    sq(PAD, ink(0.5)); sq(PAD + 17, hsl(accent)); sq(PAD + 34, ink(0.5));
+    g.font = `500 22px ${MONO}`; g.fillStyle = ink(0.5); setSpacing(g, 6);
+    g.fillText('ABXDOCK', PAD + 64, markY - 3);
     setSpacing(g, 0);
 
-    // ---- the words: as large as they fit, balanced rows, set in the middle of the free space
-    const maxW = W - PAD * 2, areaTop = top + A + (story ? 120 : 80), areaBot = H - (story ? 260 : 170), room = areaBot - areaTop;
-    // one line gets set bigger than several; it then shrinks only as far as it must to fit
-    const one = chosen.length === 1 && chosen[0].length < 60;
-    let size = story ? (one ? 128 : 108) : square ? (one ? 100 : 84) : (one ? 112 : 96), blocks = [], total = 0;
-    for (;;) {
-      g.font = `700 ${size}px ${FONT}`; setSpacing(g, -size * 0.025);
-      blocks = chosen.map((t) => wrap(g, t, maxW));
-      const lh = size * 1.1, gap = size * 0.42;
-      total = blocks.reduce((a, rows) => a + rows.length * lh, 0) + gap * (blocks.length - 1);
-      const tooWide = chosen.some((t) => widest(g, t) > maxW);
-      if ((total <= room && !tooWide) || size <= 40) break;
-      size -= 4;
+    // ---- bottom: the cover and the song, the way a music app credits a lyric
+    const A = story ? 124 : square ? 96 : 108, artY = H - (story ? 176 : PAD) - A;
+    if (art) {
+      g.save(); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 40; g.shadowOffsetY = 14;
+      round(g, PAD, artY, A, A, A * 0.18); g.fillStyle = '#000'; g.fill(); g.restore();
+      g.save(); round(g, PAD, artY, A, A, A * 0.18); g.clip();
+      const k = Math.max(A / art.width, A / art.height);
+      g.drawImage(art, PAD + (A - art.width * k) / 2, artY + (A - art.height * k) / 2, art.width * k, art.height * k);
+      g.restore();
+      g.save(); round(g, PAD + 0.5, artY + 0.5, A - 1, A - 1, A * 0.18); g.strokeStyle = 'rgba(255,255,255,.12)'; g.lineWidth = 1.5; g.stroke(); g.restore();
     }
-    const lh = size * 1.1, gap = size * 0.42;
-    let y = areaTop + Math.max(0, (room - total) / 2) + size * 0.86;
+    const tx = art ? PAD + A + 30 : PAD, tw = W - PAD - tx;
+    const ts = square ? 34 : 38, as = square ? 28 : 31, mid = artY + A / 2;
+    g.font = `600 ${ts}px ${FONT}`; setSpacing(g, -ts * 0.015); g.fillStyle = ink(1);
+    g.fillText(ellipsis(g, song.title, tw), tx, mid - 6);
+    g.font = `450 ${as}px ${FONT}`; setSpacing(g, -as * 0.005); g.fillStyle = ink(sc.dim);
+    g.fillText(ellipsis(g, song.artist, tw), tx, mid + as + 6);
+    setSpacing(g, 0);
+
+    // ---- the words: one size for every chosen line, as large as fits, balanced rows, tight leading,
+    // a little air between lyric lines so each reads as its own phrase; centred in the space, a touch high
+    const maxW = W - PAD * 2, areaTop = markY + (story ? 110 : 80), areaBot = artY - (story ? 110 : 76), room = areaBot - areaTop;
+    const one = chosen.length === 1 && chosen[0].length < 70;
+    let size = story ? (one ? 138 : 112) : square ? (one ? 104 : 86) : (one ? 120 : 98), blocks = [], total = 0;
+    const LEAD = 1.06, GAP = 0.3;
+    const text = chosen.map(typeset);
+    for (;;) {
+      g.font = `640 ${size}px ${FONT}`; setSpacing(g, -size * 0.034);
+      blocks = text.map((t) => wrap(g, t, maxW));
+      total = blocks.reduce((a, rows) => a + rows.length * size * LEAD, 0) + size * GAP * (blocks.length - 1);
+      const tooWide = text.some((t) => widest(g, t) > maxW);
+      if ((total <= room && !tooWide) || size <= 40) break;
+      size -= 3;
+    }
+    let y = areaTop + Math.max(0, (room - total) * 0.44) + size * 0.8;
     g.fillStyle = ink(1);
-    if (look === 'aura') { g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 30; g.shadowOffsetY = 4; }
+    if (look === 'aura') { g.shadowColor = 'rgba(0,0,0,.22)'; g.shadowBlur = 36; g.shadowOffsetY = 6; }
     blocks.forEach((rows, k) => {
-      for (const row of rows) { g.fillText(row, PAD, y); y += lh; }
-      if (k < blocks.length - 1) y += gap;
+      for (const row of rows) { g.fillText(row, PAD - size * 0.04, y); y += size * LEAD; }   // optical margin: big letters sit a hair left
+      if (k < blocks.length - 1) y += size * GAP;
     });
     g.shadowColor = 'transparent'; g.shadowBlur = 0; g.shadowOffsetY = 0;
-    setSpacing(g, 0);
-
-    // ---- footer: the mark, and where in the song this is
-    const fy = H - (story ? 150 : PAD) + 6;
-    const sq = (x, c) => { g.fillStyle = c; round(g, x, fy - 17, 13, 13, 3.5); g.fill(); };
-    const accent = pal[0].s < 0.12 ? { h: 18, s: 0.95, l: 0.58 } : mix(pal[0], { s: clamp(pal[0].s * 1.2, 0.55, 1), l: look === 'light' ? 0.45 : 0.62 });
-    sq(PAD, ink(0.55)); sq(PAD + 19, hsl(accent)); sq(PAD + 38, ink(0.55));
-    g.font = `600 25px ${MONO}`; g.fillStyle = ink(0.55); setSpacing(g, 5);
-    g.fillText('ABXDOCK', PAD + 70, fy - 4);
-    const at = mmss(lines[from]?.t);
-    if (at) { const w = g.measureText(at).width; g.fillText(at, W - PAD - w, fy - 4); }
     setSpacing(g, 0);
 
     return new Promise((res) => cv.toBlob((b) => res(b), 'image/png'));
