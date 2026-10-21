@@ -398,7 +398,7 @@ $('.ly-share').addEventListener('click', async () => {
   const real = (S.lyrics || []).filter((x) => x.l);
   if (!real.length) return;
   const i = Math.max(0, LyricFX.index(real, posNow() - (S.lyOff || 0) + 0.2));
-  const blob = await window.LyricCard.render(real, i, { title: S.now.title, artist: S.now.artist, artUrl: $('.art > img')?.src || '' }, 'cover');
+  const blob = await window.LyricCard.render(real, i, { title: S.now.title, artist: S.now.artist, artUrl: $('.art > img')?.src || '' }, { look: 'aura', size: 'post' });
   post({ t: 'card', png: await window.LyricCard.toDataUrl(blob) });
 });
 function showOff() { const o = S.lyOff || 0; $('.ly-off').textContent = o ? `${o > 0 ? '+' : ''}${o.toFixed(1)}s` : 'sync'; }

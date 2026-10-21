@@ -420,12 +420,16 @@
 
 <div id="cardUi" hidden>
   <div class="cu">
-    <div class="cu-prev"><img alt="Lyric card preview"></div>
+    <div class="cu-stage"><div class="cu-prev" id="cuPrev"><img alt="Lyric card preview"><img alt=""></div></div>
     <div class="cu-side">
       <div class="cu-h"><b>Share a lyric</b><button id="cuClose" aria-label="Close"><i class="ph ph-x"></i></button></div>
-      <p class="cu-hint">Tap the line you love</p>
+      <p class="cu-hint" id="cuHint">Tap a line</p>
       <div class="cu-lines" id="cuLines"></div>
-      <div class="cu-look" id="cuLook"><button data-v="cover">Cover</button><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+      <div class="cu-row"><span>Look</span><div class="cu-looks" id="cuLook">
+        <button data-v="aura"><i class="lk aura"></i>Aura</button><button data-v="solid"><i class="lk solid"></i>Solid</button><button data-v="dark"><i class="lk dark"></i>Dark</button><button data-v="light"><i class="lk light"></i>Light</button>
+      </div></div>
+      <div class="cu-row" id="cuTintRow"><span>Colour</span><div class="cu-tints" id="cuTint"></div></div>
+      <div class="cu-row"><span>Size</span><div class="cu-seg" id="cuSize"><button data-v="story">Story</button><button data-v="post">Post</button><button data-v="square">Square</button></div></div>
       <div class="cu-acts"><button id="cuShare" class="primary"><i class="ph ph-export"></i>Share</button><button id="cuSave"><i class="ph ph-download-simple"></i>Save</button><button id="cuPc"><i class="ph ph-desktop"></i>To PC</button></div>
     </div>
   </div>
