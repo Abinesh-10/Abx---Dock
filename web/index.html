@@ -361,6 +361,7 @@
         <p id="npArtist"></p>
         <p class="faint" id="npAlbum"></p>
         <div class="np-time"><span class="mono" id="npCur">0:00</span><div class="np-track"><i id="npProgBig"></i></div><span class="mono" id="npDur">0:00</span></div>
+        <button class="key" id="npShare" hidden><i class="ph ph-export"></i>Share a lyric</button>
         <div class="np-ctrl">
           <button class="key big" data-key="prev" aria-label="Previous"><i class="ph-fill ph-skip-back"></i></button>
           <button class="key big acc" data-key="playpause" id="npPlay" aria-label="Play or pause"><i class="ph-fill ph-pause"></i></button>
@@ -412,13 +413,28 @@
       <div class="sb-card sb-widget" id="sbWidget"></div>
     </section>
   </div>
+  <button class="sb-share" id="sbShare" aria-label="Share a lyric" hidden><i class="ph ph-export"></i></button>
   <section class="sb-game" id="sbGame" aria-hidden="true"></section>
   <div class="sb-dots" id="sbDots"><i></i><i></i><i></i></div>
+</div>
+
+<div id="cardUi" hidden>
+  <div class="cu">
+    <div class="cu-prev"><img alt="Lyric card preview"></div>
+    <div class="cu-side">
+      <div class="cu-h"><b>Share a lyric</b><button id="cuClose" aria-label="Close"><i class="ph ph-x"></i></button></div>
+      <p class="cu-hint">Tap the line you love</p>
+      <div class="cu-lines" id="cuLines"></div>
+      <div class="cu-look" id="cuLook"><button data-v="cover">Cover</button><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+      <div class="cu-acts"><button id="cuShare" class="primary"><i class="ph ph-export"></i>Share</button><button id="cuSave"><i class="ph ph-download-simple"></i>Save</button><button id="cuPc"><i class="ph ph-desktop"></i>To PC</button></div>
+    </div>
+  </div>
 </div>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="/js/lyricfx.js"></script>
+<script src="/js/card.js"></script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

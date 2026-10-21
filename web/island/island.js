@@ -389,10 +389,18 @@ function lyricFrame(now) {
 }
 function lyLoop(now) { lyRaf = requestAnimationFrame(lyLoop); lyricFrame(now); }
 
-$$('.ly-nudge button').forEach((b) => b.addEventListener('click', () => {
+$$('.ly-nudge button[data-d]').forEach((b) => b.addEventListener('click', () => {
   const v = Math.round(((S.lyOff || 0) + parseFloat(b.dataset.d)) * 10) / 10;
   S.lyOff = v; showOff(); post({ t: 'lyric-offset', v });
 }));
+// Share the line being sung as a picture: it is saved in Pictures\AbxDock on the PC and copied, ready to paste anywhere.
+$('.ly-share').addEventListener('click', async () => {
+  const real = (S.lyrics || []).filter((x) => x.l);
+  if (!real.length) return;
+  const i = Math.max(0, LyricFX.index(real, posNow() - (S.lyOff || 0) + 0.2));
+  const blob = await window.LyricCard.render(real, i, { title: S.now.title, artist: S.now.artist, artUrl: $('.art > img')?.src || '' }, 'cover');
+  post({ t: 'card', png: await window.LyricCard.toDataUrl(blob) });
+});
 function showOff() { const o = S.lyOff || 0; $('.ly-off').textContent = o ? `${o > 0 ? '+' : ''}${o.toFixed(1)}s` : 'sync'; }
 
 $$('.ctl button').forEach((b) => b.addEventListener('click', () => {
@@ -561,7 +569,7 @@ hudBar.addEventListener('pointerup', () => { hudDrag = false; });
 const NOTICE = {
   phone: ['ph-device-mobile', '#30d158'], 'phone-off': ['ph-device-mobile', 'rgba(235,235,245,.55)'], shot: ['ph-camera', '#f5f5f7'],
   sign: ['ph-signature', '#f5f5f7'], sent: ['ph-paper-plane-tilt', '#0a84ff'], usb: ['ph-usb', '#f5f5f7'], launch: ['ph-rocket-launch', '#f5f5f7'],
-  lock: ['ph-lock-simple', '#ff9f0a'], 'lock-off': ['ph-lock-simple-open', '#30d158'], clip: ['ph-clipboard-text', '#0a84ff'],
+  lock: ['ph-lock-simple', '#ff9f0a'], 'lock-off': ['ph-lock-simple-open', '#30d158'], clip: ['ph-clipboard-text', '#0a84ff'], card: ['ph-image', '#bf5af2'],
   meet: ['ph-calendar-dots', '#0a84ff'], cal: ['ph-calendar-check', '#30d158'], 'cal-bad': ['ph-calendar-x', '#ff9f0a'],
 };
 let noticeWidth = 300;
@@ -1179,7 +1187,7 @@ window.chrome?.webview?.addEventListener('message', (e) => {
       if (m.plugChanged && m.plugged && m.present) showCharging();
       break;
     case 'phone': S.phones = m.count; S.phoneName = m.name || ''; renderTray(); renderPhoneBattery(); break;
-    case 'pbat': S.pbat = { level: m.level, charging: m.charging }; renderPhoneBattery(); break;
+    case 'pbat': S.pbat = m.level < 0 ? null : { level: m.level, charging: m.charging }; renderPhoneBattery(); break;
     case 'sending': onSending(m.files || []); break;
     case 'todos': S.todos = (m.items || []).filter((t) => !t.done); renderTodos(); break;
     case 'send-progress': onSendProgress(m); break;

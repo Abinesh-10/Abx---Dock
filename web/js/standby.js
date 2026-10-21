@@ -5,6 +5,7 @@ import { $, $$, prefs, savePrefs, buzz, api } from './core.js';
 import { getNow } from './nowplaying.js';
 import { getLyrics } from './lyrics.js';
 import { bassWanted } from './bassfx.js';
+import { openCard, canShare } from './cardui.js';
 
 export const FACES = ['digital', 'analog', 'widgets'];
 const root = $('#standby'), stage = $('#sbStage'), dots = $('#sbDots');
@@ -153,7 +154,8 @@ function widget(d, n) {
   const hasNp = n.active && (n.title || n.artist);
   const ly = hasNp ? getLyrics() : null;
   const showLyr = !!(ly && ly.mode === 'synced' && ly.lines?.length);
-  root.classList.toggle('minl', !!(showLyr && n.playing && prefs.minLyr));   // minimal: the words are the whole screen
+  root.classList.toggle('minl', !!(showLyr && n.playing && prefs.minLyr));
+  $('#sbShare').hidden = !showLyr;   // minimal: the words are the whole screen
   bassWanted(prefs.bass && showLyr && n.playing);                   // the edge glow listens to the PC's bass only while it is on screen
   if (!hasNp) loadCal();
   const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode + ly._v + prefs.lyColor : ''}` : `quote|${quoteIdx(d)}`;
@@ -323,8 +325,16 @@ export function exitStandby() {
 
 // Tap wakes; a horizontal swipe changes face.
 let gx = null, gy = 0;
-root.addEventListener('pointerdown', (e) => { gx = e.clientX; gy = e.clientY; e.preventDefault(); });
+// Holding a lyric line makes a share card of it (the tap that wakes the screen is not triggered by that touch).
+let holdT = 0;
+root.addEventListener('pointerdown', (e) => {
+  gx = e.clientX; gy = e.clientY; e.preventDefault();
+  clearTimeout(holdT);
+  if (e.target.closest?.('.lyr') && canShare()) holdT = setTimeout(() => { gx = null; openCard(); }, 450);
+});
+root.addEventListener('pointermove', (e) => { if (gx !== null && Math.hypot(e.clientX - gx, e.clientY - gy) > 14) clearTimeout(holdT); });
 root.addEventListener('pointerup', (e) => {
+  clearTimeout(holdT);
   if (gx === null) return;
   const dx = e.clientX - gx, dy = e.clientY - gy;
   gx = null;
@@ -334,7 +344,11 @@ root.addEventListener('pointerup', (e) => {
     buzz(8);
   } else exitStandby();
 });
-root.addEventListener('pointercancel', () => { gx = null; });
+root.addEventListener('pointercancel', () => { gx = null; clearTimeout(holdT); });
+root.addEventListener('contextmenu', (e) => e.preventDefault());
+// the share button (bottom right of the lyrics): its own tap, it must not wake the screen
+$('#sbShare').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('#sbShare').addEventListener('pointerup', (e) => { e.stopPropagation(); openCard(); });
 addEventListener('keydown', (e) => { if (active) { e.preventDefault(); exitStandby(); } });
 
 // ---- idle timer ----

@@ -15,6 +15,8 @@ import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
 import { SOFT, STRONG, nameOf } from './palette.js';
 import { emitGame, previewGame, fpsState, fpsAllow } from './game.js';
 import './clip.js';
+import './cardui.js';
+import './phonestatus.js';
 
 mountMarks();
 const ACCENTS = { signal: '#ff5b1f', amber: '#f4b400', mint: '#2fd49a', cobalt: '#4470ff', bone: '#e6e1d3' };

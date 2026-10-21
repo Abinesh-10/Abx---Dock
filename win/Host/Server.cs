@@ -34,7 +34,7 @@ public static class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.8.0";
+    public const string AppVersion = "0.8.1";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -265,7 +265,7 @@ public static class Server
         Clients[ws] = gate;
         var ua = ctx.Request.Headers.UserAgent.ToString();
         Names[ws] = DeviceName(ua);
-        if (IsPhone(ua)) { Phones[ws] = true; Presence.Heard(ctx.Connection.RemoteIpAddress); }
+        if (IsPhone(ua)) { Phones[ws] = true; Presence.Heard(ctx.Connection.RemoteIpAddress); Diag($"phone connected: {System.Text.RegularExpressions.Regex.Match(ua, @"AbxDock/[\d.]+").Value} {Names[ws]}"); }
         ClientsChanged?.Invoke(Clients.Count);
         if (Clients.Count == 1) Activity.Raise("phone", "Phone connected");
         var n = Media.Current;
@@ -319,6 +319,18 @@ public static class Server
             string s => ctx.Response.WriteAsync(s),
             _ => ctx.Response.Body.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(data, Json)).AsTask(),
         };
+    }
+
+    /// <summary>One line in diag.log (what the PC did, or what a phone reported).</summary>
+    public static void Diag(string line)
+    {
+        try
+        {
+            var f = Path.Combine(Paths.Data, "diag.log");
+            if (File.Exists(f) && new FileInfo(f).Length > 300_000) File.Delete(f);
+            File.AppendAllText(f, $"{DateTime.Now:HH:mm:ss} pc {line}\n");
+        }
+        catch { }
     }
 
     static async Task Handle(HttpContext ctx)
@@ -553,6 +565,15 @@ public static class Server
                 await Clip.FromPhone(S(await Body(ctx), "text"));
                 await Reply(ctx, 204);
                 return;
+            // a lyric card made on the phone: saved in Pictures\AbxDock and copied to the clipboard
+            case "/api/card" when post:
+                {
+                    var png = System.Text.RegularExpressions.Regex.Match(S(await Body(ctx), "png") ?? "", "^data:image/png;base64,(.+)$");
+                    if (!png.Success) { await Reply(ctx, 400, new { }); return; }
+                    var file = await Card.Save(Convert.FromBase64String(png.Groups[1].Value));
+                    await Reply(ctx, 200, new { ok = file != null });
+                    return;
+                }
             // frames per second need Windows' permission (once); this asks for it, on the PC
             case "/api/fps":
                 await Reply(ctx, 200, new { status = Fps.Status, tool = Fps.Tool() != "" });
@@ -648,7 +669,7 @@ public static class Server
                 {
                     var a = S(await Body(ctx), "a");
                     if (a == "lock") Native.Lock();
-                    else if (a == "sleep") _ = Task.Delay(300).ContinueWith(_ => Native.Sleep());
+                    else if (a == "sleep") _ = Task.Delay(300).ContinueWith(_ => Diag($"sleep via {Native.Sleep()}"));
                     else { await Reply(ctx, 400, new { }); return; }
                     await Reply(ctx, 204);
                 }

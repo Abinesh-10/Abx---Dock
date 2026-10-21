@@ -26,6 +26,7 @@ public sealed class NotchController : IDisposable
     List<CalEvent> events = new();
     readonly HashSet<string> reminded = new();
     float lastLvl = -1;
+    bool pbatShown;
 
     static NotchPrefs P => Store.D.notch;
 
@@ -63,6 +64,9 @@ public sealed class NotchController : IDisposable
                 battery = b;
                 h.Post(new { t = "battery", b.present, b.level, b.plugged, plugChanged });
             }
+            var pb = PhoneHub.PhoneBattery;
+            if (pb == null && pbatShown) { pbatShown = false; h.Post(new { t = "pbat", level = -1, charging = false, name = "" }); }
+            if (pb != null) pbatShown = true;
             Remind();
             if (DateTime.Now - calAt > TimeSpan.FromMinutes(10)) _ = PushCalendar();
             SyncLevel();
@@ -272,6 +276,12 @@ public sealed class NotchController : IDisposable
                         case "next": await Media.Next(); break;
                         case "prev": await Media.Prev(); break;
                         case "seek": await Media.Seek(D("v")); break;
+                    }
+                    break;
+                case "card":
+                    {
+                        var m64 = System.Text.RegularExpressions.Regex.Match(S("png"), "^data:image/png;base64,(.+)$");
+                        if (m64.Success) await Card.Save(Convert.FromBase64String(m64.Groups[1].Value));
                     }
                     break;
                 case "lyric-offset":

@@ -30,7 +30,9 @@ public static class PhoneHub
     public static event Action<PhoneNotif> Posted;
     /// <summary>The phone's battery: (percent, charging).</summary>
     public static event Action<int, bool> Battery;
-    public static (int level, bool charging)? PhoneBattery { get; private set; }
+    static (int level, bool charging, DateTime at)? battery;
+    /// <summary>The phone's last reported battery, or null when it hasn't reported for 10 minutes.</summary>
+    public static (int level, bool charging)? PhoneBattery => battery is { } b && DateTime.UtcNow - b.at < TimeSpan.FromMinutes(10) ? (b.level, b.charging) : null;
     static DateTime lastPoll = DateTime.MinValue;
     /// <summary>True while a phone's long-held poll is alive (the background service is running and reachable).</summary>
     public static bool Polling => DateTime.UtcNow - lastPoll < TimeSpan.FromSeconds(75);
@@ -48,7 +50,7 @@ public static class PhoneHub
         if (b.TryGetProperty("bat", out var l) && l.ValueKind == JsonValueKind.Number)
         {
             int level = Math.Clamp(l.GetInt32(), 0, 100); bool ch = b.TryGetProperty("charging", out var c) && c.ValueKind == JsonValueKind.True;
-            PhoneBattery = (level, ch);
+            battery = (level, ch, DateTime.UtcNow);
             Battery?.Invoke(level, ch);
         }
     }

@@ -94,7 +94,37 @@ public static class Native
 
     // ---- power ----
     public static void Lock() => LockWorkStation();
-    public static void Sleep() => SetSuspendState(false, false, false);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+    /// <summary>
+    /// Sleep now. Asks Windows to suspend at once, then checks the system log: a real sleep writes "entering Modern Standby"
+    /// (or the PC simply stops, and this call only returns after it wakes). Some Windows builds accept the request and do
+    /// nothing; then the screen goes dark and the PC locks, so the button always does something, and the PC drops into
+    /// low-power sleep by itself after its normal sleep timeout. Returns what happened, for the log.
+    /// </summary>
+    public static string Sleep()
+    {
+        var t0 = DateTime.Now.AddSeconds(-1);
+        var started = Environment.TickCount64;
+        try { SetSuspendState(false, true, false); } catch { }
+        bool took = Environment.TickCount64 - started > 8000 || SleptSince(t0);          // blocked until wake, or the log says so
+        if (took) return "suspend";
+        LockWorkStation();
+        SendMessage(new IntPtr(0xffff), 0x0112, new IntPtr(0xF170), new IntPtr(2));    // WM_SYSCOMMAND, SC_MONITORPOWER, off
+        return "ignored-by-windows: locked and screen off";
+    }
+
+    static bool SleptSince(DateTime since)
+    {
+        try
+        {
+            System.Threading.Thread.Sleep(2500);
+            var q = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
+                $"*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=506 or EventID=42) and TimeCreated[@SystemTime>='{since.ToUniversalTime():o}']]]");
+            using var r = new System.Diagnostics.Eventing.Reader.EventLogReader(q);
+            return r.ReadEvent() != null;
+        }
+        catch { return false; }
+    }
 
     // ---- icons ----
     /// <summary>High-resolution icon as PNG bytes (alpha kept, no shortcut arrow), or null.</summary>

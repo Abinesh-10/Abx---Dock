@@ -135,7 +135,11 @@ class MainActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) immersive()
+        if (hasFocus) {
+            immersive()
+            // in front, so the clipboard is readable now: the page sends whatever was copied since last time to the PC
+            web.postDelayed({ js("window.onAppFocus && window.onAppFocus()") }, 250)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -378,6 +382,33 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun hasNotifModule(): Boolean = a.hasNotifModule()
     @JavascriptInterface fun installFull() = a.installFull()
     @JavascriptInterface fun canInstall(): Boolean = a.packageManager.canRequestPackageInstalls()
+
+    /** A lyric card (PNG, base64): saved to Pictures/AbxDock, where the gallery finds it. Returns whether it worked. */
+    @JavascriptInterface fun saveImage(b64: String, name: String): Boolean = saveCard(b64, name) != null
+
+    /** Saves the card, then opens the share sheet for it. */
+    @JavascriptInterface fun shareImage(b64: String, name: String) {
+        val uri = saveCard(b64, name) ?: return
+        a.runOnUiThread {
+            runCatching {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/png")
+                    .putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                a.startActivity(android.content.Intent.createChooser(send, "Share lyric card"))
+            }
+        }
+    }
+
+    private fun saveCard(b64: String, name: String): android.net.Uri? = runCatching {
+        val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+        val v = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/AbxDock")
+        }
+        val uri = a.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v) ?: return null
+        a.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+        uri
+    }.getOrNull()
 
     /** The clipboard text, for the PC bridge. Android only lets the app in front read it. */
     @JavascriptInterface fun getClip(): String {

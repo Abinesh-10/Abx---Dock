@@ -268,6 +268,7 @@ img { -webkit-user-drag: none; }
 .ly-nudge button { width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; font-size: 10px; }
 .ly-nudge button:hover { background: rgba(255, 255, 255, .16); }
 .ly-off { min-width: 28px; text-align: center; }
+.ly-nudge .ly-share { margin-left: 2px; color: var(--ink); }
 .prog { display: flex; align-items: center; gap: 9px; margin-top: 10px; font-size: 10.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .prog .el { width: 30px; } .prog .rm { width: 34px; text-align: right; }
 .track { position: relative; flex: 1; height: 5px; border-radius: 3px; background: var(--faint); cursor: pointer; overflow: hidden; transition: height .2s var(--spring); }
