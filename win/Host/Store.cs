@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace AbxDock.Host;
+
+public static class Paths
+{
+    public static readonly string Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AbxDock");
+    public static readonly string Icons = Path.Combine(Data, "icons-v4");      // v4: bottom-up shell bitmaps flipped upright
+    public static readonly string Lyrics = Path.Combine(Data, "lyrics-v4");    // v4: word timing checked against the playing cut
+    public static readonly string Pictures = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "AbxDock");
+    public static readonly string Config = Path.Combine(Data, "config.json");
+    public static readonly string Web = Path.Combine(AppContext.BaseDirectory, "web");
+
+    static Paths()
+    {
+        foreach (var d in new[] { Data, Icons, Lyrics, Pictures }) Directory.CreateDirectory(d);
+    }
+}
+
+/// <summary>Everything that survives a restart. Same file and shape as the old Node host, so pairings carry over.</summary>
+public sealed class StoreData
+{
+    public List<string> tokens { get; set; } = new();
+    public List<string> layout { get; set; } = new();
+    public int per_page { get; set; } = 8;
+    public Dictionary<string, int> usage { get; set; } = new();
+    public string pin { get; set; } = "";
+    public bool island { get; set; } = true;
+    public NotchPrefs notch { get; set; } = new();
+    public List<Routine> routines { get; set; } = new();
+    public List<Todo> todos { get; set; } = new();
+}
+
+/// <summary>A to-do written in the notch.</summary>
+public sealed class Todo
+{
+    public string id { get; set; } = "";
+    public string text { get; set; } = "";
+    public bool done { get; set; }
+    public long at { get; set; }
+    public long due { get; set; }                       // when it's due (ms since 1970), 0 = no time
+}
+
+/// <summary>The notch's own settings (right-click the notch → Settings).</summary>
+public sealed class NotchPrefs
+{
+    public bool music { get; set; } = true;
+    public bool calendar { get; set; } = true;
+    public bool mirror { get; set; } = true;
+    public bool stats { get; set; } = true;
+    public string color { get; set; } = "auto";       // auto = taken from the album art
+    public string size { get; set; } = "m";           // s | m | l
+    public bool hud { get; set; } = true;             // replace the Windows volume pop-up
+    public bool notify { get; set; } = true;          // show Windows notifications in the notch
+    public bool fullscreen { get; set; } = true;      // step aside for fullscreen games and video
+    public bool todo { get; set; } = true;            // a to-do that's coming up shows on the closed notch
+    public int todoLead { get; set; } = 15;           // ... this many minutes before it's due (5, 15 or 30)
+    public List<string> calendars { get; set; } = new();
+}
+
+public static class Store
+{
+    static readonly object Gate = new();
+    static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    public static StoreData D { get; private set; } = Load();
+
+    static StoreData Load()
+    {
+        StoreData d;
+        try { d = JsonSerializer.Deserialize<StoreData>(File.ReadAllText(Paths.Config)) ?? new(); }
+        catch { d = new(); }
+        d.usage ??= new(); d.tokens ??= new(); d.layout ??= new(); d.notch ??= new(); d.notch.calendars ??= new(); d.routines ??= new(); d.todos ??= new();
+        // The pairing PIN stays the same across restarts; "New PIN" in the tray makes a fresh one.
+        if (string.IsNullOrEmpty(d.pin)) { d.pin = NewPin(); Save(d); }
+        return d;
+    }
+
+    public static string NewPin() => RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+
+    public static void Save() => Save(D);
+    static void Save(StoreData d)
+    {
+        lock (Gate)
+        {
+            var tmp = Paths.Config + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(d, Json));
+            File.Move(tmp, Paths.Config, true);
+        }
+    }
+
+    /// <summary>Raised when the to-do list is changed from outside the notch (the assistant added one).</summary>
+    public static event Action TodosChanged;
+    public static void RaiseTodos() => TodosChanged?.Invoke();
+
+    public static void Update(Action<StoreData> change) { lock (Gate) change(D); Save(); }
+}

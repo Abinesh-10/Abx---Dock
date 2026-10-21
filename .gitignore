@@ -1,0 +1,20 @@
+# build output
+bin/
+obj/
+build/
+target/
+.gradle/
+.idea/
+node_modules/
+*.apk
+*.aab
+
+# machine-specific
+local.properties
+*.user
+
+# signing key and its passwords: back these up somewhere safe, never commit them
+android/keystore/
+android/keystore.properties
+*.jks
+*.pfx

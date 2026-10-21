@@ -1,0 +1,60 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+// AbxDock's own signing key (android/keystore, password in android/keystore.properties). Every build — and every
+// update a friend installs — must carry this same key, so back the keystore up.
+def signing = new Properties()
+def signingFile = rootProject.file("keystore.properties")
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace "com.abxdock.app"
+    compileSdk 36
+    buildToolsVersion "36.0.0"
+
+    defaultConfig {
+        applicationId "com.abxdock.app"
+        minSdk 26
+        targetSdk 36
+        versionName "0.6.1"
+    }
+
+    // lite: what a phone downloads from the PC — everything except reading notifications, so Play Protect lets it
+    //       install from a browser or file manager.
+    // full: adds "Notifications on PC"; installed by the app itself as an update (Installer.kt).
+    // Version codes: 2n for lite, 2n+1 for full, so lite -> full is always an update.
+    flavorDimensions "build"
+    productFlavors {
+        lite { dimension "build"; versionCode 16 }
+        full { dimension "build"; versionCode 17 }
+    }
+
+    signingConfigs {
+        // Both signature schemes: some phone installers still reject an APK that only carries v2.
+        debug { enableV1Signing true; enableV2Signing true }
+        release {
+            if (signing.storeFile) {
+                storeFile rootProject.file(signing.storeFile)
+                storePassword signing.storePassword
+                keyAlias signing.keyAlias
+                keyPassword signing.keyPassword
+            }
+            enableV1Signing true; enableV2Signing true; enableV3Signing true
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            signingConfig signing.storeFile ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { buildConfig false }
+}

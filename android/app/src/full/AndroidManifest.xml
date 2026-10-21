@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The full build: adds phone notifications in the PC's Dynamic Island (after the user allows Notification access).
+     Kept out of the build a browser downloads, because Play Protect blocks web-installed apps that declare this. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service
+            android:name=".NotifService"
+            android:exported="true"
+            android:label="AbxDock: notifications on your PC"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

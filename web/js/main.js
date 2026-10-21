@@ -1,0 +1,231 @@
+import { $, $$, S, prefs, savePrefs, setToken, api, connect, disconnect, key, repeatable, on, toast, meter, mountMarks, native } from './core.js';
+import { render, saveLayout } from './dock.js';
+import './library.js';
+import './pad.js';
+import './nowplaying.js';
+import './keys.js';
+import { resizeSign } from './sign.js';
+import './tools.js';
+import './files.js';
+import { startWins, stopWins } from './wins.js';
+import { startScreen, stopScreen } from './screen.js';
+import { startAi } from './ai.js';
+import { loadRoutines } from './routines.js';
+import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
+
+mountMarks();
+const ACCENTS = { signal: '#ff5b1f', amber: '#f4b400', mint: '#2fd49a', cobalt: '#4470ff', bone: '#e6e1d3' };
+
+function applyLook() {
+  const h = document.documentElement;
+  h.dataset.mode = prefs.mode;
+  h.dataset.accent = prefs.accent;
+  $('meta[name="theme-color"]').content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#0d0d0c';
+}
+applyLook();
+
+// ---------- pairing ----------
+const pinIn = $('#pin'), boxes = $$('.pinbox span');
+function drawPin() {
+  const v = pinIn.value.replace(/\D/g, '').slice(0, 6);
+  if (v !== pinIn.value) pinIn.value = v;
+  boxes.forEach((b, i) => {
+    b.textContent = v[i] || '';
+    b.classList.toggle('fill', !!v[i]);
+    b.classList.toggle('cur', i === v.length && document.activeElement === pinIn);
+  });
+}
+async function pair() {
+  $('#pairErr').textContent = '';
+  const r = await fetch('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: pinIn.value }) }).catch(() => null);
+  if (!r) { $('#pairErr').textContent = 'Can’t reach the PC. Is the host running?'; return; }
+  if (r.status === 429) { $('#pairErr').textContent = 'Too many tries. Wait a minute.'; return; }
+  if (!r.ok) {
+    $('.pinbox').classList.remove('bad'); void $('.pinbox').offsetWidth; $('.pinbox').classList.add('bad');
+    $('#pairErr').textContent = 'That PIN doesn’t match.';
+    pinIn.value = ''; drawPin();
+    return;
+  }
+  setToken((await r.json()).token);
+  boot();
+}
+pinIn.addEventListener('input', () => { $('.pinbox').classList.remove('bad'); drawPin(); if (pinIn.value.length === 6) pair(); });
+pinIn.addEventListener('focus', drawPin);
+pinIn.addEventListener('blur', drawPin);
+
+function showPair() {
+  disconnect(); setToken('');
+  $('#app').hidden = true; $('#pair').hidden = false;
+  pinIn.value = ''; drawPin(); pinIn.focus();
+}
+on('unauth', showPair);
+
+// ---------- boot ----------
+async function boot() {
+  if (!S.token) return showPair();
+  try {
+    const [apps, lay, caps] = await Promise.all([api('apps').then((r) => r.json()), api('layout').then((r) => r.json()), api('caps').then((r) => r.json())]);
+    S.apps = apps; S.caps = caps; S.layout = lay.layout; S.perPage = lay.per_page || 8;
+  } catch { return; }
+  $('#pair').hidden = true; $('#app').hidden = false;
+  $('#hostName').textContent = S.caps.host || '—';
+  render();
+  loadRoutines();
+  connect();
+  bumpIdle();
+}
+
+// ---------- status bar ----------
+const tick = () => {
+  const d = new Date();
+  const t = d.toLocaleTimeString('en-US', { hour: prefs.h24 ? '2-digit' : 'numeric', minute: '2-digit', hour12: !prefs.h24 }).split(' ');
+  $('#clock').innerHTML = t[0] + (t[1] ? `<small>${t[1]}</small>` : '');
+  $('#date').textContent = d.toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' }).replace(',', '');
+};
+tick(); setInterval(tick, 5000);
+
+$$('[data-key]').forEach((b) => {
+  const k = b.dataset.key;
+  if (b.classList.contains('rep')) repeatable(b, () => key(k));
+  else b.addEventListener('pointerdown', (e) => { e.preventDefault(); key(k); });
+});
+
+// PC screen brightness: one request at a time, so holding the button never queues up a backlog.
+let brightBusy = false;
+$$('[data-bright]').forEach((b) => repeatable(b, async () => {
+  if (brightBusy) return;
+  brightBusy = true;
+  try {
+    const r = await api('bright', { d: b.dataset.bright });
+    if (r.ok) toast(`Brightness ${(await r.json()).level}%`, 1200);
+    else toast('This screen has no brightness control');
+  } catch {} finally { brightBusy = false; }
+}));
+on('link', (up) => {
+  const led = $('#link .led');
+  led.classList.toggle('ok', up); led.classList.toggle('off', !up);
+  $('#linkTxt').textContent = up ? (S.caps.host || 'Linked') : 'Reconnecting';
+});
+on('stats', (m) => {
+  meter($('#mCpu .segs'), m.cpu); $('#mCpu .v').textContent = m.cpu + '%';
+  meter($('#mRam .segs'), m.mem); $('#mRam .v').textContent = m.mem + '%';
+});
+
+$('#fsBtn').onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else { await document.documentElement.requestFullscreen(); screen.orientation?.lock?.('landscape').catch(() => {}); }
+  } catch { toast('Fullscreen isn’t available in this browser'); }
+};
+document.addEventListener('fullscreenchange', () => {
+  $('#fsBtn i').className = 'ph ' + (document.fullscreenElement ? 'ph-corners-in' : 'ph-corners-out');
+});
+
+// ---------- navigation ----------
+let current = 'dock', before = 'dock';
+function show(name) {
+  if (name !== current) { before = current; current = name; }
+  $$('.view').forEach((v) => {
+    const me = v.id === 'v-' + name;
+    if (me && v.hidden) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
+    v.hidden = !me;
+  });
+  $$('#rail [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
+  if (name === 'dock') { render(); loadRoutines(); }
+  if (name === 'wins') startWins(); else stopWins();
+  if (name === 'screen') startScreen(); else stopScreen();
+  if (name === 'ai') startAi();
+  if (name === 'sign') requestAnimationFrame(resizeSign);
+}
+$('#rail').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) show(b.dataset.view); });
+
+// ---------- setup ----------
+const sheet = $('#settings');
+const mark = (seg, val) => $$('button', seg).forEach((b) => b.classList.toggle('on', b.dataset.v === String(val)));
+function sync() {
+  mark($('#segMode'), prefs.mode); mark($('#segPer'), S.perPage); mark($('#segSb'), prefs.sbIdle); mark($('#segFace'), prefs.sbFace); mark($('#segClock'), prefs.clockFont);
+  for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) $('#' + k).classList.toggle('on', !!prefs[k]);
+  $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.accent));
+}
+Object.entries(ACCENTS).forEach(([a, c]) => {
+  const b = document.createElement('button');
+  b.dataset.a = a; b.style.background = c; b.setAttribute('aria-label', a);
+  b.onclick = () => { prefs.accent = a; savePrefs(); applyLook(); sync(); };
+  $('#accents').appendChild(b);
+});
+const seg = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { fn(b.dataset.v); sync(); } });
+seg('#segMode', (v) => { prefs.mode = v; savePrefs(); applyLook(); });
+seg('#segPer', (v) => { S.perPage = +v; render(); saveLayout(); });
+seg('#segSb', (v) => { prefs.sbIdle = +v; savePrefs(); bumpIdle(); });
+seg('#segFace', (v) => setFace(v));
+seg('#segClock', (v) => setClockFont(v));
+for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) {
+  $('#' + k).onclick = () => { prefs[k] = !prefs[k]; savePrefs(); sync(); if (k === 'labels') render(); };
+}
+// Volume and brightness live behind one button, so the header stays calm.
+const ctlPop = $('#ctlPop');
+$('#ctlBtn').onclick = (e) => { e.stopPropagation(); ctlPop.hidden = !ctlPop.hidden; };
+document.addEventListener('pointerdown', (e) => { if (!ctlPop.hidden && !e.target.closest('#ctlPop, #ctlBtn')) ctlPop.hidden = true; });
+$('#setBtn').onclick = () => { sync(); syncNotif(); sheet.hidden = false; };
+const closeSheet = () => { sheet.hidden = true; };
+$('#setClose').onclick = closeSheet;
+sheet.addEventListener('pointerdown', (e) => { if (e.target === sheet) closeSheet(); });
+// In the Android app this goes back to the PC finder; in a browser it unpairs and shows the PIN screen.
+$('#forget').onclick = () => { closeSheet(); if (native) { setToken(''); native.forget(); } else showPair(); };
+if (native) { $('#fsBtn').hidden = true; $('#forget').textContent = 'Switch PC'; }
+
+// Phone notifications in the PC's Dynamic Island: Android asks the user to allow Notification access once.
+// The app a phone downloads can't read notifications (Play Protect blocks web-installed apps that can), so the first
+// time, "Set up" has the app install its full build from the PC as an update of itself.
+const needsModule = () => native?.hasNotifModule && !native.hasNotifModule();
+function syncNotif() {
+  if (!native?.notifAllowed) return;
+  const on = !needsModule() && native.notifAllowed();
+  $('#notifRow').hidden = false;
+  $('#notifBtn').textContent = needsModule() ? 'Set up' : on ? 'On' : 'Allow';
+  $('#notifBtn').classList.toggle('on', on);
+  $('#notifSub').textContent = needsModule() ? 'One-time: AbxDock adds this from your PC, then asks to update'
+    : on ? 'Reply or dismiss them from the Dynamic Island' : 'Show this phone’s notifications in the PC’s Dynamic Island';
+}
+$('#notifBtn').onclick = () => (needsModule() ? native.installFull() : native?.openNotifAccess?.());
+let resumeSetup = false;          // back from "Install unknown apps" with it allowed: carry on by itself
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !resumeSetup || !native?.canInstall) return;
+  resumeSetup = false;
+  if (native.canInstall() && needsModule()) native.installFull();
+});
+window.onInstall = (state) => {
+  if (state === 'permission') resumeSetup = true;
+  const say = {
+    permission: 'Allow “Install unknown apps” for AbxDock, come back, then tap Set up again',
+    downloading: 'Getting it from your PC…',
+    confirm: 'Tap Update — AbxDock closes, then open it again',
+    cancelled: 'Update cancelled', failed: 'Couldn’t update — is the PC still connected?',
+  }[state];
+  if (say) $('#notifSub').textContent = say;
+  if (state === 'downloading') $('#notifBtn').textContent = '…';
+  if (state === 'failed' || state === 'cancelled') $('#notifBtn').textContent = 'Set up';
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNotif(); });
+syncNotif();
+// The signature pad lives in Setup: it's needed now and then, not every day.
+$('#signOpen').onclick = () => { closeSheet(); show('sign'); };
+$('#signDone').onclick = () => show(before === 'sign' ? 'dock' : before);
+$('#sbNow').onclick = () => { closeSheet(); enterStandby(); };
+$('#timeBtn').addEventListener('click', enterStandby);
+
+// The phone's Back button (the app asks first): leave full screen or close the top panel; false = nothing to close.
+window.onBack = () => {
+  if ($('#app').classList.contains('scr-full')) { $('#scrFull').click(); return true; }
+  const open = $$('.overlay').filter((o) => !o.hidden).pop();
+  if (!open) return false;
+  open.id === 'drawer' ? $('#drawerClose').click() : (open.hidden = true);
+  return true;
+};
+addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const open = $$('.overlay').filter((o) => !o.hidden).pop();
+  if (open) { e.preventDefault(); open.id === 'drawer' ? $('#drawerClose').click() : (open.hidden = true); }
+});
+
+boot();

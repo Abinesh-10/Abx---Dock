@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AbxDock Notch</title>
+<link rel="stylesheet" href="/vendor/ph/regular/style.css">
+<link rel="stylesheet" href="/vendor/ph/fill/style.css">
+<link rel="stylesheet" href="island.css">
+</head>
+<body>
+<div id="notch">
+  <i class="ear l"></i><i class="ear r"></i>
+  <div class="shade"></div>
+  <div class="body">
+    <!-- the album art, blurred into a soft wash behind everything while open -->
+    <div class="wash"><img alt="" hidden></div>
+
+    <!-- closed: music playing -->
+    <section class="v v-music">
+      <span class="c-art"><img alt="" hidden><i class="ph-fill ph-music-note"></i></span>
+      <span class="m-t"></span>
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </section>
+
+    <!-- closed: recording -->
+    <section class="v v-rec">
+      <span class="rec-dot"></span><span class="rec-l">REC</span>
+      <span class="rec-t">0:00</span>
+    </section>
+
+    <!-- closed: volume / brightness HUD -->
+    <section class="v v-hud">
+      <span class="hud-ic-w"><i class="ph-fill hud-ic ph-speaker-high"></i></span>
+      <span class="hud-mid">
+        <span class="hud-name">Volume</span>
+        <span class="hud-bar"><b></b><u></u></span>
+      </span>
+      <span class="hud-v"><em>0</em></span>
+    </section>
+
+    <!-- closed: something happened -->
+    <section class="v v-notice">
+      <span class="n-left"><i class="ph n-ic"></i><span class="n-t"></span></span>
+      <span class="n-right"></span>
+    </section>
+
+    <!-- closed: the next to-do, kept in view -->
+    <section class="v v-todo">
+      <span class="td-ring" aria-hidden="true"></span>
+      <span class="td-next"></span>
+      <span class="td-more"></span>
+    </section>
+
+    <!-- a notification, iOS-banner style -->
+    <section class="v v-toast">
+      <span class="t-ic"><img alt="" hidden><i class="ph-fill ph-bell-simple"></i></span>
+      <div class="t-txt">
+        <div class="t-top"><b class="t-app"></b><span class="t-when">now</span></div>
+        <div class="t-title"></div>
+        <div class="t-body"></div>
+      </div>
+      <div class="t-btns"><button class="t-decl" hidden aria-label="Decline"><i class="ph-fill ph-phone-disconnect"></i></button><button class="t-ans" hidden aria-label="Answer"><i class="ph-fill ph-phone"></i></button><button class="t-rep" hidden>Reply</button><button class="t-x" aria-label="Dismiss"><i class="ph ph-x"></i></button></div>
+      <form class="t-form" autocomplete="off"><input class="t-in" placeholder="Reply…" maxlength="2000" spellcheck="true"><button class="t-send" aria-label="Send"><i class="ph-fill ph-arrow-up"></i></button></form>
+    </section>
+
+    <!-- open -->
+    <section class="v v-open">
+      <header class="o-head">
+        <nav class="tabs">
+          <button data-tab="nook" class="on"><i class="ph-fill ph-house-simple"></i>Nook</button>
+          <button data-tab="tray"><i class="ph-fill ph-tray"></i>Tray</button>
+          <button data-tab="todo"><i class="ph-fill ph-check-circle"></i>To-do<em class="tab-n" id="todoN"></em></button>
+        </nav>
+        <div class="o-right">
+          <span class="stats" id="stats">
+            <span class="stat"><i>CPU</i><b id="sCpu">–</b></span>
+            <span class="stat"><i>RAM</i><b id="sMem">–</b></span>
+          </span>
+          <span class="batt" id="batt"><span class="batt-v"></span><span class="batt-ic"><b></b></span><i class="ph-fill ph-lightning batt-bolt"></i></span>
+          <button class="ico" id="bell" data-tab="inbox" aria-label="Notifications"><i class="ph ph-bell"></i><em></em></button>
+          <button class="ico" id="gear" data-tab="settings" aria-label="Settings"><i class="ph ph-gear-six"></i></button>
+        </div>
+      </header>
+
+      <div class="pane p-nook on">
+        <div class="player">
+          <div class="glow"></div>
+          <div class="art"><img alt="" hidden><span class="ph ph-music-notes art-ph"></span><span class="badge"><img alt=""></span></div>
+          <div class="meta">
+            <div class="ttl-row"><div class="ttl"><span></span></div><span class="eq eq-o" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
+            <div class="art-name"></div>
+            <div class="ly-wrap"><div class="lyric"><div class="ly-cur"></div><div class="ly-next"></div></div><div class="ly-nudge" title="Lyrics early or late? Nudge them"><button data-d="-0.1" aria-label="Lyrics earlier"><i class="ph ph-caret-left"></i></button><span class="ly-off"></span><button data-d="0.1" aria-label="Lyrics later"><i class="ph ph-caret-right"></i></button></div></div>
+            <div class="prog">
+              <span class="el">0:00</span>
+              <span class="track"><span class="fill"></span><span class="knob"></span></span>
+              <span class="rm">-0:00</span>
+            </div>
+            <div class="ctl">
+              <button data-a="prev" aria-label="Previous"><i class="ph-fill ph-rewind"></i></button>
+              <button data-a="toggle" class="big" aria-label="Play or pause"><i class="ph-fill ph-pause"></i></button>
+              <button data-a="next" aria-label="Next"><i class="ph-fill ph-fast-forward"></i></button>
+            </div>
+          </div>
+          <div class="idle-msg"><i class="ph ph-music-notes-simple"></i><span>Nothing playing</span></div>
+        </div>
+        <div class="cal">
+          <div class="cal-top"><b class="cal-m"></b><span class="cal-y"></span></div>
+          <div class="week"></div>
+          <div class="evs"></div>
+        </div>
+        <button class="mirror" id="mirror" aria-label="Camera mirror">
+          <video playsinline muted></video>
+          <i class="ph ph-video-camera"></i>
+        </button>
+      </div>
+
+      <div class="pane p-tray">
+        <div class="shelf" id="shelf">
+          <div class="shelf-empty"><i class="ph ph-tray-arrow-down"></i><span>Drop files here</span><small>Drag them back out anytime</small></div>
+          <div class="tiles"></div>
+        </div>
+        <!-- AirDrop-style: the phone fills as the bytes actually arrive -->
+        <div class="send off" id="send">
+          <div class="radar" aria-hidden="true"><i></i><i></i><i></i></div>
+          <i class="burst" aria-hidden="true"></i>
+          <div class="dev" aria-hidden="true">
+            <span class="dev-fill"></span><span class="dev-isl"></span>
+            <i class="ph ph-arrow-down dev-in"></i><i class="ph ph-check dev-ok"></i>
+          </div>
+          <b class="send-name">Your Phone</b>
+          <span class="send-sub">Not Connected</span>
+        </div>
+      </div>
+
+      <div class="pane p-todo">
+        <form class="td-add" autocomplete="off">
+          <span class="td-plus"><i class="ph ph-plus"></i></span>
+          <input class="td-in" placeholder="New to-do" maxlength="200" spellcheck="true" aria-label="New to-do">
+          <span class="td-when">
+            <button type="button" class="td-day" aria-label="Day">Today</button>
+            <input type="time" class="td-time" aria-label="Time (optional)">
+          </span>
+        </form>
+        <div class="td-list"></div>
+        <div class="td-empty"><i class="ph ph-check-circle"></i><span>All done</span><small>Give one a time and the island reminds you before it's due</small></div>
+      </div>
+
+      <div class="pane p-inbox">
+        <div class="ib-head"><b>Notifications</b><button class="link" id="ibClear">Clear</button></div>
+        <div class="ib-list"></div>
+        <form class="ib-form" autocomplete="off" hidden><span class="ib-to"></span><input class="t-in ib-in" placeholder="Reply…" maxlength="2000"><button class="t-send" aria-label="Send"><i class="ph-fill ph-arrow-up"></i></button></form>
+        <div class="ib-empty"><i class="ph ph-bell-simple-slash"></i><span>No notifications</span></div>
+      </div>
+
+      <div class="pane p-settings">
+        <div class="set-col">
+          <div class="set-row"><span class="lbl">Show</span>
+            <span class="chips" id="mods">
+              <button data-k="music">Music</button><button data-k="calendar">Calendar</button><button data-k="mirror">Mirror</button><button data-k="stats">Stats</button>
+            </span>
+          </div>
+          <div class="set-row"><span class="lbl">Colour</span>
+            <span class="swatches" id="colors">
+              <button data-c="auto" title="Match the music"></button><button data-c="white"></button><button data-c="blue"></button><button data-c="purple"></button><button data-c="pink"></button><button data-c="orange"></button><button data-c="green"></button>
+            </span>
+          </div>
+          <div class="set-row"><span class="lbl">Size</span>
+            <span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span>
+          </div>
+          <div class="set-row"><span class="lbl">Remind</span>
+            <span class="seg" id="lead"><button data-m="5">5 min</button><button data-m="15">15 min</button><button data-m="30">30 min</button></span>
+          </div>
+          <div class="set-row"><span class="lbl">Calendar</span>
+            <span class="cal-set"><button class="pill" id="calPaste"><i class="ph ph-clipboard-text"></i>Paste link</button><button class="link" id="calClear" hidden>Unlink</button><small id="calState"></small></span>
+          </div>
+        </div>
+        <div class="set-col">
+          <label class="set-row sw-row"><span>Volume HUD<small>Replaces the Windows pop-up</small></span><button class="sw" data-k="hud"></button></label>
+          <label class="set-row sw-row"><span>Notifications<small id="notifState">Windows banners in the notch</small></span><button class="sw" data-k="notify"></button></label>
+          <label class="set-row sw-row"><span>Hide in fullscreen<small>Games and video stay clear</small></span><button class="sw" data-k="fullscreen"></button></label>
+          <label class="set-row sw-row"><span>To-do reminders<small>On the island before they're due</small></span><button class="sw" data-k="todo"></button></label>
+          <div class="set-row sw-row"><span>Phone<small id="phoneState">Not connected</small></span><button class="pill" id="pair"><i class="ph ph-qr-code"></i>Pair</button></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="/js/lyricfx.js"></script>
+<script src="island.js"></script>
+</body>
+</html>

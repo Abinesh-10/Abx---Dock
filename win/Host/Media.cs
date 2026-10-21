@@ -1,0 +1,167 @@
+using System;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Windows.Media.Control;
+using Windows.Storage.Streams;
+
+namespace AbxDock.Host;
+
+public sealed record NowPlaying(bool active, string title = "", string artist = "", string album = "", string app = "",
+    string status = "", bool playing = false, double pos = 0, double dur = 0, string art = "");
+
+/// <summary>Whatever Windows' media controls show (Spotify, browsers, players), read once a second in-process.</summary>
+public static class Media
+{
+    static GlobalSystemMediaTransportControlsSessionManager manager;
+    public static NowPlaying Current { get; private set; } = new(false);
+    public static byte[] Art { get; private set; }
+    public static string ArtType { get; private set; } = "image/jpeg";
+    static string artKey = "", sig = "";
+    static double lastPos; static DateTime lastAt; static bool lastPlaying; static int jump;
+    public static event Action<NowPlaying> Changed;      // fires on any change, and every ~5 s while playing to resync clocks
+
+    public static async Task Start()
+    {
+        if (Environment.GetEnvironmentVariable("ABXDOCK_DEMO") == "1") { Demo(); return; }
+        try { manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); } catch { }
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                try { await Poll(); } catch { }
+                await Task.Delay(1000);
+            }
+        });
+    }
+
+    static string AppLabel(string aumid)
+    {
+        var a = Apps.All.FirstOrDefault(x => string.Equals(x.appid, aumid, StringComparison.OrdinalIgnoreCase));
+        if (a != null) return a.name;
+        var s = aumid.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? aumid[..^4] : aumid;
+        return s.Split('\\', '!', '_').LastOrDefault() ?? aumid;
+    }
+
+    // Words that mark a bracket or trailing segment as upload clutter rather than part of the song's name.
+    static readonly Regex Noise = new(@"\b(official|videos?|audio|lyrics?|live|performance|visuali[sz]er|hd|hq|4k|1080p|remaster(ed)?|mv|music video|full song|songline|sessions?|explicit|clean|version|mono|stereo|from|sped up|slowed|topic|vevo)\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static readonly Regex Brackets = new(@"\s*[\(\[\{【（][^\)\]\}】）]*[\)\]\}】）]", RegexOptions.Compiled);
+    static readonly Regex Dash = new(@"\s[-–—‒―]\s", RegexOptions.Compiled);
+
+    static string Norm(string s) => new string(s.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+
+    static string TitleCase(string s)
+    {
+        var letters = s.Where(char.IsLetter).ToArray();
+        if (letters.Length < 5 || letters.Any(char.IsLower)) return s;      // only shouty all-caps titles; "SOS" and mixed case stay
+        return CultureInfo.CurrentCulture.TextInfo.ToTitleCase(s.ToLowerInvariant());
+    }
+
+    /// <summary>
+    /// "Billie Eilish – WILDFLOWER (Live Performance from Amazon Music's Songline)" -> ("Wildflower", "Billie Eilish").
+    /// Streaming apps already send clean names; this is for uploads (YouTube and friends) that put the whole headline in the title.
+    /// </summary>
+    public static (string title, string artist) Tidy(string title, string artist)
+    {
+        title = title.Trim(); artist = artist.Trim();
+        // channel names: "Billie Eilish - Topic", "BillieEilishVEVO"
+        artist = Regex.Replace(artist, @"\s*-\s*Topic$|\s*VEVO$", "", RegexOptions.IgnoreCase).Trim();
+        if (!artist.Contains(' ') && Regex.IsMatch(artist, "[a-z][A-Z]")) artist = Regex.Replace(artist, "([a-z])([A-Z])", "$1 $2");
+
+        // everything after | or // is the uploader's tagline
+        title = Regex.Split(title, @"\s[|‖]\s|\s//\s")[0].Trim();
+        // clutter in brackets: (Official Video) [4K] (Live Performance from ...)
+        title = Brackets.Replace(title, m => Noise.IsMatch(m.Value) ? "" : m.Value).Trim();
+        // clutter after a dash: "Song - Remastered 2011", "Song - Live"
+        var parts = Dash.Split(title);
+        if (parts.Length > 1)
+        {
+            var kept = parts.Where((x, i) => i == 0 || !Noise.IsMatch(x)).ToList();
+            title = string.Join(" - ", kept);
+            parts = kept.ToArray();
+        }
+        // "Artist - Song": the left part is the artist when it matches the channel (or there is no artist)
+        if (parts.Length >= 2)
+        {
+            string left = parts[0].Trim(), right = string.Join(" - ", parts.Skip(1)).Trim();
+            string nl = Norm(left), na = Norm(artist);
+            if (right.Length > 0 && (na.Length == 0 || nl.Contains(na) || na.Contains(nl)))
+            { artist = left.Length >= artist.Length ? left : artist; title = right; }
+        }
+        title = Regex.Replace(title, @"\s{2,}", " ").Trim(' ', '-', '–', '—');
+        return (TitleCase(title), TitleCase(artist));
+    }
+
+    static async Task Poll()
+    {
+        var s = manager?.GetCurrentSession();
+        NowPlaying n;
+        if (s == null) n = new(false);
+        else
+        {
+            var p = await s.TryGetMediaPropertiesAsync();
+            var pb = s.GetPlaybackInfo();
+            var tl = s.GetTimelineProperties();
+            var key = $"{p.Title}|{p.Artist}|{p.AlbumTitle}|{s.SourceAppUserModelId}";
+            if (p.Thumbnail != null && key != artKey)
+            {
+                try
+                {
+                    using var st = await p.Thumbnail.OpenReadAsync();
+                    using var r = new DataReader(st);
+                    await r.LoadAsync((uint)st.Size);
+                    var buf = new byte[st.Size];
+                    r.ReadBytes(buf);
+                    Art = buf; ArtType = buf.Length > 0 && buf[0] == 0x89 ? "image/png" : "image/jpeg";
+                    artKey = key;
+                }
+                catch { }
+            }
+            bool playing = pb.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            // The timeline is "as of" its last update; extrapolate while playing.
+            double pos = tl.Position.TotalSeconds + (playing ? (DateTimeOffset.Now - tl.LastUpdatedTime).TotalSeconds : 0);
+            double dur = tl.EndTime.TotalSeconds;
+            if (dur > 0) pos = Math.Min(pos, dur);
+            // A seek (or the player correcting its clock) breaks the steady tick: tell everyone at once, not at the next 5 s resync.
+            var now = DateTime.UtcNow;
+            if (lastAt != default && playing == lastPlaying && Math.Abs(pos - (lastPos + (playing ? (now - lastAt).TotalSeconds : 0))) > 1.0) jump++;
+            lastPos = pos; lastAt = now; lastPlaying = playing;
+            var (title, artist) = Tidy(p.Title ?? "", p.Artist ?? "");
+            n = new(true, title, artist, p.AlbumTitle ?? "", AppLabel(s.SourceAppUserModelId ?? ""),
+                pb.PlaybackStatus.ToString(), playing, Math.Max(0, pos), Math.Max(0, dur),
+                p.Thumbnail != null && artKey == key ? Apps.Fnv(key) : "");
+        }
+        Current = n;
+        var newSig = $"{n.active}|{n.title}|{n.artist}|{n.album}|{n.app}|{n.status}|{n.dur}|{n.art}|{Math.Round(n.pos / 5)}|{jump}";
+        if (newSig != sig) { sig = newSig; Changed?.Invoke(n); }
+    }
+
+    /// <summary>Developer preview only (ABXDOCK_DEMO=1): a pretend song, so the Island can be designed without playing audio.</summary>
+    static void Demo()
+    {
+        var start = DateTime.Now.AddSeconds(-52);
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var pos = (DateTime.Now - start).TotalSeconds % 200;
+                Current = new(true, "Blinding Lights", "The Weeknd", "After Hours", "Spotify", "Playing", true, pos, 200, "");
+                Changed?.Invoke(Current);
+                await Task.Delay(5000);
+            }
+        });
+    }
+
+    // ---- control from the Island ----
+    public static async Task Toggle() { var s = manager?.GetCurrentSession(); if (s != null) await s.TryTogglePlayPauseAsync(); }
+    public static async Task Next() { var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipNextAsync(); }
+    public static async Task Prev() { var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipPreviousAsync(); }
+    public static async Task Seek(double seconds)
+    {
+        var s = manager?.GetCurrentSession();
+        if (s != null) await s.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(Math.Max(0, seconds)).Ticks);
+    }
+}

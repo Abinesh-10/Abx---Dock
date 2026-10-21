@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en" data-mode="graphite" data-accent="signal">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0d0d0c">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<link rel="preload" href="/vendor/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/vendor/fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/vendor/ph/regular/style.css">
+<link rel="stylesheet" href="/vendor/ph/fill/style.css">
+<link rel="stylesheet" href="/style.css">
+<title>AbxDock</title>
+</head>
+<body>
+
+<template id="tpl-mark">
+  <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="18.5" width="5.2" height="5.2" rx="1.3" fill="currentColor"/><rect x="13.4" y="18.5" width="5.2" height="5.2" rx="1.3" style="fill:var(--accent)"/><rect x="19.8" y="18.5" width="5.2" height="5.2" rx="1.3" fill="currentColor"/></svg>
+</template>
+
+<!-- ============ PAIR ============ -->
+<section id="pair" hidden>
+  <div class="pair">
+    <div class="pair-brand"><span data-mark></span><h1>AbxDock</h1></div>
+    <p class="cap">Pair with your PC</p>
+    <label class="pinbox" for="pin">
+      <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="6-digit PIN">
+      <span></span><span></span><span></span><span></span><span></span><span></span>
+    </label>
+    <p class="pair-hint">The PIN is printed in the AbxDock window on your PC.</p>
+    <p id="pairErr" class="pair-err" role="alert"></p>
+  </div>
+</section>
+
+<!-- ============ APP ============ -->
+<div id="app" hidden>
+  <nav class="rail" id="rail" aria-label="Sections">
+    <span class="rail-mark" data-mark></span>
+    <button data-view="dock" class="on"><i class="ph ph-squares-four"></i><span>Dock</span></button>
+    <button data-view="wins"><i class="ph ph-app-window"></i><span>Windows</span></button>
+    <button data-view="screen"><i class="ph ph-monitor-play"></i><span>Screen</span></button>
+    <button data-view="ai"><i class="ph ph-sparkle"></i><span>AI</span></button>
+    <button data-view="pad"><i class="ph ph-hand-tap"></i><span>Pad</span></button>
+    <button data-view="keys"><i class="ph ph-keyboard"></i><span>Keys</span></button>
+    <button data-view="tools"><i class="ph ph-lightning"></i><span>Tools</span></button>
+  </nav>
+
+  <header class="status">
+    <span class="brand" data-mark aria-hidden="true"></span>
+    <div class="time" id="timeBtn" role="button" tabindex="0" title="Tap for Standby">
+      <time id="clock">--:--</time>
+      <div class="meta"><span id="date"></span><span class="link" id="link"><i class="led"></i><b id="linkTxt">Linking</b></span></div>
+    </div>
+    <button class="np" id="np" hidden aria-label="Now playing">
+      <span class="np-art"><i class="ph ph-music-notes-simple"></i><img id="npArt" alt=""></span>
+      <span class="np-txt"><b id="npTitle"></b><span id="npSub"></span></span>
+      <span class="np-bar"><i id="npProg"></i></span>
+    </button>
+    <span class="grow"></span>
+    <div class="meters">
+      <div class="meter" id="mCpu"><span class="k">CPU</span><span class="segs"></span><span class="v">--</span></div>
+      <div class="meter" id="mRam"><span class="k">RAM</span><span class="segs"></span><span class="v">--</span></div>
+    </div>
+    <button id="ctlBtn" class="key sq" aria-label="Volume and brightness"><i class="ph ph-sliders-horizontal"></i></button>
+    <div class="ctl-pop" id="ctlPop" hidden>
+      <div class="ctl-row">
+        <span class="cap">Volume</span>
+        <div class="ctl-btns">
+          <button data-key="voldown" class="rep" aria-label="Volume down"><i class="ph ph-speaker-simple-low"></i></button>
+          <button data-key="mute" aria-label="Mute"><i class="ph ph-speaker-simple-x"></i></button>
+          <button data-key="volup" class="rep" aria-label="Volume up"><i class="ph ph-speaker-simple-high"></i></button>
+        </div>
+      </div>
+      <div class="ctl-row">
+        <span class="cap">Brightness</span>
+        <div class="ctl-btns">
+          <button data-bright="-10" aria-label="Brightness down"><i class="ph ph-sun-dim"></i></button>
+          <button data-bright="+10" aria-label="Brightness up"><i class="ph ph-sun"></i></button>
+        </div>
+      </div>
+    </div>
+    <button id="fsBtn" class="key sq" aria-label="Fullscreen"><i class="ph ph-corners-out"></i></button>
+    <button id="setBtn" class="key sq" aria-label="Setup"><i class="ph ph-gear-six"></i></button>
+  </header>
+
+  <main id="views">
+    <!-- DOCK -->
+    <section class="view" id="v-dock">
+      <div id="pages"><div id="track"></div><div id="unpin"><i class="ph ph-push-pin"></i>Drop to unpin</div></div>
+      <footer class="viewfoot">
+        <span class="mono" id="pageNo">01 / 01</span>
+        <span class="cap faint" id="dockHint">Hold an icon to move it</span>
+        <div class="routines" id="routines"></div>
+        <button class="key" id="drawerBtn"><i class="ph ph-plus"></i>Library</button>
+      </footer>
+    </section>
+
+    <!-- PAD -->
+    <section class="view" id="v-pad" hidden>
+      <div id="padSurface">
+        <span class="corner tl cap">Trackpad</span>
+        <span class="corner tr cap" id="padSpeedLbl">1.4×</span>
+        <div id="padHint">
+          <div><b>1 finger</b><span>move</span></div>
+          <div><b>Tap</b><span>click</span></div>
+          <div><b>2 finger tap</b><span>right click</span></div>
+          <div><b>2 finger drag</b><span>scroll</span></div>
+          <div><b>Pinch</b><span>zoom</span></div>
+          <div><b>Tap + hold</b><span>drag</span></div>
+          <div><b>3 finger ↑</b><span>task view</span></div>
+          <div><b>3 finger ↓</b><span>desktop</span></div>
+          <div><b>3 finger ← →</b><span>switch apps</span></div>
+          <div><b>4 finger ← →</b><span>desktops</span></div>
+          <div><b>3 finger tap</b><span>search</span></div>
+          <div><b>4 finger tap</b><span>notifications</span></div>
+        </div>
+        <i class="cross" id="crossA"></i><i class="cross" id="crossB"></i>
+      </div>
+      <div class="padkeys">
+        <button class="key" id="btnL">Left</button>
+        <button class="key" id="btnM" aria-label="Middle click"><i class="ph ph-dots-six-vertical"></i></button>
+        <button class="key" id="btnR">Right</button>
+        <div class="dpi">
+          <span class="cap">DPI</span>
+          <button class="key sq" id="dpiDown" aria-label="Lower DPI"><i class="ph ph-minus"></i></button>
+          <b id="dpiVal">1600</b>
+          <button class="key sq" id="dpiUp" aria-label="Higher DPI"><i class="ph ph-plus"></i></button>
+          <button class="key" id="accelBtn" aria-pressed="true">Accel</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- KEYS -->
+    <section class="view" id="v-keys" hidden>
+      <label class="tape">
+        <span class="cap">Type</span>
+        <input id="kbd" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Tap here — text goes to the focused window on your PC">
+      </label>
+      <div class="kb">
+        <div class="kb-zone kb-shortcuts" id="shortcutKeys" aria-label="Shortcuts"></div>
+        <div class="kb-zone kb-edit" id="editKeys" aria-label="Editing keys"></div>
+        <div class="kb-zone kb-nav" id="navKeys" aria-label="Navigation keys"></div>
+        <div class="kb-zone kb-bottom" id="mods" aria-label="Modifiers">
+          <button class="kk mod" data-mod="17">Ctrl</button>
+          <button class="kk mod" data-mod="91" aria-label="Windows key"><i class="ph ph-windows-logo"></i></button>
+          <button class="kk mod" data-mod="18">Alt</button>
+          <button class="kk mod" data-mod="16">Shift</button>
+          <button class="kk space" id="spaceKey">Space</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SIGN -->
+    <section class="view" id="v-sign" hidden>
+      <div id="signWrap">
+        <canvas id="sign"></canvas>
+        <div class="signline"><span>×</span></div>
+        <span class="cap" id="signHint">Sign above the line</span>
+      </div>
+      <div class="signbar">
+        <div class="inks" id="inks"></div>
+        <div class="widths" id="widths"></div>
+        <span class="div"></span>
+        <button class="key sq" id="signUndo" aria-label="Undo"><i class="ph ph-arrow-counter-clockwise"></i></button>
+        <button class="key sq" id="signClear" aria-label="Clear"><i class="ph ph-eraser"></i></button>
+        <span class="grow"></span>
+        <button class="key" id="signSave"><i class="ph ph-download-simple"></i>Save</button>
+        <button class="key" id="signCopy"><i class="ph ph-copy"></i>Copy</button>
+        <button class="key acc" id="signPaste"><i class="ph ph-clipboard-text"></i>Paste on PC</button>
+        <button class="key" id="signDone"><i class="ph ph-check"></i>Done</button>
+      </div>
+    </section>
+
+    <!-- WINDOWS -->
+    <section class="view" id="v-wins" hidden>
+      <div class="wins">
+        <div class="win-list" id="winList"></div>
+        <div class="win-detail" id="winDetail"></div>
+      </div>
+    </section>
+
+    <!-- SCREEN: the PC's display, live, with touch control -->
+    <section class="view" id="v-screen" hidden>
+      <div class="scr-wrap" id="scrWrap">
+        <canvas id="scr"></canvas>
+        <p class="scr-hint" id="scrHint">Connecting to the PC screen…</p>
+        <div class="scr-bar">
+          <button class="key" id="scrPhone" aria-label="Show this phone on the PC"><i class="ph ph-device-mobile-camera"></i>Phone → PC</button>
+          <button class="key sq" id="scrFull" aria-label="Full screen"><i class="ph ph-corners-out"></i></button>
+          <button class="key sq" id="scrKbd" aria-label="Type on the PC"><i class="ph ph-keyboard"></i></button>
+          <input id="scrType" class="scr-type" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type on the PC">
+        </div>
+      </div>
+    </section>
+
+    <!-- AI: a model running on the PC (Ollama) -->
+    <section class="view" id="v-ai" hidden>
+      <div class="ai">
+        <header class="ai-head"><span class="cap">Assistant</span><span class="mono faint" id="aiState">Checking…</span><button class="key ai-clear" id="aiClear" hidden aria-label="Clear chat"><i class="ph ph-broom"></i>Clear chat</button></header>
+        <div class="ai-thread" id="aiThread"></div>
+        <form class="ai-form" id="aiForm" autocomplete="off">
+          <button type="button" class="key sq" id="aiMic" hidden aria-label="Speak"><i class="ph ph-microphone"></i></button>
+          <input id="aiIn" placeholder="Message your PC" enterkeyhint="send">
+          <button class="key acc sq" aria-label="Send"><i class="ph ph-arrow-up"></i></button>
+        </form>
+      </div>
+    </section>
+
+    <!-- TOOLS -->
+    <section class="view" id="v-tools" hidden>
+      <div class="tools">
+        <div class="sys" aria-label="PC status">
+          <div class="sys-head"><span class="cap">System</span><span class="mono faint" id="rHost"></span></div>
+          <div class="gauge"><div class="g-top"><span class="cap">CPU</span><b id="rCpu">--</b></div><svg class="spark" id="sparkCpu" viewBox="0 0 120 32" preserveAspectRatio="none"></svg></div>
+          <div class="gauge"><div class="g-top"><span class="cap">Memory</span><b id="rRam">--</b></div><svg class="spark" id="sparkRam" viewBox="0 0 120 32" preserveAspectRatio="none"></svg><small class="mono faint" id="rRamGb"></small></div>
+          <div class="gauge up"><div class="g-top"><span class="cap">Uptime</span><b id="rUp">--</b></div></div>
+        </div>
+        <div class="acts">
+          <div class="act-group capture" id="grpCapture"></div>
+          <div class="act-group shortcuts" id="grpWin"></div>
+          <div class="act-group power" id="grpPower"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ============ LIBRARY ============ -->
+<aside id="drawer" class="overlay" hidden>
+  <div class="panel lib">
+    <header class="phead">
+      <div class="ptitle"><h2>Library</h2><span class="mono faint" id="libCount"></span></div>
+      <label class="search"><i class="ph ph-magnifying-glass"></i><input id="search" type="search" placeholder="Search apps" autocomplete="off"></label>
+      <button class="key sq" id="drawerClose" aria-label="Close"><i class="ph ph-x"></i></button>
+    </header>
+    <div class="filters" id="filters"></div>
+    <div id="list"></div>
+    <footer class="pfoot"><span class="cap">Tap to pin or unpin</span><span class="mono" id="pinCount"></span></footer>
+  </div>
+</aside>
+
+<!-- ============ SETUP ============ -->
+<aside id="settings" class="overlay side" hidden>
+  <div class="panel setup">
+    <header class="phead"><div class="ptitle"><h2>Setup</h2></div><button class="key sq" id="setClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
+    <div class="rows">
+      <span class="cap sect">Display</span>
+      <div class="row"><span>Appearance</span><div class="seg" id="segMode"><button data-v="graphite">Graphite</button><button data-v="paper">Paper</button><button data-v="oled">OLED</button></div></div>
+      <div class="row"><span>Signal colour</span><div class="swatches" id="accents"></div></div>
+      <div class="row"><span>Icons per page</span><div class="seg" id="segPer"><button data-v="4">4</button><button data-v="6">6</button><button data-v="8">8</button><button data-v="12">12</button></div></div>
+      <div class="row"><span>Show labels</span><button class="switch" id="labels" role="switch" aria-label="Show labels"></button></div>
+
+      <span class="cap sect">Trackpad</span>
+      <div class="row"><span>Natural scrolling</span><button class="switch" id="natural" role="switch" aria-label="Natural scrolling"></button></div>
+
+      <span class="cap sect">Tools</span>
+      <div class="row"><span>Signature pad<small class="row-sub">Sign with your finger, paste it into any document on the PC</small></span><button class="key" id="signOpen"><i class="ph ph-signature"></i>Open</button></div>
+
+      <span class="cap sect">This phone</span>
+      <div class="row"><span>Haptics</span><button class="switch" id="haptics" role="switch" aria-label="Haptics"></button></div>
+
+      <span class="cap sect">Standby (always-on clock)</span>
+      <div class="row"><span>Start Standby</span><button class="key acc" id="sbNow"><i class="ph ph-moon-stars"></i>Now</button></div>
+      <div class="row"><span>After no touch for</span><div class="seg" id="segSb"><button data-v="0">Off</button><button data-v="1">1m</button><button data-v="2">2m</button><button data-v="5">5m</button><button data-v="10">10m</button></div></div>
+      <div class="row tall"><span>Screen</span><div class="pick" id="segFace">
+        <button data-v="digital"><span class="pv"><b class="pv-big">9:41</b></span><small>Big clock</small></button>
+        <button data-v="analog"><span class="pv"><svg viewBox="0 0 40 40" class="pv-dial"><circle cx="20" cy="20" r="17"/><path d="M20 20V9M20 20l7 4"/></svg><b class="pv-side">TUE<br>20</b></span><small>Dial + date</small></button>
+        <button data-v="widgets"><span class="pv pv-col"><b class="pv-mini">9:41</b><i class="pv-l dim"></i><i class="pv-l"></i><i class="pv-l dim"></i></span><small>Music &amp; lyrics</small></button>
+      </div></div>
+      <div class="row tall"><span>Clock font</span><div class="pick" id="segClock">
+        <button data-v="classic"><span class="pv" style="font: 600 26px 'Inter Display'; letter-spacing: -.03em; font-feature-settings: 'cv01'">9:41</span><small>Classic</small></button>
+        <button data-v="rounded"><span class="pv" style="font: 560 26px 'Nunito'">9:41</span><small>Rounded</small></button>
+        <button data-v="geometric"><span class="pv" style="font: 300 26px 'Outfit'">9:41</span><small>Geometric</small></button>
+        <button data-v="thin"><span class="pv" style="font: 200 26px 'Inter Display'; font-feature-settings: 'cv01'">9:41</span><small>Thin</small></button>
+      </div></div>
+      <div class="row"><span>Red at night <small class="faint">10pm–6am</small></span><button class="switch" id="sbNight" role="switch" aria-label="Red at night"></button></div>
+      <div class="row"><span>Lyrics <small class="faint">on the Music &amp; lyrics screen</small></span><button class="switch" id="lyrics" role="switch" aria-label="Lyrics"></button></div>
+      <div class="row"><span>Bass glow <small class="faint">the lyric screen's edges swell with the bass, in your Signal colour</small></span><button class="switch" id="bass" role="switch" aria-label="Bass glow"></button></div>
+
+      <span class="cap sect">Connection</span>
+      <div class="row"><span>Paired PC</span><span class="mono" id="hostName">—</span></div>
+      <div class="row"><span>This PC</span><button class="key warn" id="forget">Unpair</button></div>
+      <div class="row" id="notifRow" hidden><span>Notifications on PC<small class="row-sub" id="notifSub">Show this phone's notifications in the PC's Dynamic Island</small></span><button class="key" id="notifBtn">Allow</button></div>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ NOW PLAYING ============ -->
+<aside id="npPanel" class="overlay" hidden>
+  <div class="panel nowp">
+    <header class="phead"><div class="ptitle"><h2>Now playing</h2><span class="mono faint" id="npApp"></span></div><button class="key sq" id="npClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
+    <div class="np-body">
+      <div class="np-cover"><i class="ph ph-music-notes-simple"></i><img id="npArtBig" alt=""></div>
+      <div class="np-info">
+        <span class="cap" id="npState">Playing</span>
+        <h3 id="npTitleBig"></h3>
+        <p id="npArtist"></p>
+        <p class="faint" id="npAlbum"></p>
+        <div class="np-time"><span class="mono" id="npCur">0:00</span><div class="np-track"><i id="npProgBig"></i></div><span class="mono" id="npDur">0:00</span></div>
+        <div class="np-ctrl">
+          <button class="key big" data-key="prev" aria-label="Previous"><i class="ph-fill ph-skip-back"></i></button>
+          <button class="key big acc" data-key="playpause" id="npPlay" aria-label="Play or pause"><i class="ph-fill ph-pause"></i></button>
+          <button class="key big" data-key="next" aria-label="Next"><i class="ph-fill ph-skip-forward"></i></button>
+          <span class="grow"></span>
+          <button class="key sq rep" data-key="voldown" aria-label="Volume down"><i class="ph ph-speaker-simple-low"></i></button>
+          <button class="key sq" data-key="mute" aria-label="Mute"><i class="ph ph-speaker-simple-x"></i></button>
+          <button class="key sq rep" data-key="volup" aria-label="Volume up"><i class="ph ph-speaker-simple-high"></i></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ SCREENSHOT ============ -->
+<aside id="shotModal" class="overlay" hidden>
+  <div class="panel shot">
+    <header class="phead"><div class="ptitle"><h2>Screenshot</h2><span class="mono faint" id="shotPath"></span></div><button class="key sq" id="shotClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
+    <img id="shotImg" alt="Screenshot of your PC">
+    <footer class="pfoot"><span class="cap">Saved in Pictures\AbxDock</span><button class="key acc" id="shotCopy"><i class="ph ph-copy"></i>Copy on PC</button></footer>
+  </div>
+</aside>
+
+<!-- ============ STANDBY ============ -->
+<div id="standby" hidden aria-label="Standby clock. Tap to wake, swipe to change face.">
+  <canvas id="sbBass" aria-hidden="true"></canvas>
+  <div class="sb-stage" id="sbStage">
+    <section class="sb-face sb-digital" data-face="digital">
+      <div class="sb-date" id="sbDateD"></div>
+      <div class="sb-time" id="sbTimeD"></div>
+      <div class="sb-tick"><i id="sbSecD"></i></div>
+      <div class="sb-np" id="sbNpD"></div>
+    </section>
+    <section class="sb-face sb-analog" data-face="analog">
+      <svg class="sb-dial" id="sbDial" viewBox="0 0 400 400" aria-hidden="true"></svg>
+      <div class="sb-cal">
+        <span class="sb-wd" id="sbWd"></span>
+        <b class="sb-day" id="sbDay"></b>
+        <span class="sb-mo" id="sbMo"></span>
+        <span class="sb-mini" id="sbMiniTime"></span>
+        <div class="sb-np" id="sbNpA"></div>
+      </div>
+    </section>
+    <section class="sb-face sb-widgets" data-face="widgets">
+      <div class="sb-card sb-clockcard">
+        <div class="sb-time sm" id="sbTimeW"></div>
+        <div class="sb-date" id="sbDateW"></div>
+      </div>
+      <div class="sb-card sb-widget" id="sbWidget"></div>
+    </section>
+  </div>
+  <div class="sb-dots" id="sbDots"><i></i><i></i><i></i></div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="/js/lyricfx.js"></script>
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

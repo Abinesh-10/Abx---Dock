@@ -1,0 +1,581 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace AbxDock.Host;
+
+/// <summary>Things worth a moment in the Dynamic Island.</summary>
+public static class Activity
+{
+    public static event Action<string, string> Raised;            // (kind, text) — kind: phone, shot, rec, bright, launch, sign
+    public static void Raise(string kind, string text) { try { Raised?.Invoke(kind, text); } catch { } }
+}
+
+/// <summary>
+/// The phone connection: HTTP on 7878 (browser), HTTPS on 7443 (the Android app pins the certificate),
+/// a WebSocket for input and live updates, and a UDP beacon on 7877 so the app finds the PC by itself.
+/// </summary>
+public static class Server
+{
+    public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
+    static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
+    public static int ClientCount => Clients.Count;
+    // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
+    static readonly ConcurrentDictionary<WebSocket, string> Names = new();
+    public static string PhoneName => Names.Values.FirstOrDefault(n => n != "") ?? "";
+    // Which connections are phones (the app, or a phone browser) rather than a dock tab open on a computer:
+    // only they count as "a phone" and get files sent to the phone.
+    static readonly ConcurrentDictionary<WebSocket, bool> Phones = new();
+    public static int PhoneCount => Phones.Count;
+    static bool IsPhone(string ua) => ua.Contains("AbxDock/") || ua.Contains("Android") || ua.Contains("iPhone") || ua.Contains("iPad");
+    /// <summary>A Tray file going to a phone: (shelf id, bytes sent, total). Fires about 30 times a second and once at the end.</summary>
+    public static event Action<string, long, long> FileProgress;
+
+    static string DeviceName(string ua)
+    {
+        // The app adds "AbxDock/<ver> (<device name>)"; a plain browser only has the model code ("A015 Build/…").
+        var m = System.Text.RegularExpressions.Regex.Match(ua, @"AbxDock/[\d.]+ \(([^)]{1,40})\)");
+        if (m.Success) return m.Groups[1].Value.Trim();
+        m = System.Text.RegularExpressions.Regex.Match(ua, @"Android [\d.]+; ([^;)]{1,30}?)(?: Build/[^;)]*)?[;)]");
+        return m.Success && m.Groups[1].Value != "K" ? m.Groups[1].Value.Trim() : "";
+    }
+    public static event Action<int> ClientsChanged;
+    static int bad; static DateTime lockUntil;
+    static readonly JsonSerializerOptions Json = new();
+    static readonly Dictionary<string, byte> MediaKeys = new() { ["playpause"] = 0xB3, ["next"] = 0xB0, ["prev"] = 0xB1, ["mute"] = 0xAD, ["voldown"] = 0xAE, ["volup"] = 0xAF };
+    static readonly Dictionary<string, string> Mime = new() {
+        [".html"] = "text/html; charset=utf-8", [".css"] = "text/css; charset=utf-8", [".js"] = "text/javascript; charset=utf-8", [".png"] = "image/png",
+        [".svg"] = "image/svg+xml", [".webmanifest"] = "application/manifest+json", [".woff2"] = "font/woff2", [".json"] = "application/json" };
+
+    public static string Host => Environment.MachineName;
+
+    /// <summary>LAN IPv4 addresses a phone can reach (no VPN / VM / WSL adapters).</summary>
+    public static List<string> Addresses() =>
+        NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                        && !System.Text.RegularExpressions.Regex.IsMatch(n.Name + n.Description, "vmware|virtualbox|vethernet|wsl|hyper-v|loopback|tailscale|zerotier", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254.") && !a.Address.ToString().StartsWith("192.168.56."))
+            .Select(a => a.Address.ToString()).Distinct().ToList();
+
+    public static async Task Start()
+    {
+        var b = WebApplication.CreateSlimBuilder();
+        b.Logging.ClearProviders();
+        b.WebHost.ConfigureKestrel(o =>
+        {
+            o.ListenAnyIP(HttpPort);
+            o.ListenAnyIP(HttpsPort, l => l.UseHttps(Tls.Certificate));
+            o.Limits.MaxRequestBodySize = 25_000_000;
+        });
+        var app = b.Build();
+        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
+        app.Run(Handle);
+        await app.StartAsync();
+
+        Media.Changed += n => Broadcast(new { t = "now", n.active, n.title, n.artist, n.album, n.app, n.status, n.playing, n.pos, n.dur, n.art });
+        _ = Task.Run(async () => { while (true) { await Task.Delay(2000); var s = Stats.Sample(); if (!Clients.IsEmpty) Broadcast(s); } });
+        // Which dock apps are open on the PC (the green dot on their tiles): sent whenever that set changes.
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                await Task.Delay(1500);
+                if (Clients.IsEmpty) continue;
+                try
+                {
+                    var ids = Wins.RunningApps(); Array.Sort(ids);
+                    var sig = string.Join(",", ids);
+                    if (sig != runningSig) { runningSig = sig; Broadcast(new { t = "running", ids }); }
+                }
+                catch { }
+            }
+        });
+        _ = Task.Run(Beacon);
+    }
+
+    // ---- discovery: the Android app broadcasts "ABXDOCK?" and every AbxDock PC on the network answers ----
+    static async Task Beacon()
+    {
+        try
+        {
+            using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, DiscoveryPort)) { EnableBroadcast = true };
+            while (true)
+            {
+                var r = await udp.ReceiveAsync();
+                if (Encoding.ASCII.GetString(r.Buffer) != "ABXDOCK?") continue;
+                var reply = JsonSerializer.SerializeToUtf8Bytes(new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint });
+                await udp.SendAsync(reply, reply.Length, r.RemoteEndPoint);
+            }
+        }
+        catch { }
+    }
+
+    // ---- websocket ----
+    public static void Broadcast(object o)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(o, Json);
+        foreach (var (ws, gate) in Clients) _ = SendRaw(ws, gate, bytes);
+    }
+    public static void ToPhones(object o)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(o, Json);
+        foreach (var (ws, gate) in Clients) if (Phones.ContainsKey(ws)) _ = SendRaw(ws, gate, bytes);
+    }
+    static async Task SendRaw(WebSocket ws, SemaphoreSlim gate, byte[] bytes)
+    {
+        await gate.WaitAsync();
+        try { if (ws.State == WebSocketState.Open) await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
+        catch { }
+        finally { gate.Release(); }
+    }
+
+    static int Int(JsonElement m, string k, int lim) =>
+        m.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number ? Math.Clamp((int)Math.Truncate(v.GetDouble()), -lim, lim) : 0;
+    static string S(JsonElement m, string k) => m.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    // Keys a phone is holding down (the trackpad's Alt+Tab switcher). Released if that phone drops off mid-gesture,
+    // so the PC is never left with a stuck Alt.
+    static readonly ConcurrentDictionary<WebSocket, HashSet<byte>> Held = new();
+
+    // The phone's lyric screen can ask for the bass level of what the PC is playing (the edge glow). Only while it is showing.
+    static readonly ConcurrentDictionary<WebSocket, bool> BassSubs = new();
+    static void Bass(WebSocket ws, bool on)
+    {
+        if (on)
+        {
+            if (!BassSubs.TryAdd(ws, true)) return;
+            if (BassSubs.Count == 1) AudioBands.Frame += OnBass;
+            AudioBands.Subscribe();
+        }
+        else if (BassSubs.TryRemove(ws, out _))
+        {
+            AudioBands.Unsubscribe();
+            if (BassSubs.IsEmpty) AudioBands.Frame -= OnBass;
+        }
+    }
+    static void OnBass(float b, float k)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{{\"t\":\"bass\",\"b\":{b:0.###},\"k\":{k:0.###}}}"));
+        foreach (var ws in BassSubs.Keys)
+            if (Clients.TryGetValue(ws, out var gate) && gate.CurrentCount > 0) _ = SendRaw(ws, gate, bytes);      // never queue behind a slow phone
+    }
+
+    static void OnMessage(JsonElement m, WebSocket from)
+    {
+        switch (S(m, "t"))
+        {
+            case "bass": Bass(from, m.TryGetProperty("on", out var bo) && bo.ValueKind == JsonValueKind.True); break;
+            case "key": if (S(m, "k") is { } k && MediaKeys.TryGetValue(k, out var mk)) Native.Key(mk, 2); break;
+            case "vk":
+                var st = Int(m, "s", 2);
+                var vk = (byte)Math.Clamp(Int(m, "k", 255), 0, 255);
+                var state = m.TryGetProperty("s", out _) && st is 0 or 1 ? st : 2;
+                var held = Held.GetOrAdd(from, _ => new HashSet<byte>());
+                lock (held) { if (state == 0) held.Add(vk); else if (state == 1) held.Remove(vk); }
+                Native.Key(vk, state); break;
+            case "combo":
+                if (m.TryGetProperty("k", out var arr) && arr.ValueKind == JsonValueKind.Array && arr.GetArrayLength() <= 6)
+                    Native.Combo(arr.EnumerateArray().Select(x => (byte)Math.Clamp(x.ValueKind == JsonValueKind.Number ? (int)x.GetDouble() : 0, 0, 255)).ToArray());
+                break;
+            case "mv": Native.Move(Int(m, "dx", 500), Int(m, "dy", 500)); break;
+            case "btn":
+                var bb = S(m, "b"); var a = S(m, "a");
+                if (bb is "l" or "r" or "m" && a is "d" or "u" or "c") Native.Button(bb[0], a[0]); break;
+            case "wheel": Native.Wheel(Int(m, "d", 2400)); break;
+            case "zoom": Native.Zoom(Int(m, "d", 2400)); break;
+            case "text": if (S(m, "s") is { Length: > 0 and <= 500 } s) Native.Text(s); break;
+        }
+    }
+
+    static string runningSig = "";
+
+    static async Task Socket(HttpContext ctx)
+    {
+        if (!Store.D.tokens.Contains(ctx.Request.Query["t"].ToString())) { ctx.Response.StatusCode = 401; return; }
+        using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
+        var gate = new SemaphoreSlim(1, 1);
+        Clients[ws] = gate;
+        var ua = ctx.Request.Headers.UserAgent.ToString();
+        Names[ws] = DeviceName(ua);
+        if (IsPhone(ua)) Phones[ws] = true;
+        ClientsChanged?.Invoke(Clients.Count);
+        if (Clients.Count == 1) Activity.Raise("phone", "Phone connected");
+        var n = Media.Current;
+        await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", host = Host, rec = Recorder.Recording }));
+        await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "now", n.active, n.title, n.artist, n.album, n.app, n.status, n.playing, n.pos, n.dur, n.art }));
+        try { await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "running", ids = Wins.RunningApps() })); } catch { }
+        var buf = new byte[8192];
+        var msg = new MemoryStream();
+        try
+        {
+            while (ws.State == WebSocketState.Open)
+            {
+                var r = await ws.ReceiveAsync(buf, CancellationToken.None);
+                if (r.MessageType == WebSocketMessageType.Close) break;
+                msg.Write(buf, 0, r.Count);
+                if (!r.EndOfMessage) { if (msg.Length > 65536) break; continue; }
+                try { OnMessage(JsonDocument.Parse(msg.ToArray()).RootElement, ws); } catch { }
+                msg.SetLength(0);
+            }
+        }
+        catch { }
+        finally
+        {
+            Clients.TryRemove(ws, out _);
+            Names.TryRemove(ws, out _);
+            Phones.TryRemove(ws, out _);
+            Bass(ws, false);
+            if (Held.TryRemove(ws, out var stuck)) lock (stuck) foreach (var k in stuck) Native.Key(k, 1);
+            ClientsChanged?.Invoke(Clients.Count);
+            if (Clients.IsEmpty) Activity.Raise("phone-off", "Phone disconnected");
+            try { if (ws.State == WebSocketState.Open) await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None); } catch { }
+        }
+    }
+
+    // ---- http ----
+    static async Task<JsonElement> Body(HttpContext ctx)
+    {
+        try { return (await JsonDocument.ParseAsync(ctx.Request.Body)).RootElement; }
+        catch { return JsonDocument.Parse("{}").RootElement; }
+    }
+    static Task Reply(HttpContext ctx, int code, object data = null, string type = "application/json; charset=utf-8", string cache = "no-store")
+    {
+        ctx.Response.StatusCode = code;
+        ctx.Response.Headers.CacheControl = cache;
+        if (data == null) return Task.CompletedTask;
+        ctx.Response.ContentType = type;
+        return data switch
+        {
+            byte[] bytes => ctx.Response.Body.WriteAsync(bytes).AsTask(),
+            string s => ctx.Response.WriteAsync(s),
+            _ => ctx.Response.Body.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(data, Json)).AsTask(),
+        };
+    }
+
+    static async Task Handle(HttpContext ctx)
+    {
+        var p = ctx.Request.Path.Value ?? "/";
+        var post = HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method);
+
+        if (p == "/ws" && ctx.WebSockets.IsWebSocketRequest) { await Socket(ctx); return; }
+        // The PC's screen, live, with touch control (paired phones only).
+        if (p == "/ws/screen" && ctx.WebSockets.IsWebSocketRequest)
+        {
+            if (!Store.D.tokens.Contains(ctx.Request.Query["t"].ToString())) { ctx.Response.StatusCode = 401; return; }
+            using var sws = await ctx.WebSockets.AcceptWebSocketAsync();
+            await ScreenCast.Serve(sws);
+            return;
+        }
+
+        // The Android app, so a phone can install it straight from the PC: http://<pc>:7878/app
+        // /app/full is the build with "Notifications on PC"; the app fetches it to update itself (see Installer.kt).
+        if (p is "/app" or "/AbxDock.apk" or "/app/full")
+        {
+            var name = p == "/app/full" ? "AbxDock-full.apk" : "AbxDock.apk";
+            var apk = Path.Combine(AppContext.BaseDirectory, name);
+            if (!File.Exists(apk)) { await Reply(ctx, 404, "The Android app isn't bundled with this build.", "text/plain"); return; }
+            ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"{name}\"";
+            await Reply(ctx, 200, await File.ReadAllBytesAsync(apk), "application/vnd.android.package-archive");
+            return;
+        }
+
+        if (!p.StartsWith("/api/"))
+        {
+            var rel = p == "/" ? "index.html" : Uri.UnescapeDataString(p[1..]);
+            var file = Path.GetFullPath(Path.Combine(Paths.Web, rel));
+            if (!file.StartsWith(Paths.Web, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) { await Reply(ctx, 404, "not found", "text/plain"); return; }
+            Mime.TryGetValue(Path.GetExtension(file).ToLowerInvariant(), out var mt);
+            await Reply(ctx, 200, await File.ReadAllBytesAsync(file), mt ?? "application/octet-stream", rel.StartsWith("vendor/") ? "max-age=31536000, immutable" : "no-store");
+            return;
+        }
+
+        // Who am I — the same details as the UDP beacon, for USB (adb reverse) and typed-in addresses.
+        if (p == "/api/hello") { await Reply(ctx, 200, new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint }); return; }
+
+        if (p == "/api/pair" && post)
+        {
+            if (DateTime.UtcNow < lockUntil) { await Reply(ctx, 429, new { error = "Too many attempts. Wait a minute." }); return; }
+            var body = await Body(ctx);
+            if (S(body, "pin") != Store.D.pin) { if (++bad >= 5) { bad = 0; lockUntil = DateTime.UtcNow.AddMinutes(1); } await Reply(ctx, 403, new { }); return; }
+            bad = 0;
+            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            Store.Update(d => d.tokens.Add(token));
+            Activity.Raise("phone", "New device paired");
+            await Reply(ctx, 200, new { token, host = Host, fp = Tls.Fingerprint, https = HttpsPort });
+            return;
+        }
+
+        var tok = ctx.Request.Headers["x-token"].ToString();
+        if (tok == "") tok = ctx.Request.Query["t"].ToString();
+        if (!Store.D.tokens.Contains(tok)) { await Reply(ctx, 401, new { }); return; }
+
+        switch (p)
+        {
+            case "/api/apps":
+                await Reply(ctx, 200, Apps.All.Select(a => new { a.id, a.name, a.cat, uses = Store.D.usage.TryGetValue(a.id, out var u) ? u : 0 }));
+                return;
+            case "/api/caps":
+                await Reply(ctx, 200, new { host = Host, ffmpeg = Recorder.FindFfmpeg() != "", recording = Recorder.Recording, scrcpy = Scrcpy.Find() != "" });
+                return;
+            case "/api/layout":
+                if (!post)
+                {
+                    var layout = Store.D.layout.Where(id => Apps.Find(id) != null).ToList();
+                    await Reply(ctx, 200, new { layout = layout.Count > 0 ? layout : Apps.Suggested(Store.D.per_page), per_page = Store.D.per_page });
+                    return;
+                }
+                {
+                    var body = await Body(ctx);
+                    var list = body.TryGetProperty("layout", out var l) && l.ValueKind == JsonValueKind.Array
+                        ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).ToList() : new List<string>();
+                    var per = Int(body, "per_page", 100);
+                    Store.Update(d => { d.layout = list; d.per_page = per is 4 or 6 or 8 or 12 ? per : 8; });
+                    await Reply(ctx, 204);
+                }
+                return;
+            case "/api/launch" when post:
+                {
+                    var a = Apps.Find(S(await Body(ctx), "id") ?? "");
+                    if (a == null) { await Reply(ctx, 404, new { }); return; }
+                    Apps.Launch(a);
+                    await Reply(ctx, 204);
+                }
+                return;
+            // ---- open windows and browser tabs ----
+            case "/api/windows":
+                await Reply(ctx, 200, Wins.List());
+                return;
+            case "/api/window" when post:
+                {
+                    var b = await Body(ctx);
+                    await Reply(ctx, Wins.Act(S(b, "h"), S(b, "a")) ? 200 : 404, new { });
+                    return;
+                }
+            case "/api/tabs":
+                await Reply(ctx, 200, await Wins.Tabs(ctx.Request.Query["h"].ToString()));
+                return;
+            case "/api/tab" when post:
+                {
+                    var b = await Body(ctx);
+                    var ok = await Wins.TabAct(S(b, "h"), b.TryGetProperty("i", out var iv) && iv.ValueKind == JsonValueKind.Number ? iv.GetInt32() : -1, S(b, "a"));
+                    await Reply(ctx, ok ? 200 : 404, new { });
+                    return;
+                }
+            case "/api/winicon":
+                {
+                    var exe = Wins.ExeOf(ctx.Request.Query["h"].ToString());
+                    var png = exe is { Length: > 0 } ? await Apps.FileIcon(exe) : null;
+                    if (png == null) { await Reply(ctx, 404); return; }
+                    await Reply(ctx, 200, png, "image/png", "max-age=600");
+                    return;
+                }
+            // ---- routines (self-writing automations) ----
+            case "/api/routines" when !post:
+                await Reply(ctx, 200, new
+                {
+                    routines = Store.D.routines.Select(r => new { r.id, r.name, r.at, apps = r.apps.Select(id => new { id, name = Apps.Find(id)?.name }).Where(x => x.name != null), r.urls }),
+                    suggestions = Routines.Suggestions(),
+                });
+                return;
+            case "/api/routines" when post:
+                {
+                    var b = await Body(ctx);
+                    string[] Arr(string k) => b.TryGetProperty(k, out var x) && x.ValueKind == JsonValueKind.Array ? x.EnumerateArray().Select(e => e.GetString() ?? "").ToArray() : Array.Empty<string>();
+                    var r = Routines.Save(S(b, "name"), Arr("apps"), Arr("urls"), S(b, "at"));
+                    await Reply(ctx, 200, new { r.id, r.name });
+                    return;
+                }
+            case "/api/routines/run" when post:
+                {
+                    var name = await Routines.Run(S(await Body(ctx), "id") ?? "");
+                    await Reply(ctx, name == null ? 404 : 200, new { name });
+                    return;
+                }
+            case "/api/routines/delete" when post:
+                Routines.Delete(S(await Body(ctx), "id") ?? "");
+                await Reply(ctx, 200, new { });
+                return;
+
+            // ---- local AI (Ollama on this PC) ----
+            case "/api/ai":
+                {
+                    var (up, models) = await Ai.Status();
+                    await Reply(ctx, 200, new { up, models });
+                    return;
+                }
+            case "/api/ai/chat" when post:
+                {
+                    var body = await Body(ctx);
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "application/x-ndjson; charset=utf-8";
+                    ctx.Response.Headers.CacheControl = "no-store";
+                    try { await Ai.Chat(body, ctx.Response.Body, ctx.RequestAborted); } catch { }
+                    return;
+                }
+
+            // ---- phone notifications in the Dynamic Island ----
+            case "/api/phone/notif" when post:
+                await Reply(ctx, 200, new { needIcon = PhoneHub.Post(tok, await Body(ctx)) });
+                return;
+            case "/api/phone/gone" when post:
+                PhoneHub.Gone(S(await Body(ctx), "key") ?? "");
+                await Reply(ctx, 200, new { });
+                return;
+            case "/api/phone/mirror" when post:                  // this phone's screen on the PC (scrcpy)
+                {
+                    var ip = ctx.Connection.RemoteIpAddress;
+                    var phoneIp = ip == null || System.Net.IPAddress.IsLoopback(ip) ? "" : (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
+                    var msg = await Scrcpy.Show(phoneIp);
+                    Activity.Raise("phone", msg);
+                    await Reply(ctx, 200, new { msg });
+                    return;
+                }
+            case "/api/phone/poll":
+                await Reply(ctx, 200, await PhoneHub.Poll(tok, ctx.RequestAborted));
+                return;
+
+            // Upcoming events (the same calendars the notch shows), for Standby's "Up next".
+            case "/api/cal":
+                {
+                    var (evs, source) = await AbxDock.Notch.Calendar.Load(DateTime.Today, DateTime.Today.AddDays(2));
+                    static long Ms(DateTime d) => new DateTimeOffset(d).ToUnixTimeMilliseconds();
+                    await Reply(ctx, 200, new { source, linked = Store.D.notch.calendars.Count, events = evs.Select(e => new { e.title, start = Ms(e.start), end = Ms(e.end), e.allDay, e.where }) });
+                    return;
+                }
+            case "/api/lyrics":
+                {
+                    var q = ctx.Request.Query;
+                    double.TryParse(q["dur"], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var dur);
+                    await Reply(ctx, 200, await Lyrics.Find(q["title"].ToString(), q["artist"].ToString(), q["album"].ToString(), dur));
+                }
+                return;
+            case "/api/art":
+                if (Media.Art == null) { await Reply(ctx, 404, new { }); return; }
+                await Reply(ctx, 200, Media.Art, Media.ArtType, "max-age=86400");
+                return;
+            case "/api/key" when post:          // REST fallback when the socket is down
+                {
+                    var k = S(await Body(ctx), "key");
+                    if (k == null || !MediaKeys.TryGetValue(k, out var vk)) { await Reply(ctx, 400, new { }); return; }
+                    Native.Key(vk, 2);
+                    await Reply(ctx, 204);
+                }
+                return;
+            case "/api/shot" when post:
+                {
+                    var png = Native.Screenshot();
+                    var file = Path.Combine(Paths.Pictures, $"screenshot-{DateTimeOffset.Now.ToUnixTimeMilliseconds()}.png");
+                    await File.WriteAllBytesAsync(file, png);
+                    ctx.Response.Headers["x-saved"] = Uri.EscapeDataString(file);
+                    Activity.Raise("shot", "Screenshot saved");
+                    await Reply(ctx, 200, png, "image/png");
+                }
+                return;
+            case "/api/clip" when post:
+                {
+                    var f = Path.Combine(Paths.Pictures, Path.GetFileName(S(await Body(ctx), "file") ?? ""));
+                    if (!File.Exists(f)) { await Reply(ctx, 404, new { }); return; }
+                    await Ui.Run(() => Native.ClipboardImage(f));
+                    await Reply(ctx, 204);
+                }
+                return;
+            case "/api/sign" when post:
+                {
+                    var body = await Body(ctx);
+                    var m = System.Text.RegularExpressions.Regex.Match(S(body, "png") ?? "", "^data:image/png;base64,(.+)$");
+                    if (!m.Success) { await Reply(ctx, 400, new { }); return; }
+                    var outp = Path.Combine(Paths.Pictures, $"signature-{DateTimeOffset.Now.ToUnixTimeMilliseconds()}.png");
+                    await File.WriteAllBytesAsync(outp, Convert.FromBase64String(m.Groups[1].Value));
+                    var action = S(body, "action");
+                    if (action is "copy" or "paste")
+                    {
+                        await Ui.Run(() => Native.ClipboardImage(outp));
+                        if (action == "paste") _ = Task.Delay(120).ContinueWith(_ => Native.Combo(new byte[] { 17, 86 }));
+                    }
+                    Activity.Raise("sign", action == "paste" ? "Signature pasted" : "Signature saved");
+                    await Reply(ctx, 200, new { saved = outp });
+                }
+                return;
+            case "/api/rec" when post:
+                {
+                    var on = (await Body(ctx)).TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True;
+                    if (on)
+                    {
+                        if (!Recorder.Start()) { await Reply(ctx, 409, new { error = Recorder.Recording ? "Already recording" : "Recording needs ffmpeg installed on the PC" }); return; }
+                        await Reply(ctx, 200, new { recording = true });
+                    }
+                    else await Reply(ctx, 200, new { recording = false, saved = Recorder.Stop() });
+                }
+                return;
+            case "/api/bright":
+                {
+                    var d = post ? S(await Body(ctx), "d") ?? "" : "";
+                    if (d != "" && !System.Text.RegularExpressions.Regex.IsMatch(d, @"^[+=-]?\d{1,3}$")) { await Reply(ctx, 400, new { }); return; }
+                    var lvl = await Task.Run(() => Native.Brightness(d));
+                    if (lvl < 0) { await Reply(ctx, 501, new { error = "This display has no software brightness control" }); return; }
+                    if (d != "") Activity.Raise("bright", lvl.ToString());
+                    await Reply(ctx, 200, new { level = lvl });
+                }
+                return;
+            case "/api/sys" when post:
+                {
+                    var a = S(await Body(ctx), "a");
+                    if (a == "lock") Native.Lock();
+                    else if (a == "sleep") _ = Task.Delay(300).ContinueWith(_ => Native.Sleep());
+                    else { await Reply(ctx, 400, new { }); return; }
+                    await Reply(ctx, 204);
+                }
+                return;
+        }
+        // A file sent from the notch's Tray to this phone.
+        if (p.StartsWith("/api/file/"))
+        {
+            var it = AbxDock.Notch.Shelf.Find(p.Split('/').Last());
+            if (it == null || !File.Exists(it.path)) { await Reply(ctx, 404, new { }); return; }
+            ctx.Response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(it.name)}";
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = "application/octet-stream";
+            ctx.Response.ContentLength = new FileInfo(it.path).Length;
+            await using var fs = File.OpenRead(it.path);
+            long total = fs.Length, sent = 0, lastTick = 0;
+            var chunk = new byte[256 * 1024];
+            try
+            {
+                int n;
+                while ((n = await fs.ReadAsync(chunk)) > 0)
+                {
+                    await ctx.Response.Body.WriteAsync(chunk.AsMemory(0, n));
+                    sent += n;
+                    if (Environment.TickCount64 - lastTick > 33) { lastTick = Environment.TickCount64; FileProgress?.Invoke(it.id, sent, total); }
+                }
+            }
+            finally { FileProgress?.Invoke(it.id, sent, total); }
+            return;
+        }
+
+        if (p.StartsWith("/api/icon/"))
+        {
+            var a = Apps.Find(p.Split('/').Last());
+            if (a == null || !await Apps.EnsureIcon(a)) { await Reply(ctx, 404, new { }, cache: "max-age=86400"); return; }
+            await Reply(ctx, 200, Apps.IconBytes(a.id), "image/png", "max-age=604800, immutable");
+            return;
+        }
+        await Reply(ctx, 404, new { });
+    }
+}

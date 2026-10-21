@@ -1,0 +1,76 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace AbxDock.Host;
+
+/// <summary>A notification from a paired phone.</summary>
+public sealed record PhoneNotif(string key, string app, string title, string text, long at, bool reply, string icon, bool call = false, bool canAnswer = false, bool canDecline = false);
+
+/// <summary>
+/// Phone notifications, both ways. The phone posts what appears in its shade; the PC queues what the user does with
+/// them (reply, dismiss) and hands it back on the phone's long-held poll — so actions reach the phone instantly,
+/// with no open port on the phone and nothing running on it except Android's own notification listener.
+/// </summary>
+public static class PhoneHub
+{
+    sealed class Phone
+    {
+        public readonly ConcurrentQueue<object> Actions = new();
+        public readonly SemaphoreSlim Ready = new(0);
+    }
+    static readonly ConcurrentDictionary<string, Phone> Phones = new();               // by pairing token
+    static readonly ConcurrentDictionary<string, string> Owner = new();               // notification key → token
+    static readonly ConcurrentDictionary<string, string> Icons = new();               // package → icon (sent once)
+
+    public static event Action<PhoneNotif> Posted;
+    public static event Action<string> Removed;
+
+    /// <summary>Returns whether the PC still needs this app's icon (after a PC restart).</summary>
+    public static bool Post(string token, JsonElement b)
+    {
+        string S(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
+        var key = S("key"); var pkg = S("pkg");
+        if (key == "") return false;
+        var icon = S("icon");
+        if (icon.StartsWith("data:image/png;base64,") && icon.Length < 200_000) Icons[pkg] = icon;
+        Owner[key] = token;
+        Phones.GetOrAdd(token, _ => new Phone());
+        var at = b.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetInt64() : DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        var reply = b.TryGetProperty("reply", out var r) && r.ValueKind == JsonValueKind.True;
+        bool Flag(string k) => b.TryGetProperty(k, out var f) && f.ValueKind == JsonValueKind.True;
+        Posted?.Invoke(new PhoneNotif(key, Trim(S("app"), 40), Trim(S("title"), 120), Trim(S("text"), 400), at, reply, Icons.GetValueOrDefault(pkg, ""), Flag("call"), Flag("answer"), Flag("decline")));
+        return !Icons.ContainsKey(pkg);
+    }
+
+    public static void Gone(string key) { if (Owner.TryRemove(key, out _)) Removed?.Invoke(key); }
+
+    public static void Reply(string key, string text) => Queue(key, new { a = "reply", key, text = Trim(text, 2000) });
+    public static void Dismiss(string key) => Queue(key, new { a = "dismiss", key });
+    /// <summary>Answer or decline a ringing call by pressing the dialer's own button on the phone.</summary>
+    public static void Call(string key, string which) => Queue(key, new { a = "call", key, which = which == "answer" ? "answer" : "decline" });
+
+    static void Queue(string key, object action)
+    {
+        if (!Owner.TryGetValue(key, out var token) || !Phones.TryGetValue(token, out var p)) return;
+        p.Actions.Enqueue(action);
+        p.Ready.Release();
+    }
+
+    /// <summary>The phone's poll: answers as soon as there's something to do, or empty after ~25 s.</summary>
+    public static async Task<object[]> Poll(string token, CancellationToken ct)
+    {
+        var p = Phones.GetOrAdd(token, _ => new Phone());
+        try { await p.Ready.WaitAsync(TimeSpan.FromSeconds(25), ct); } catch (OperationCanceledException) { return Array.Empty<object>(); }
+        var list = new List<object>();
+        while (p.Actions.TryDequeue(out var a)) list.Add(a);
+        while (p.Ready.CurrentCount > 0) p.Ready.Wait(0);                             // drained: reset the signal
+        return list.ToArray();
+    }
+
+    static string Trim(string s, int n) => s.Length <= n ? s : s[..n];
+}

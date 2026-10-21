@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- AbxDock for Windows: the phone host, tray icon and Dynamic Island in one native app. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>AbxDock</AssemblyName>
+    <RootNamespace>AbxDock</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>abxdock.ico</ApplicationIcon>
+    <Version>0.4.0</Version>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>  <!-- DPI awareness is set in app.manifest on purpose (WPF owns the window) -->
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kestrel + WebSockets for the phone connection, no extra packages -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The phone UI is served from the shared web folder -->
+    <Content Include="..\web\**\*" LinkBase="web" CopyToOutputDirectory="PreserveNewest" />
+    <Resource Include="abxdock.ico" />
+    <!-- The Android app ships inside the Windows app, so phones install it from http://<pc>:7878/app -->
+    <!-- lite: what a phone downloads (Play Protect lets it install); full: adds "Notifications on PC", installed by the app itself -->
+    <None Include="..\android\app\build\outputs\apk\lite\release\app-lite-release.apk" Link="AbxDock.apk" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\android\app\build\outputs\apk\lite\release\app-lite-release.apk')" />
+    <None Include="..\android\app\build\outputs\apk\full\release\app-full-release.apk" Link="AbxDock-full.apk" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\android\app\build\outputs\apk\full\release\app-full-release.apk')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <PackageReference Include="System.Management" Version="9.0.6" />
+  </ItemGroup>
+
+</Project>
