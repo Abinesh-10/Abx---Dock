@@ -73,6 +73,22 @@ public static class Server
             .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254.") && !a.Address.ToString().StartsWith("192.168.56."))
             .Select(a => a.Address.ToString()).Distinct().ToList();
 
+    /// <summary>This PC's Tailscale address (100.64.0.0/10): how a phone on the same tailnet reaches it from any network.</summary>
+    public static List<string> TailnetAddresses() =>
+        NetworkInterface.GetAllNetworkInterfaces()
+            .Where(n => n.OperationalStatus == OperationalStatus.Up)
+            .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+            .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && IsTailnet(a.Address))
+            .Select(a => a.Address.ToString()).Distinct().ToList();
+    static bool IsTailnet(IPAddress ip) { var b = ip.GetAddressBytes(); return b[0] == 100 && b[1] >= 64 && b[1] <= 127; }
+
+    /// <summary>
+    /// Who this PC is, for the UDP beacon, /api/hello and the phone's route finder: every address it can be reached at
+    /// (Wi-Fi/Ethernet first, then Tailscale) and the version of its web UI.
+    /// </summary>
+    static object Hello() => new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint,
+        addrs = Addresses().Concat(TailnetAddresses()).Distinct().ToList(), webv = WebPack.Version };
+
     public static async Task Start()
     {
         var b = WebApplication.CreateSlimBuilder();
@@ -119,7 +135,7 @@ public static class Server
             {
                 var r = await udp.ReceiveAsync();
                 if (Encoding.ASCII.GetString(r.Buffer) != "ABXDOCK?") continue;
-                var reply = JsonSerializer.SerializeToUtf8Bytes(new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint });
+                var reply = JsonSerializer.SerializeToUtf8Bytes(Hello());
                 await udp.SendAsync(reply, reply.Length, r.RemoteEndPoint);
             }
         }
@@ -306,7 +322,16 @@ public static class Server
         }
 
         // Who am I — the same details as the UDP beacon, for USB (adb reverse) and typed-in addresses.
-        if (p == "/api/hello") { await Reply(ctx, 200, new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint }); return; }
+        if (p == "/api/hello") { await Reply(ctx, 200, Hello()); return; }
+
+        // The web UI as one zip, for the copy inside the phone app (public, like the pages themselves).
+        if (p == "/api/web.zip")
+        {
+            var bytes = WebPack.Zip(out var v);
+            ctx.Response.Headers["x-webv"] = v;
+            await Reply(ctx, 200, bytes, "application/zip");
+            return;
+        }
 
         if (p == "/api/pair" && post)
         {

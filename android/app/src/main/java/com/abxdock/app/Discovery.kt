@@ -1,5 +1,6 @@
 package com.abxdock.app
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -10,15 +11,34 @@ import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URL
 
-/** A PC running AbxDock. [usb] means it's reachable through the cable (adb reverse) at 127.0.0.1. */
-data class Pc(val host: String, val ip: String, val http: Int, val https: Int, val fp: String, val usb: Boolean = false) {
+/**
+ * A PC running AbxDock. [ip] is the route in use right now; [addrs] is every address the PC said it has (Wi-Fi, Ethernet,
+ * Tailscale), kept so the app can switch routes on its own. [usb] means it's reachable through the cable (adb reverse)
+ * at 127.0.0.1. [webv] names the version of the PC's web UI.
+ */
+data class Pc(
+    val host: String, val ip: String, val http: Int, val https: Int, val fp: String, val usb: Boolean = false,
+    val addrs: List<String> = emptyList(), val webv: String = "",
+) {
     /** USB is a private cable, so plain HTTP is fine there; over the air it's always the pinned TLS port. */
     val url: String get() = if (usb) "http://127.0.0.1:$http/" else "https://$ip:$https/"
 
-    fun toJson(): JSONObject = JSONObject().put("host", host).put("ip", ip).put("http", http).put("https", https).put("fp", fp).put("usb", usb)
+    /** How the phone is reaching the PC: "usb", "tailscale" or "wifi". */
+    val route: String get() = when { usb -> "usb"; Reach.isTailnet(ip) -> "tailscale"; else -> "wifi" }
+
+    fun toJson(): JSONObject = JSONObject().put("host", host).put("ip", ip).put("http", http).put("https", https).put("fp", fp)
+        .put("usb", usb).put("addrs", JSONArray(addrs)).put("webv", webv).put("route", route)
 
     companion object {
-        fun fromJson(j: JSONObject) = Pc(j.getString("host"), j.getString("ip"), j.optInt("http", 7878), j.optInt("https", 7443), j.getString("fp"), j.optBoolean("usb"))
+        fun fromJson(j: JSONObject) = Pc(j.getString("host"), j.getString("ip"), j.optInt("http", 7878), j.optInt("https", 7443), j.getString("fp"),
+            j.optBoolean("usb"), addrsOf(j), j.optString("webv"))
+
+        /** A PC's own answer (UDP beacon or /api/hello), reached at [ip]. */
+        fun fromHello(j: JSONObject, ip: String) = Pc(j.getString("host"), ip, j.optInt("http", 7878), j.optInt("https", 7443), j.getString("fp"),
+            false, addrsOf(j), j.optString("webv"))
+
+        private fun addrsOf(j: JSONObject): List<String> =
+            j.optJSONArray("addrs")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()
     }
 }
 
@@ -42,7 +62,7 @@ object Discovery {
                 shout()
                 val end = System.currentTimeMillis() + timeoutMs
                 var resent = false
-                val buf = ByteArray(2048)
+                val buf = ByteArray(4096)
                 while (System.currentTimeMillis() < end) {
                     try {
                         val p = DatagramPacket(buf, buf.size)
@@ -50,7 +70,7 @@ object Discovery {
                         val j = JSONObject(String(p.data, 0, p.length))
                         if (j.optString("app") != "abxdock") continue
                         val ip = p.address.hostAddress ?: continue
-                        found[ip] = Pc(j.getString("host"), ip, j.optInt("http", 7878), j.optInt("https", 7443), j.getString("fp"))
+                        found[ip] = Pc.fromHello(j, ip)
                     } catch (_: SocketTimeoutException) {
                         if (!resent && System.currentTimeMillis() > end - timeoutMs / 2) { shout(); resent = true }   // one retry for lossy Wi-Fi
                     } catch (_: Exception) { }
@@ -60,22 +80,24 @@ object Discovery {
         return found.values.toList()
     }
 
-    /** A typed-in address: ask that PC directly. */
+    /** A typed-in address (a Wi-Fi IP, a Tailscale IP or name): ask that PC directly. */
     fun at(address: String): Pc? {
         val clean = address.trim().removePrefix("http://").removePrefix("https://").trimEnd('/')
         val host = clean.substringBefore(':')
         val port = clean.substringAfter(':', "7878").toIntOrNull() ?: 7878
-        return hello(host, port, 2500)
+        return hello(host, port, 4000)
     }
 
-    private fun hello(host: String, port: Int, timeout: Int): Pc? = runCatching {
+    /** Asks one address "who are you?". Only the PC's own answer counts; the caller checks it's the paired one. */
+    fun hello(host: String, port: Int, timeout: Int): Pc? = runCatching {
         val c = URL("http://$host:$port/api/hello").openConnection() as HttpURLConnection
         c.connectTimeout = timeout; c.readTimeout = timeout
+        c.useCaches = false
         try {
             if (c.responseCode != 200) return null
             val j = JSONObject(c.inputStream.bufferedReader().readText())
             if (j.optString("app") != "abxdock") return null
-            Pc(j.getString("host"), host, j.optInt("http", 7878), j.optInt("https", 7443), j.getString("fp"))
+            Pc.fromHello(j, host)
         } finally { c.disconnect() }
     }.getOrNull()
 

@@ -1,13 +1,13 @@
 // Screen: the PC's display, live. H.264 from the PC's GPU encoder, decoded here by the phone's video hardware
 // (WebCodecs), drawn to a canvas. Touch drives the PC's mouse where the finger is:
 // tap = click, drag = drag, long-press = right-click, two fingers = scroll. The stream only runs while this view is open.
-import { $, S, send, vk, buzz, api, toast, native } from './core.js';
+import { $, S, send, vk, buzz, api, toast, native, store } from './core.js';
 
 const cv = $('#scr'), hint = $('#scrHint');
 const g = cv.getContext('2d', { alpha: false, desynchronized: true });
 let ws = null, dec = null, waitKey = true, ts = 0, size = null, retry = 0, timer = 0, live = false, linger = 0;
 const early = [];                       // frames that arrive while the decoder is still being set up
-let codecOk = (() => { try { return localStorage.getItem('abx.codec'); } catch { return null; } })();
+let codecOk = store.get('abx.codec');
 
 export function startScreen() {
   live = true;
@@ -76,7 +76,7 @@ async function setup() {
   for (const codec of ['avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D4028', 'avc1.42E01F']) {
     try {
       if ((await VideoDecoder.isConfigSupported(cfg(codec))).supported) {
-        codecOk = codec; try { localStorage.setItem('abx.codec', codec); } catch {}
+        codecOk = codec; store.set('abx.codec', codec);
         go(codec); return;
       }
     } catch {}

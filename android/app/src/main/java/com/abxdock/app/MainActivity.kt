@@ -20,23 +20,26 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 /**
- * AbxDock for Android: a full-screen, always-awake home for the dock UI that the PC serves.
- * Finds the PC by itself (Wi-Fi, hotspot or USB), and over the air only talks to the exact
- * certificate it saw when it paired — so the link is encrypted and can't be impersonated.
+ * AbxDock for Android: a full-screen, always-awake dock. The UI ships inside the app (see [WebBundle]) and opens at once;
+ * the PC is reached on whichever route works — USB cable, the same Wi-Fi/hotspot, or Tailscale from any network — and
+ * the app moves between them by itself. Over the air it only talks to the exact certificate it saw when it paired, so
+ * the link is encrypted and can't be impersonated.
  */
 class MainActivity : Activity() {
     lateinit var web: WebView
     companion object { @Volatile var live: MainActivity? = null }
     private val prefs by lazy { getSharedPreferences("abxdock", Context.MODE_PRIVATE) }
-    private var current: Pc? = null
+    @Volatile private var current: Pc? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,8 +64,73 @@ class MainActivity : Activity() {
         }
         setContentView(web)
         immersive()
+        WebBundle.init(this)
+        watchNetwork()
         val saved = savedPc()
-        if (saved != null) open(saved) else showFinder()
+        if (saved != null) launch(saved) else showFinder()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (current != null) reroute()          // back from elsewhere: maybe on another network, maybe the PC's UI changed
+    }
+
+    /**
+     * Opening the dock: every route to the PC is asked at once. The UI is shown as soon as the best one answers, or
+     * after a moment regardless (it then says it's reconnecting and keeps trying), so the screen is never just black.
+     */
+    private fun launch(pc: Pc) {
+        val shown = AtomicBoolean(false)
+        web.postDelayed({ if (shown.compareAndSet(false, true)) open(pc) }, 900)
+        thread(name = "abx-route") {
+            val found = Reach.find(pc) ?: return@thread
+            val changed = WebBundle.sync(this, found)
+            runOnUiThread {
+                if (shown.compareAndSet(false, true) || changed || moved(found)) open(found)
+                else adopt(found)
+            }
+        }
+    }
+
+    /** Finds the working route again (the page asks when its link drops; also on network changes and on resume). */
+    @Volatile private var routing = false
+    fun reroute() {
+        val pc = current ?: return
+        if (routing) return
+        routing = true
+        thread(name = "abx-reroute") {
+            val found = Reach.find(pc)
+            val changed = found != null && WebBundle.sync(this, found)
+            runOnUiThread {
+                routing = false
+                when {
+                    current == null -> {}                       // the finder is showing: it does its own looking
+                    found == null -> js("window.onRoute && window.onRoute(false)")
+                    changed || moved(found) -> open(found)
+                    else -> { adopt(found); js("window.onRoute && window.onRoute(true)") }
+                }
+            }
+        }
+    }
+
+    private fun moved(found: Pc) = found.ip != current?.ip || found.usb != current?.usb
+
+    /** Same route as now, but keep what the PC just said about itself (its addresses, its UI version). */
+    private fun adopt(found: Pc) { current = found; PcLink.save(this, found) }
+
+    /** Wi-Fi joined or lost, mobile data took over, a VPN (Tailscale) came up: look for the route again once it settles. */
+    private fun watchNetwork() {
+        val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        var first = true
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    if (first) { first = false; return }          // the network the app started on: launch() handles that
+                    web.postDelayed({ reroute() }, 1500)
+                }
+                override fun onLost(network: android.net.Network) { web.postDelayed({ reroute() }, 1500) }
+            })
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -98,11 +166,12 @@ class MainActivity : Activity() {
 
     fun open(pc: Pc) {
         current = pc
-        prefs.edit().putString("pc", pc.toJson().toString()).apply()
+        PcLink.save(this, pc)
         web.loadUrl(pc.url)
     }
 
-    private fun savedPc(): Pc? = prefs.getString("pc", null)?.let { runCatching { Pc.fromJson(JSONObject(it)) }.getOrNull() }
+    fun savedPc(): Pc? = PcLink.pc(this)
+    fun route(): String = current?.route ?: ""
     fun savedFp(): String = savedPc()?.fp ?: ""
     fun pinnedFp(): String = current?.fp ?: ""
     fun forget() { prefs.edit().remove("pc").apply(); runOnUiThread { showFinder() } }
@@ -111,8 +180,22 @@ class MainActivity : Activity() {
     fun token(): String = current?.let { prefs.getString("token:" + it.fp, "") } ?: ""
     fun setToken(t: String) { current?.let { prefs.edit().putString("token:" + it.fp, t).apply() } }
 
-    // ---- web client: certificate pinning and "PC went away" ----
+    // ---- web client: the UI from inside the app, certificate pinning, and "PC went away" ----
     private inner class Client : WebViewClient() {
+        /** Pages, scripts, styles and fonts come from the app's own copy; only /api, /ws and /app go to the PC. */
+        override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
+            val pc = current ?: return null
+            val u = req.url
+            if (req.method != "GET" || u.host != (if (pc.usb) "127.0.0.1" else pc.ip) || u.port != (if (pc.usb) pc.http else pc.https)) return null
+            val path = u.path ?: "/"
+            if (path.startsWith("/api/") || path.startsWith("/ws") || path == "/app" || path.startsWith("/app/") || path.endsWith(".apk")) return null
+            val body = WebBundle.open(this@MainActivity, path) ?: return null
+            val name = if (path == "/" || path.isEmpty()) "index.html" else path
+            return WebResourceResponse(mimeOf(name), if (isText(name)) "utf-8" else null, body).apply {
+                responseHeaders = mapOf("Cache-Control" to "no-store")
+            }
+        }
+
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             val pc = current
             if (pc != null && fingerprint(error.certificate) == pc.fp) handler.proceed()
@@ -125,6 +208,14 @@ class MainActivity : Activity() {
             showFinder("Can't reach $name. Looking for it…")
         }
     }
+
+    private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "html" -> "text/html"; "js", "mjs" -> "text/javascript"; "css" -> "text/css"; "svg" -> "image/svg+xml"; "png" -> "image/png"
+        "jpg", "jpeg" -> "image/jpeg"; "webp" -> "image/webp"; "woff2" -> "font/woff2"; "woff" -> "font/woff"; "ttf" -> "font/ttf"
+        "json" -> "application/json"; "webmanifest" -> "application/manifest+json"; "ico" -> "image/x-icon"
+        else -> "application/octet-stream"
+    }
+    private fun isText(name: String) = mimeOf(name).let { it.startsWith("text/") || it.contains("json") || it.contains("svg") }
 
     private fun fingerprint(cert: SslCertificate): String? = runCatching {
         val der: ByteArray = if (Build.VERSION.SDK_INT >= 29) cert.x509Certificate!!.encoded
@@ -214,14 +305,30 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun vibrate(ms: Int) = a.vibrate(ms.toLong())
     @JavascriptInterface fun forget() = a.forget()
 
-    /** Looks for PCs and calls window.onPcs([...]) when done. */
+    /** Looks for PCs (this network, the cable, and the paired PC on any route incl. Tailscale); calls window.onPcs([...]). */
     @JavascriptInterface fun discover() {
         thread(name = "abx-discover") {
-            val list = Discovery.find()
+            val far = a.savedPc()?.let { pc -> java.util.concurrent.FutureTask { Reach.find(pc) }.also { thread(name = "abx-reach") { it.run() } } }
+            val list = Discovery.find().toMutableList()
+            far?.let { f -> runCatching { f.get() }.getOrNull()?.let { p -> if (list.none { it.fp == p.fp && it.ip == p.ip && it.usb == p.usb }) list += p } }
             val arr = JSONArray().apply { list.forEach { put(it.toJson()) } }
             a.js("window.onPcs && window.onPcs($arr)")
         }
     }
+
+    /** The dock page lost the PC: look for it on every route (calls window.onRoute(ok), or reopens on the new route). */
+    @JavascriptInterface fun reroute() = a.runOnUiThread { a.reroute() }
+    /** "usb", "wifi" or "tailscale". */
+    @JavascriptInterface fun route(): String = a.route()
+    /** Back to the PC finder without forgetting the pairing. */
+    @JavascriptInterface fun findPc() = a.runOnUiThread { a.showFinder() }
+
+    // The page's settings live in the app, not in the browser storage of one address: Wi-Fi, USB and Tailscale are
+    // different addresses, and the settings must follow the dock across them.
+    private val store get() = a.getSharedPreferences("abxweb", android.content.Context.MODE_PRIVATE)
+    @JavascriptInterface fun getItem(k: String): String? = store.getString(k, null)
+    @JavascriptInterface fun setItem(k: String, v: String) { store.edit().putString(k, v).apply() }
+    @JavascriptInterface fun removeItem(k: String) { store.edit().remove(k).apply() }
 
     /** A typed-in address. Calls window.onPcs([pc]) or window.onPcs([]) if nothing answered. */
     @JavascriptInterface fun lookup(address: String) {

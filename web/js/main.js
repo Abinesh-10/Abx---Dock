@@ -60,13 +60,32 @@ function showPair() {
 }
 on('unauth', showPair);
 
+// ---------- can't reach the PC ----------
+// Inside the app the UI opens even when the PC doesn't answer. Then it says so, and keeps looking on every route
+// (Wi-Fi, USB, Tailscale) by itself; the app reopens it on whichever route answers.
+let offT = 0, booting = false;
+function showOffline() {
+  $('#app').hidden = true; $('#pair').hidden = true; $('#offline').hidden = false;
+  clearTimeout(offT);
+  offT = setTimeout(() => { native?.reroute?.(); boot(); }, 5000);
+}
+window.onRoute = (ok) => { if (ok && !$('#offline').hidden) boot(); };
+$('#offRetry').onclick = () => { buzz(8); clearTimeout(offT); native?.reroute?.(); boot(); };
+$('#offFind').onclick = () => { buzz(8); native?.findPc?.(); };
+
 // ---------- boot ----------
 async function boot() {
   if (!S.token) return showPair();
+  if (booting) return;
+  booting = true;
   try {
     const [apps, lay, caps] = await Promise.all([api('apps').then((r) => r.json()), api('layout').then((r) => r.json()), api('caps').then((r) => r.json())]);
     S.apps = apps; S.caps = caps; S.layout = lay.layout; S.perPage = lay.per_page || 8;
-  } catch { return; }
+  } catch (e) {
+    if (native && e?.message !== 'unauthorized') showOffline();
+    return;
+  } finally { booting = false; }
+  clearTimeout(offT); $('#offline').hidden = true;
   $('#pair').hidden = true; $('#app').hidden = false;
   $('#hostName').textContent = S.caps.host || '—';
   render();
@@ -101,10 +120,16 @@ $$('[data-bright]').forEach((b) => repeatable(b, async () => {
     else toast('This screen has no brightness control');
   } catch {} finally { brightBusy = false; }
 }));
+// The link dropped (the phone changed networks, the PC moved): after a moment the app looks for another route, and keeps
+// looking while it stays down. A route that answers reopens the dock there.
+let rerouteT = 0;
 on('link', (up) => {
   const led = $('#link .led');
   led.classList.toggle('ok', up); led.classList.toggle('off', !up);
-  $('#linkTxt').textContent = up ? (S.caps.host || 'Linked') : 'Reconnecting';
+  const via = native?.route?.() === 'tailscale' ? ' · Tailscale' : '';
+  $('#linkTxt').textContent = up ? (S.caps.host || 'Linked') + via : 'Reconnecting';
+  clearTimeout(rerouteT);
+  if (!up && native?.reroute) rerouteT = setTimeout(function again() { native.reroute(); rerouteT = setTimeout(again, 8000); }, 2500);
 });
 on('stats', (m) => {
   meter($('#mCpu .segs'), m.cpu); $('#mCpu .v').textContent = m.cpu + '%';

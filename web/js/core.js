@@ -7,18 +7,36 @@ export const on = (type, fn) => bus.addEventListener(type, (e) => fn(e.detail));
 
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
 
+// Inside the AbxDock Android app: native token storage (one pairing for every route), real haptics, PC switching.
+export const native = window.AbxNative || null;
+
+// Where small things are kept. Inside the app it's the app's own storage: the page's address differs between Wi-Fi,
+// USB and Tailscale, and browser storage belongs to one address, so settings would vanish on a route change.
+// (Values the browser kept before are carried over the first time they're read.)
+export const store = {
+  get(k) {
+    return safe(() => {
+      if (!native?.getItem) return localStorage.getItem(k);
+      const v = native.getItem(k);
+      if (v != null) return v;
+      const old = safe(() => localStorage.getItem(k), null);
+      if (old != null) native.setItem(k, old);
+      return old;
+    }, null);
+  },
+  set(k, v) { safe(() => (native?.setItem ? native.setItem(k, String(v)) : localStorage.setItem(k, v))); },
+  del(k) { safe(() => (native?.removeItem ? native.removeItem(k) : localStorage.removeItem(k))); },
+};
+
 const PREF_KEY = 'abx.prefs';
 export const prefs = {
   mode: 'graphite', accent: 'signal', labels: true, dpi: 1600, accel: true, natural: true, haptics: true,
   sbIdle: 2, sbFace: 'digital', sbNight: true, lyrics: true, bass: false, clockFont: 'classic',
-  ...safe(() => JSON.parse(localStorage.getItem(PREF_KEY) || '{}'), {}),
+  ...safe(() => JSON.parse(store.get(PREF_KEY) || '{}'), {}),
 };
 for (const k of ['theme', 'padSpeed', 'dimMin', 'restMin', 'h24']) delete prefs[k];   // retired settings (12-hour clock is fixed)
-export const savePrefs = () => safe(() => localStorage.setItem(PREF_KEY, JSON.stringify(prefs)));
+export const savePrefs = () => store.set(PREF_KEY, JSON.stringify(prefs));
 if (!prefs.v2) { prefs.clockFont = 'classic'; prefs.v2 = true; savePrefs(); }   // one-time move to the new default clock
-
-// Inside the AbxDock Android app: native token storage (one pairing for Wi-Fi and USB), real haptics, PC switching.
-export const native = window.AbxNative || null;
 
 export const S = {
   token: native ? native.getToken() : safe(() => localStorage.getItem('abx.token') || '', ''),

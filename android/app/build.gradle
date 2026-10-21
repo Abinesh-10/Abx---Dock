@@ -16,7 +16,7 @@ android {
         applicationId "com.abxdock.app"
         minSdk 26
         targetSdk 36
-        versionName "0.6.1"
+        versionName "0.7.0"
     }
 
     // lite: what a phone downloads from the PC — everything except reading notifications, so Play Protect lets it
@@ -25,8 +25,8 @@ android {
     // Version codes: 2n for lite, 2n+1 for full, so lite -> full is always an update.
     flavorDimensions "build"
     productFlavors {
-        lite { dimension "build"; versionCode 16 }
-        full { dimension "build"; versionCode 17 }
+        lite { dimension "build"; versionCode 18 }
+        full { dimension "build"; versionCode 19 }
     }
 
     signingConfigs {
@@ -57,4 +57,14 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig false }
+
+    // The dock's web UI ships inside the app (assets/web), copied from the project's web folder on every build.
+    // The PC keeps it current afterwards (WebBundle.kt).
+    sourceSets { main { assets.srcDirs += [layout.buildDirectory.dir("generated/webAssets").get().asFile] } }
 }
+
+tasks.register("copyWebUi", Sync) {
+    from(rootProject.file("../web"))
+    into(layout.buildDirectory.dir("generated/webAssets/web"))
+}
+preBuild.dependsOn("copyWebUi")

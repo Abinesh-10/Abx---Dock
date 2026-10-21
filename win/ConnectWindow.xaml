@@ -38,10 +38,30 @@
       <TextBlock Margin="0,20,0,0" Text="Android app" FontFamily="{StaticResource Text}" FontSize="13" Foreground="{StaticResource Dim}"/>
       <TextBlock x:Name="AppLink" Margin="0,2,0,0" FontFamily="{StaticResource Display}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
 
+      <TextBlock Margin="0,20,0,0" Text="From anywhere · Tailscale" FontFamily="{StaticResource Text}" FontSize="13" Foreground="{StaticResource Dim}"/>
+      <TextBlock x:Name="Tailnet" Margin="0,2,0,0" FontFamily="{StaticResource Display}" FontSize="15" FontWeight="SemiBold" Foreground="{StaticResource Ink}" TextWrapping="Wrap"/>
+      <TextBlock x:Name="TailnetHint" Margin="0,4,0,0" FontFamily="{StaticResource Text}" FontSize="12.5" LineHeight="19" Foreground="{StaticResource Dim}" TextWrapping="Wrap"/>
+      <StackPanel x:Name="FwRow" Orientation="Horizontal" Margin="0,12,0,0" Visibility="Collapsed">
+        <Button x:Name="FwBtn" Click="AllowClick" Cursor="Hand" Height="34">
+          <Button.Template>
+            <ControlTemplate TargetType="Button">
+              <Border x:Name="b" CornerRadius="17" Background="{StaticResource Ink}" Padding="16,0">
+                <TextBlock Text="Allow on all networks" FontFamily="{StaticResource Text}" FontSize="13" FontWeight="SemiBold" Foreground="#0D0D0C" VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.88"/></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.45"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Button.Template>
+        </Button>
+        <TextBlock x:Name="FwNote" Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource Text}" FontSize="12" Foreground="{StaticResource Dim}" TextWrapping="Wrap" MaxWidth="190"/>
+      </StackPanel>
+
       <Border Margin="0,20,0,0" Height="1" Background="#2A2A28"/>
       <TextBlock Margin="0,14,0,0" TextWrapping="Wrap" FontFamily="{StaticResource Text}" FontSize="12.5" LineHeight="19" Foreground="{StaticResource Dim}">
-        Same Wi-Fi or hotspot as this PC. The AbxDock Android app finds this PC by itself — just enter the PIN.
-        Paired devices reconnect automatically; the PIN stays the same until you make a new one from the tray.
+        On the same Wi-Fi, hotspot or USB cable, the AbxDock Android app finds this PC by itself — just enter the PIN.
+        Anywhere else, Tailscale connects them. Paired devices reconnect automatically on whichever route works.
       </TextBlock>
     </StackPanel>
   </Border>

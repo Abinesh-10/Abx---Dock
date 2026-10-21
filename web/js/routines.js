@@ -1,9 +1,9 @@
 // Routines in the dock footer: one tap opens a saved set of apps. When the PC notices a habit (the same apps opened
 // together around the same time on several days) it's offered here, to save with one tap. The AI view can write them too.
-import { $, api, toast, buzz, iconUrl } from './core.js';
+import { $, api, toast, buzz, iconUrl, store } from './core.js';
 
 const box = $('#routines');
-const dismissed = new Set(JSON.parse(localStorage.getItem('abx.rtNo') || '[]'));
+const dismissed = new Set((() => { try { return JSON.parse(store.get('abx.rtNo') || '[]'); } catch { return []; } })());
 const at12 = (hm) => { if (!hm) return ''; const [h, m] = hm.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const ics = (ids) => `<span class="ics">${ids.slice(0, 4).map((id) => `<img alt="" src="${iconUrl(id)}" onerror="this.remove()">`).join('')}</span>`;
 
@@ -34,7 +34,7 @@ export async function loadRoutines() {
       toast('Saved — tap it to open them all');
       loadRoutines();
     };
-    el.querySelector('.no').onclick = () => { dismissed.add(s.apps.join('+')); localStorage.setItem('abx.rtNo', JSON.stringify([...dismissed])); el.remove(); };
+    el.querySelector('.no').onclick = () => { dismissed.add(s.apps.join('+')); store.set('abx.rtNo', JSON.stringify([...dismissed])); el.remove(); };
     box.appendChild(el);
   }
 }

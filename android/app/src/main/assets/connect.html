@@ -42,15 +42,15 @@
 <main>
   <svg class="mark" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#0d0d0c"/><rect x="18" y="18" width="60" height="60" rx="15" fill="none" stroke="#ecebe6" stroke-width="4"/><rect x="28" y="50" width="11" height="11" rx="2.6" fill="#ecebe6"/><rect x="42.5" y="50" width="11" height="11" rx="2.6" fill="#ff5b1f"/><rect x="57" y="50" width="11" height="11" rx="2.6" fill="#ecebe6"/></svg>
   <h1>Find your PC</h1>
-  <div class="status" id="status"><span class="dots"><i></i><i></i><i></i></span><span id="statusText">Looking on Wi-Fi and USB…</span></div>
+  <div class="status" id="status"><span class="dots"><i></i><i></i><i></i></span><span id="statusText">Looking on Wi-Fi, USB and Tailscale…</span></div>
   <div class="msg" id="msg"></div>
   <div class="list" id="list"></div>
   <div class="empty" id="empty" hidden>
-    Nothing yet. On the PC, open <b>AbxDock</b> (it lives in the tray). Then either put this device on the <b>same Wi-Fi or hotspot</b>,
-    or <b>plug it in by USB</b> with USB debugging on.
+    Nothing yet. On the PC, open <b>AbxDock</b> (it lives in the tray). Then put this device on the <b>same Wi-Fi or hotspot</b>,
+    <b>plug it in by USB</b> with USB debugging on, or turn on <b>Tailscale</b> on both to connect from any network.
   </div>
   <div class="cap">Or type the address shown on the PC</div>
-  <div class="row"><input id="addr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"><button class="btn" id="go">Connect</button></div>
+  <div class="row"><input id="addr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or 100.x.y.z"><button class="btn" id="go">Connect</button></div>
   <button class="btn ghost" id="again">Scan again</button>
 </main>
 <script>
@@ -61,14 +61,17 @@
   $('#msg').textContent = msg;
   let scanning = false, timer = 0, autoTried = false;
 
-  const icon = (usb) => usb
+  const icon = (route) => route === 'usb'
     ? '<svg viewBox="0 0 24 24"><path d="M12 3v14"/><path d="M9 6l3-3 3 3"/><path d="M7 10v2a2 2 0 0 0 2 2h3"/><path d="M17 8v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="19" r="2"/></svg>'
+    : route === 'tailscale'
+    ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>'
     : '<svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>';
+  const where = (p) => p.route === 'usb' ? 'USB cable' : p.route === 'tailscale' ? 'Tailscale · ' + p.ip : 'Wi-Fi · ' + p.ip;
 
   function scan() {
     if (!N || scanning) return;
     scanning = true; clearTimeout(timer);
-    $('#status').classList.remove('idle'); $('#statusText').textContent = 'Looking on Wi-Fi and USB…';
+    $('#status').classList.remove('idle'); $('#statusText').textContent = 'Looking on Wi-Fi, USB and Tailscale…';
     N.discover();
   }
 
@@ -76,15 +79,17 @@
     scanning = false;
     $('#status').classList.add('idle');
     // Our own PC (same certificate as last time): go straight back, cable first.
-    const mine = pcs.filter((p) => p.fp === saved).sort((a, b) => b.usb - a.usb)[0];
+    const rank = (p) => (p.route === 'usb' ? 0 : p.route === 'wifi' ? 1 : 2);
+    const mine = pcs.filter((p) => p.fp === saved).sort((a, b) => rank(a) - rank(b))[0];
     if (mine && !autoTried && !typed) { autoTried = true; $('#statusText').textContent = `Connecting to ${mine.host}…`; N.connect(JSON.stringify(mine)); return; }
     $('#statusText').textContent = pcs.length ? (pcs.length === 1 ? 'Found 1 PC' : `Found ${pcs.length} PCs`) : (typed ? 'Nothing answered at that address' : 'No PC found yet');
     $('#list').innerHTML = '';
     for (const p of pcs) {
       const b = document.createElement('button');
       b.className = 'pc';
-      b.innerHTML = `${icon(p.usb)}<div><b></b><span>${p.usb ? 'USB cable' : 'Wi-Fi · ' + p.ip}</span></div><span class="go">›</span>`;
+      b.innerHTML = `${icon(p.route)}<div><b></b><span></span></div><span class="go">›</span>`;
       b.querySelector('b').textContent = p.host;
+      b.querySelector('div span').textContent = where(p);
       b.onclick = () => N.connect(JSON.stringify(p));
       $('#list').appendChild(b);
     }
