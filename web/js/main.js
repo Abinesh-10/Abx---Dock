@@ -11,7 +11,7 @@ import { startWins, stopWins } from './wins.js';
 import { startScreen, stopScreen } from './screen.js';
 import { startAi } from './ai.js';
 import { loadRoutines } from './routines.js';
-import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
+import { enterStandby, bumpIdle, setFace, setClockFont, previewNight } from './standby.js';
 
 mountMarks();
 const ACCENTS = { signal: '#ff5b1f', amber: '#f4b400', mint: '#2fd49a', cobalt: '#4470ff', bone: '#e6e1d3' };
@@ -171,7 +171,7 @@ function sync() {
   mark($('#segMode'), prefs.mode); mark($('#segPer'), S.perPage); mark($('#segSb'), prefs.sbIdle); mark($('#segFace'), prefs.sbFace); mark($('#segClock'), prefs.clockFont);
   for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) $('#' + k).classList.toggle('on', !!prefs[k]);
   $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.accent));
-  $$('#lyTints button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.lyTint));
+  mark($('#segTint'), prefs.lyTint);
 }
 Object.entries(ACCENTS).forEach(([a, c]) => {
   const b = document.createElement('button');
@@ -179,19 +179,14 @@ Object.entries(ACCENTS).forEach(([a, c]) => {
   b.onclick = () => { prefs.accent = a; savePrefs(); applyLook(); sync(); };
   $('#accents').appendChild(b);
 });
-['auto', ...Object.keys(LyricFX.TINTS)].forEach((a) => {
-  const b = document.createElement('button');
-  b.dataset.a = a; b.setAttribute('aria-label', a === 'auto' ? 'Match the cover' : a);
-  if (a === 'auto') b.className = 'auto'; else b.style.background = LyricFX.TINTS[a];
-  b.onclick = () => { prefs.lyTint = a; savePrefs(); sync(); };
-  $('#lyTints').appendChild(b);
-});
 const seg = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { fn(b.dataset.v); sync(); } });
 seg('#segMode', (v) => { prefs.mode = v; savePrefs(); applyLook(); });
 seg('#segPer', (v) => { S.perPage = +v; render(); saveLayout(); });
 seg('#segSb', (v) => { prefs.sbIdle = +v; savePrefs(); bumpIdle(); });
 seg('#segFace', (v) => setFace(v));
 seg('#segClock', (v) => setClockFont(v));
+seg('#segTint', (v) => { prefs.lyTint = v; savePrefs(); });
+$('#nightDemo').onclick = () => { closeSheet(); previewNight(); };
 for (const k of ['natural', 'haptics', 'labels', 'sbNight', 'lyrics', 'bass']) {
   $('#' + k).onclick = () => { prefs[k] = !prefs[k]; savePrefs(); sync(); if (k === 'labels') render(); };
 }

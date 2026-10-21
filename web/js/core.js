@@ -35,6 +35,7 @@ export const prefs = {
   ...safe(() => JSON.parse(store.get(PREF_KEY) || '{}'), {}),
 };
 for (const k of ['theme', 'padSpeed', 'dimMin', 'restMin', 'h24']) delete prefs[k];   // retired settings (12-hour clock is fixed)
+if (!['auto', 'cream', 'warm', 'cool'].includes(prefs.lyTint)) prefs.lyTint = 'auto';   // the old swatch picks fold into the new three
 export const savePrefs = () => store.set(PREF_KEY, JSON.stringify(prefs));
 if (!prefs.v2) { prefs.clockFont = 'classic'; prefs.v2 = true; savePrefs(); }   // one-time move to the new default clock
 

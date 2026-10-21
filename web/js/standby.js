@@ -254,7 +254,7 @@ function frame() {
   if (face !== 'widgets') bassWanted(false);
 
   const hr = d.getHours();
-  root.classList.toggle('night', prefs.sbNight && (hr >= 22 || hr < 6));
+  root.classList.toggle('night', nightDemo > Date.now() || (prefs.sbNight && (hr >= 22 || hr < 6)));
   const { text, ap } = parts(d);
   const n = getNow();
   const longDate = `${d.toLocaleDateString('en-GB', { weekday: 'long' })} · ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'long' })}`;
@@ -291,6 +291,14 @@ function showFace(name, announce = true) {
 }
 export const setFace = (name) => showFace(name, false);
 export const setClockFont = (v) => { prefs.clockFont = v; savePrefs(); root.dataset.clock = v; };
+
+// Shows the red night look for a few seconds, whatever the time, so it can be judged without waiting for 10pm.
+let nightDemo = 0;
+export function previewNight() {
+  nightDemo = Date.now() + 15000;
+  if (!active) enterStandby();
+  lastSec = -1;
+}
 
 export function enterStandby() {
   if (active) return;

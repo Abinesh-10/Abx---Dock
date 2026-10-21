@@ -180,7 +180,7 @@
   }
 
   // Mild colours that sit well on black, for people who'd rather pick one than follow the cover.
-  const TINTS = { cream: '#f1f0eb', peach: '#ffd2b5', rose: '#ffc3d0', lilac: '#d6c8ff', sky: '#bcdcff', mint: '#bdeed3', sand: '#ecdcb8' };
+  const TINTS = { cream: '#f1f0eb', warm: '#ffd2b5', cool: '#bcdcff' };
 
   window.LyricFX = { build, html, step, settle, index, esc, prepare, dots, tint, TINTS };
 })();
