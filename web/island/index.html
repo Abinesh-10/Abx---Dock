@@ -170,24 +170,27 @@
       </div>
 
       <div class="pane p-settings">
-        <div class="set-col">
-          <label class="set-row sw-row"><span>Music</span><button class="sw" data-k="music"></button></label>
-          <div class="set-row sw-row"><span>Calendar<small id="calState">Link one to see events</small></span><button class="link" id="calPaste">Paste link</button><button class="link" id="calClear" hidden>Unlink</button><button class="sw" data-k="calendar"></button></div>
-          <label class="set-row sw-row"><span>Mirror</span><button class="sw" data-k="mirror"></button></label>
-          <label class="set-row sw-row"><span>CPU and memory</span><button class="sw" data-k="stats"></button></label>
-          <div class="set-row sw-row"><span>Size</span><span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span></div>
+        <div class="tiles-set">
+        <button class="tile" data-k="music" style="--c:#ff375f"><img src="emoji/1f3b5.png" alt="" draggable="false"><span class="tl"><b>Music</b><em>Off</em></span></button>
+        <button class="tile" data-k="calendar" style="--c:#ff9f0a"><img src="emoji/1f5d3.png" alt="" draggable="false"><span class="tl"><b>Calendar</b><em>Off</em></span></button>
+        <button class="tile" data-k="mirror" style="--c:#64d2ff"><img src="emoji/1fa9e.png" alt="" draggable="false"><span class="tl"><b>Mirror</b><em>Off</em></span></button>
+        <button class="tile" data-k="stats" style="--c:#30d158"><img src="emoji/1f4ca.png" alt="" draggable="false"><span class="tl"><b>Stats</b><em>Off</em></span></button>
+        <button class="tile" data-k="hud" style="--c:#0a84ff"><img src="emoji/1f50a.png" alt="" draggable="false"><span class="tl"><b>Volume</b><em>Off</em></span></button>
+        <button class="tile" data-k="notify" style="--c:#ffd60a"><img src="emoji/1f514.png" alt="" draggable="false"><span class="tl"><b>Alerts</b><em>Off</em></span></button>
+        <button class="tile" data-k="fullscreen" style="--c:#bf5af2"><img src="emoji/1f3ae.png" alt="" draggable="false"><span class="tl"><b>Fullscreen</b><em>Off</em></span></button>
+        <button class="tile" data-k="todo" style="--c:#ff6961"><img src="emoji/23f0.png" alt="" draggable="false"><span class="tl"><b>Reminders</b><em>Off</em></span></button>
         </div>
-        <div class="set-col">
-          <label class="set-row sw-row"><span>Volume pop-up</span><button class="sw" data-k="hud"></button></label>
-          <label class="set-row sw-row"><span>Notifications<small id="notifState">Windows banners in the notch</small></span><button class="sw" data-k="notify"></button></label>
-          <label class="set-row sw-row"><span>Hide in fullscreen</span><button class="sw" data-k="fullscreen"></button></label>
-          <label class="set-row sw-row"><span>To-do reminders</span><button class="sw" data-k="todo"></button></label>
-          <div class="set-row sw-row"><span>Phone<small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
+        <div class="set-side">
+          <div class="side-row"><span class="side-l">Size</span><span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span></div>
+          <div class="side-row"><span class="side-t"><b>Calendar</b><small id="calState">Google or Outlook iCal link</small></span><button class="link" id="calPaste">Paste link</button><button class="link" id="calClear" hidden>Unlink</button></div>
+          <div class="side-row phone"><img src="emoji/1f4f1.png" alt="" draggable="false"><span class="side-t"><b>Phone</b><small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
+          <small class="side-note" id="notifState"></small>
         </div>
       </div>
     </section>
   </div>
 </div>
+<script src="emoji.js"></script>
 <script src="/js/lyricfx.js"></script>
 <script src="/js/card.js"></script>
 <script src="island.js"></script>

@@ -64,7 +64,7 @@ android {
 }
 
 tasks.register("copyWebUi", Sync) {
-    from(rootProject.file("../web"))
+    from(rootProject.file("../web")) { exclude "island/**" }          // the notch is for the PC only
     into(layout.buildDirectory.dir("generated/webAssets/web"))
 }
 preBuild.dependsOn("copyWebUi")

@@ -34,7 +34,7 @@ const W = new Spring(180), H = new Spring(28), R = new Spring(11);
 const SHAPE = {
   idle: [180, 28, 11], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
 };
-const OPEN_H = { nook: 216, tray: 216, todo: 236, inbox: 236, settings: 290 };
+const OPEN_H = { nook: 216, tray: 216, todo: 216, inbox: 216, settings: 244, apps: 216 };
 const SIZES = { s: 0.9, m: 1, l: 1.1 };
 let zoom = 1;
 
@@ -897,14 +897,14 @@ function onPrefs(p) {
   S.prefs = { ...S.prefs, ...p };
   const P = S.prefs;
   $$('#size button').forEach((b) => b.classList.toggle('on', b.dataset.s === P.size));
-  $$('.sw').forEach((b) => b.classList.toggle('on', !!P[b.dataset.k]));
+  $$('.tile').forEach((b) => { const on = !!P[b.dataset.k]; b.classList.toggle('on', on); $('em', b).textContent = on ? 'On' : 'Off'; });
   $('.p-nook').classList.toggle('no-music', !P.music);
   $('.p-nook').classList.toggle('no-cal', !P.calendar);
   $('.p-nook').classList.toggle('no-mirror', !P.mirror);
   $('#stats').hidden = !P.stats;
   $('#calClear').hidden = !P.linked;
   $('#calState').textContent = P.linked ? `${P.linked} linked` : S.cal.source ? `Using ${S.cal.source}` : 'Google or Outlook iCal link';
-  $('#notifState').textContent = P.notify && !P.notifyOk ? 'Allow AbxDock in Windows settings' : 'Windows banners in the notch';
+  $('#notifState').textContent = P.notify && !P.notifyOk ? 'Alerts need allowing in Windows settings (click here)' : '';
   pillKey = '';
   zoom = SIZES[P.size] || 1;
   root.style.setProperty('--sz', zoom);
@@ -915,7 +915,7 @@ function onPrefs(p) {
   refresh();
 }
 $('#size').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: 'size', v: b.dataset.s }); });
-$$('.sw').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] }); }));
+$$('.tile').forEach((b) => b.addEventListener('click', () => post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] })));
 $('#notifState').addEventListener('click', () => { if (S.prefs.notify && !S.prefs.notifyOk) post({ t: 'notif-settings' }); });
 $('#calPaste').addEventListener('click', () => post({ t: 'cal-paste' }));
 $('#calClear').addEventListener('click', () => post({ t: 'cal-clear' }));

@@ -1,4 +1,4 @@
-/* AbxDock notch. Pure black, fused to the top edge of the screen; everything inside fades and settles on springs. */
+﻿/* AbxDock notch. Pure black, fused to the top edge of the screen; everything inside fades and settles on springs. */
 /* Geist: drawn for screens, it stays sharp at the notch's small sizes; same family as the phone app. */
 @font-face { font-family: "Geist"; src: url("/vendor/fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
 @font-face { font-family: "Inter Display"; src: url("/vendor/fonts/inter-opsz.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
@@ -17,7 +17,7 @@ img { -webkit-user-drag: none; }
 
 /* ---------------- the shape ----------------
    Only the black body changes size while it springs (width/height/radius set straight on these two elements, once a
-   frame). Everything inside is laid out once at its final size and simply revealed — nothing reflows mid-animation. */
+   frame). Everything inside is laid out once at its final size and simply revealed â€” nothing reflows mid-animation. */
 /* Placed by island.js on whole device pixels (left/width), never with a transform: a resting transform keeps the text in a
    GPU layer at a half-pixel offset on 125 % displays, and it's resampled soft. Size s/m/l is CSS zoom, which re-lays out sharp. */
 #notch { position: absolute; top: 0; left: 340px; width: 180px; height: 28px; zoom: var(--sz, 1); }
@@ -130,7 +130,7 @@ img { -webkit-user-drag: none; }
 .rec-t { font-variant-numeric: tabular-nums; font-weight: 600; }
 @keyframes pulse { 50% { opacity: .35; } }
 
-/* HUD: volume & brightness — the island drops down, a speaker that reacts, and a fill that springs to each level */
+/* HUD: volume & brightness â€” the island drops down, a speaker that reacts, and a fill that springs to each level */
 .v-hud { display: grid; grid-template-columns: 30px minmax(0, 1fr) 40px; align-items: center; column-gap: 14px; padding: 8px 18px 0 18px; }
 .hud-ic-w { display: grid; place-items: center; width: 30px; height: 30px; }
 .hud-ic { font-size: 24px; color: var(--ink); transition: color .25s; }
@@ -398,32 +398,45 @@ img { -webkit-user-drag: none; }
 @keyframes ibIn { from { opacity: 0; transform: translateY(6px); } }
 .p-inbox.has .ib-empty { display: none; }
 
-/* settings: one quiet list per column, an emoji, a name, a switch */
-.p-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; align-content: start; }
-.set-col { display: flex; flex-direction: column; min-width: 0; }
-.set-h { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(235, 235, 245, .38); padding: 0 0 5px; }
-.set-row { display: flex; align-items: center; gap: 10px; min-height: 31px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-.set-col .set-row:last-child { border-bottom: 0; }
-.seg { display: flex; padding: 2px; border-radius: 9px; background: var(--tile); }
+/* settings: a grid of glowing tiles (tap to switch), and three quiet cards beside it */
+.p-settings { display: grid; grid-template-columns: 328px 1fr; gap: 22px; align-content: start; }
+.tiles-set { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tile { position: relative; height: 84px; border-radius: 19px; padding: 11px 0 10px 12px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; overflow: hidden;
+  background: rgba(255, 255, 255, .055); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); transition: background .4s, box-shadow .4s, transform .3s var(--spring); }
+.tile img { width: 25px; height: 25px; flex: none; filter: grayscale(1) opacity(.42); transition: filter .4s, transform .5s var(--spring); }
+.tile .tl { display: flex; flex-direction: column; align-items: flex-start; align-self: flex-start; gap: 2px; line-height: 1.1; min-width: 0; max-width: 100%; }
+.tile b { font-size: 11.5px; font-weight: 650; color: rgba(235, 235, 245, .6); transition: color .3s; white-space: nowrap; }
+.tile em { font-style: normal; font-size: 9.5px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; color: rgba(235, 235, 245, .3); transition: color .3s; }
+.tile:hover:not(.on) { background: rgba(255, 255, 255, .085); }
+.tile:active { transform: scale(.95); }
+.tile.on { background: linear-gradient(155deg, color-mix(in srgb, var(--c) 40%, #141414), color-mix(in srgb, var(--c) 9%, #090909)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 42%, transparent), 0 8px 20px -10px var(--c); }
+.tile.on img { filter: none; transform: scale(1.1) rotate(-5deg); }
+.tile.on b { color: #fff; }
+.tile.on em { color: color-mix(in srgb, var(--c) 55%, #fff); }
+.set-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.side-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 16px; background: rgba(255, 255, 255, .045); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+.side-l { margin-right: auto; font-size: 12.5px; font-weight: 650; }
+.side-t { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.2; }
+.side-t b { font-size: 12.5px; font-weight: 650; }
+.side-t small { font-size: 10.5px; font-weight: 500; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-row img { width: 24px; height: 24px; flex: none; }
+.side-row .link { flex: none; font-size: 11.5px; }
+.side-row .link[hidden] { display: none; }
+.side-note { font-size: 10.5px; color: #ff9f0a; padding-left: 4px; }
+.side-note:empty { display: none; }
+.seg { display: flex; padding: 2px; border-radius: 9px; background: rgba(255, 255, 255, .07); }
 .seg button { height: 22px; padding: 0 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--dim); transition: background .2s, color .2s; }
-.seg button.on { background: rgba(255, 255, 255, .16); color: var(--ink); }
-.pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 13px; border-radius: 12px; background: rgba(255, 255, 255, .12); font-size: 12px; font-weight: 600; flex: none;
+.seg button.on { background: rgba(255, 255, 255, .18); color: var(--ink); }
+.pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 14px; border-radius: 13px; background: rgba(255, 255, 255, .12); font-size: 12px; font-weight: 600; flex: none;
   transition: background .2s, transform .15s; }
 .pill:hover { background: rgba(255, 255, 255, .18); }
 .pill:active { transform: scale(.95); }
-.sw-row > span:not(.seg) { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.15; }
-.sw-row small { margin-top: 1px; font-size: 10.5px; font-weight: 500; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sw-row .link { flex: none; font-size: 11.5px; }
-.sw-row .link[hidden] { display: none; }
-.sw { position: relative; width: 36px; height: 21px; border-radius: 11px; background: rgba(255, 255, 255, .16); flex: none; transition: background .25s; }
-.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0, 0, 0, .3);
-  transition: transform .35s var(--spring); }
-.sw.on { background: #30d158; }
-.sw.on::after { transform: translateX(15px); }
+.em { font-style: normal; display: inline-grid; place-items: center; line-height: 1; }
+.em img { width: 1.15em; height: 1.15em; display: block; pointer-events: none; }
 
 /* ---------------- to-do ----------------
    Written in the notch, kept in view: the next one rides on the closed island. Ticking one fills the circle, draws the
-   check and strikes the line, then the row folds away — the Reminders feel, all on the compositor. */
+   check and strikes the line, then the row folds away â€” the Reminders feel, all on the compositor. */
 .tab-n { font-style: normal; font-size: 10.5px; font-weight: 700; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: none; place-items: center;
   background: rgba(255, 255, 255, .14); color: var(--ink); font-variant-numeric: tabular-nums; }
 .tab-n.has { display: grid; }
