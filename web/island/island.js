@@ -897,7 +897,7 @@ function onPrefs(p) {
   S.prefs = { ...S.prefs, ...p };
   const P = S.prefs;
   $$('#size button').forEach((b) => b.classList.toggle('on', b.dataset.s === P.size));
-  $$('.tile').forEach((b) => { const on = !!P[b.dataset.k]; b.classList.toggle('on', on); $('em', b).textContent = on ? 'On' : 'Off'; });
+  $$('.stile').forEach((b) => { const on = !!P[b.dataset.k]; b.classList.toggle('on', on); $('em', b).textContent = on ? 'On' : 'Off'; });
   $('.p-nook').classList.toggle('no-music', !P.music);
   $('.p-nook').classList.toggle('no-cal', !P.calendar);
   $('.p-nook').classList.toggle('no-mirror', !P.mirror);
@@ -915,7 +915,7 @@ function onPrefs(p) {
   refresh();
 }
 $('#size').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: 'size', v: b.dataset.s }); });
-$$('.tile').forEach((b) => b.addEventListener('click', () => post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] })));
+$$('.stile').forEach((b) => b.addEventListener('click', () => post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] })));
 $('#notifState').addEventListener('click', () => { if (S.prefs.notify && !S.prefs.notifyOk) post({ t: 'notif-settings' }); });
 $('#calPaste').addEventListener('click', () => post({ t: 'cal-paste' }));
 $('#calClear').addEventListener('click', () => post({ t: 'cal-clear' }));
