@@ -399,11 +399,11 @@ img { -webkit-user-drag: none; }
 .p-inbox.has .ib-empty { display: none; }
 
 /* settings: one quiet list per column, an emoji, a name, a switch */
-.p-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
+.p-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; align-content: start; }
 .set-col { display: flex; flex-direction: column; min-width: 0; }
 .set-h { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: rgba(235, 235, 245, .38); padding: 0 0 5px; }
-.set-row { display: flex; align-items: center; gap: 10px; min-height: 29px; }
-.set-row > .em { width: 20px; text-align: center; font-size: 15px; flex: none; }
+.set-row { display: flex; align-items: center; gap: 10px; min-height: 31px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+.set-col .set-row:last-child { border-bottom: 0; }
 .seg { display: flex; padding: 2px; border-radius: 9px; background: var(--tile); }
 .seg button { height: 22px; padding: 0 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--dim); transition: background .2s, color .2s; }
 .seg button.on { background: rgba(255, 255, 255, .16); color: var(--ink); }
@@ -503,12 +503,12 @@ img { -webkit-user-drag: none; }
 
 /* a to-do's alarm: a banner that stays, with the two answers right on it */
 .v-alarm { --vw: 452px; --vh: 72px; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 14px; }
-.al-ring { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 159, 10, .2); color: #000; font-size: 20px; flex: none; animation: alRing 1.2s ease-in-out infinite; }
+.al-ring { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #ff9f0a; color: #000; font-size: 18px; flex: none; animation: alRing 1.2s ease-in-out infinite; }
 @keyframes alRing { 0%, 100% { transform: rotate(0) scale(1); box-shadow: 0 0 0 0 rgba(255, 159, 10, .55); } 10% { transform: rotate(-14deg); } 20% { transform: rotate(12deg); } 30% { transform: rotate(-9deg); } 40% { transform: rotate(6deg); } 50%, 60% { transform: rotate(0); box-shadow: 0 0 0 10px rgba(255, 159, 10, 0); } }
 .al-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .al-t { font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .al-s { font-size: 11.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
-.v-alarm.missed .al-ring { background: rgba(255, 69, 58, .22); animation: none; }
+.v-alarm.missed .al-ring { background: #ff453a; color: #fff; animation: none; }
 .al-btns { display: flex; gap: 6px; flex: none; }
 .al-btns button { height: 32px; padding: 0 13px; border-radius: 16px; font-size: 12.5px; font-weight: 650; background: rgba(255, 255, 255, .12); color: var(--ink); transition: background .2s, transform .15s; }
 .al-btns button:hover { background: rgba(255, 255, 255, .2); }
@@ -516,9 +516,6 @@ img { -webkit-user-drag: none; }
 .al-btns .al-done { background: #ff9f0a; color: #000; }
 .al-btns .al-done:hover { background: #ffb340; }
 
-/* pictures are emoji (see emoji.js) */
-.em { font-style: normal; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; line-height: 1; letter-spacing: 0; }
-.em.txt { font-family: var(--font); font-weight: 500; }
 
 /* phone apps */
 .p-apps { display: flex; flex-direction: column; gap: 8px; }
@@ -538,8 +535,5 @@ img { -webkit-user-drag: none; }
 @keyframes apBusy { 50% { opacity: .45; transform: scale(.92); } }
 .ap-empty { position: absolute; inset: 30px 0 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: var(--dim); font-weight: 600; }
 .ap-empty small { font-size: 11px; font-weight: 500; opacity: .75; }
-.ap-empty .em { font-size: 24px; margin-bottom: 4px; }
 .p-apps.none .ap-empty { display: flex; }
 .p-apps.none .ap-grid { visibility: hidden; }
-.em.shape { display: inline-grid; place-items: center; }
-.em.shape svg { display: block; }

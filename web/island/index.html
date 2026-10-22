@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>AbxDock Notch</title>
+<link rel="stylesheet" href="/vendor/ph/regular/style.css">
+<link rel="stylesheet" href="/vendor/ph/fill/style.css">
 <link rel="stylesheet" href="island.css">
 </head>
 <body>
@@ -75,7 +77,7 @@
           <button data-tab="nook" class="on"><i class="ph-fill ph-house-simple"></i>Nook</button>
           <button data-tab="tray"><i class="ph-fill ph-tray"></i>Tray</button>
           <button data-tab="todo"><i class="ph-fill ph-check-circle"></i>To-do<em class="tab-n" id="todoN"></em></button>
-          <button data-tab="apps"><i class="em">📲</i>Apps</button>
+          <button data-tab="apps"><i class="ph-fill ph-squares-four"></i>Apps</button>
         </nav>
         <div class="o-right">
           <span class="stats" id="stats">
@@ -157,7 +159,7 @@
       <div class="pane p-apps">
         <div class="ap-head"><b>Phone apps</b><input class="ap-find" placeholder="Search" spellcheck="false" aria-label="Search phone apps"></div>
         <div class="ap-grid"></div>
-        <div class="ap-empty"><i class="em">📱</i><span>No phone apps yet</span><small>Open AbxDock on the phone once; its apps appear here</small></div>
+        <div class="ap-empty"><span>No phone apps yet</span><small>Open AbxDock on the phone once; its apps appear here</small></div>
       </div>
 
       <div class="pane p-inbox">
@@ -169,26 +171,23 @@
 
       <div class="pane p-settings">
         <div class="set-col">
-          <div class="set-h">On the island</div>
-          <label class="set-row sw-row"><i class="em">🎵</i><span>Music</span><button class="sw" data-k="music"></button></label>
-          <div class="set-row sw-row"><i class="em">🗓️</i><span>Calendar<small id="calState">Link one to see events</small></span><button class="link" id="calPaste">Paste link</button><button class="link" id="calClear" hidden>Unlink</button><button class="sw" data-k="calendar"></button></div>
-          <label class="set-row sw-row"><i class="em">🪞</i><span>Mirror</span><button class="sw" data-k="mirror"></button></label>
-          <label class="set-row sw-row"><i class="em">📊</i><span>CPU and memory</span><button class="sw" data-k="stats"></button></label>
-          <div class="set-row sw-row"><i class="em">↔️</i><span>Size</span><span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span></div>
+          <label class="set-row sw-row"><span>Music</span><button class="sw" data-k="music"></button></label>
+          <div class="set-row sw-row"><span>Calendar<small id="calState">Link one to see events</small></span><button class="link" id="calPaste">Paste link</button><button class="link" id="calClear" hidden>Unlink</button><button class="sw" data-k="calendar"></button></div>
+          <label class="set-row sw-row"><span>Mirror</span><button class="sw" data-k="mirror"></button></label>
+          <label class="set-row sw-row"><span>CPU and memory</span><button class="sw" data-k="stats"></button></label>
+          <div class="set-row sw-row"><span>Size</span><span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span></div>
         </div>
         <div class="set-col">
-          <div class="set-h">Behaviour</div>
-          <label class="set-row sw-row"><i class="em">🔊</i><span>Volume pop-up<small>Replaces the Windows one</small></span><button class="sw" data-k="hud"></button></label>
-          <label class="set-row sw-row"><i class="em">🔔</i><span>Notifications<small id="notifState">Windows banners in the notch</small></span><button class="sw" data-k="notify"></button></label>
-          <label class="set-row sw-row"><i class="em">🎮</i><span>Hide in fullscreen<small>Games and video stay clear</small></span><button class="sw" data-k="fullscreen"></button></label>
-          <label class="set-row sw-row"><i class="em">⏰</i><span>To-do reminders<small>Heads-ups, then the alarm</small></span><button class="sw" data-k="todo"></button></label>
-          <div class="set-row sw-row"><i class="em">📱</i><span>Phone<small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
+          <label class="set-row sw-row"><span>Volume pop-up</span><button class="sw" data-k="hud"></button></label>
+          <label class="set-row sw-row"><span>Notifications<small id="notifState">Windows banners in the notch</small></span><button class="sw" data-k="notify"></button></label>
+          <label class="set-row sw-row"><span>Hide in fullscreen</span><button class="sw" data-k="fullscreen"></button></label>
+          <label class="set-row sw-row"><span>To-do reminders</span><button class="sw" data-k="todo"></button></label>
+          <div class="set-row sw-row"><span>Phone<small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
         </div>
       </div>
     </section>
   </div>
 </div>
-<script src="emoji.js"></script>
 <script src="/js/lyricfx.js"></script>
 <script src="/js/card.js"></script>
 <script src="island.js"></script>
