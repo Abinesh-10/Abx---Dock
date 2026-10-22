@@ -333,6 +333,13 @@ public sealed class NotchController : IDisposable
                 case "kbd": h.Keyboard(m.TryGetProperty("on", out var kb) && kb.ValueKind == JsonValueKind.True); break;
                 case "notif-settings": System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true }); break;
                 case "phone-apps": h.Post(new { t = "papps", items = PhoneApps.ForNotch() }); break;
+                case "phone-mirror":
+                    {
+                        var ip = Presence.LastIp?.ToString() ?? "";
+                        Activity.Raise("launch", "Opening your phone screen…");
+                        _ = Task.Run(async () => Activity.Raise("phone", await Scrcpy.Show(ip)));
+                        break;
+                    }
                 case "phone-app":
                     {
                         var pkg = S("p");

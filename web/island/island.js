@@ -937,6 +937,11 @@ function renderApps() {
   }
 }
 apFind.addEventListener('input', renderApps);
+// typing needs the notch to take the keyboard for a moment (it gives it back on blur)
+apFind.addEventListener('pointerdown', () => post({ t: 'kbd', on: true }));
+apFind.addEventListener('blur', () => post({ t: 'kbd', on: false }));
+apFind.addEventListener('keydown', (e) => { if (e.key === 'Escape') { apFind.value = ''; renderApps(); apFind.blur(); } });
+$('.ap-mirror').addEventListener('click', () => post({ t: 'phone-mirror' }));
 apGrid.addEventListener('click', (e) => {
   const b = e.target.closest('.ap');
   if (!b) return;
