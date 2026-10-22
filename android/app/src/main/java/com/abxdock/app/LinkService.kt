@@ -138,11 +138,20 @@ class LinkService : Service() {
             "soon" -> showSoon(a)
             "alarm-off" -> clearAlarm(a.optString("id"))
             "clip" -> copyText(a.optString("text"))
+            "file" -> thread(name = "abx-file") { receiveFile(a.optString("id"), a.optString("name")) }
             else -> NotifService.live?.handle(a)               // media controls and notification replies need the listener
         }
     }
 
     private fun sleep(ms: Long) = try { Thread.sleep(ms) } catch (_: InterruptedException) { }
+
+    // ---- a file sent from the PC while no dock page is open: fetched here and saved to Downloads ----
+    private fun receiveFile(id: String, name: String) {
+        val pc = PcLink.pc(this) ?: return
+        val url = PcLink.fileUrl(this, id) ?: return
+        val saved = Downloads.save(this, url, name, pc.fp) ?: return
+        Received.add(this, saved.first, saved.second, name)
+    }
 
     // ---- the phone's battery, for the PC's notch ----
     private var batPct = -1
@@ -153,8 +162,10 @@ class LinkService : Service() {
             val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
             if (level < 0 || scale <= 0) return
-            val pct = level * 100 / scale
-            val charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            val pct = Math.round(level * 100f / scale)
+            // charging means the battery is actually taking charge: a phone on a cable that is holding at its limit isn't
+            val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val charging = status == BatteryManager.BATTERY_STATUS_CHARGING
             if (pct == batPct && charging == batCharging) return
             batPct = pct; batCharging = charging
             out.execute { sendBattery() }
@@ -195,7 +206,7 @@ class LinkService : Service() {
 
     private fun statusLoop() {
         while (running) {
-            if (SystemClock.elapsedRealtime() - batSentAt > 120_000) out.execute { sendBattery() }      // the PC may have restarted
+            if (SystemClock.elapsedRealtime() - batSentAt > 60_000) out.execute { sendBattery() }       // a heartbeat: the PC shows it only while it keeps arriving
             if (SystemClock.elapsedRealtime() - budsAt > 60_000) out.execute { sendBuds() }
             sleep(5000)
         }

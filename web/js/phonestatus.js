@@ -6,7 +6,8 @@ import { api, native } from './core.js';
 const phone = native || /Android|iPhone|iPad/.test(navigator.userAgent);
 if (phone) {
   if (native?.about) api('diag', { tag: 'app', about: native.about() }).catch(() => {});
-  navigator.getBattery?.().then((b) => {
+  // (the app's own background service reports it from Android directly; the page does so only in a browser or before that update)
+  if (!native?.background) navigator.getBattery?.().then((b) => {
     const send = () => api('phone/status', { bat: Math.round(b.level * 100), charging: b.charging }).catch(() => {});
     send();
     b.addEventListener('levelchange', send); b.addEventListener('chargingchange', send);

@@ -456,8 +456,17 @@ public sealed class NotchController : IDisposable
     {
         var items = ids.Select(Shelf.Find).Where(i => i != null).ToList();
         if (items.Count == 0) return;
-        if (Server.PhoneCount == 0) { h.Post(new { t = "notice", kind = "phone-off", text = "No phone connected" }); return; }
+        if (Server.PhoneCount == 0 && !PhoneHub.Polling) { h.Post(new { t = "notice", kind = "phone-off", text = "No phone connected" }); return; }
+        var sentAt = DateTime.UtcNow;
         foreach (var i in items) Server.ToPhones(new { t = "file", i.id, i.name, i.size });
+        // With the app closed no dock page is listening; its background service gets the same file through its poll
+        // (right away if no page is connected, otherwise only if the page hasn't started downloading within a moment).
+        _ = Task.Run(async () =>
+        {
+            if (Server.PhoneCount > 0) await Task.Delay(3500);
+            foreach (var i in items)
+                if (!Server.FetchedSince(i.id, sentAt)) PhoneHub.Broadcast(new { a = "file", id = i.id, name = i.name, size = i.size });
+        });
         // The Send tile shows the transfer itself (bytes as the phone pulls them); this just tells it what's in flight.
         h.Post(new { t = "sending", files = items.Select(i => new { i.id, i.name, i.size }).ToArray() });
     }

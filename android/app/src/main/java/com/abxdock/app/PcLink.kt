@@ -30,6 +30,12 @@ object PcLink {
         return attempt(ctx, moved, method, path, body, readTimeoutMs)
     }
 
+    /** Where a file the PC is offering can be fetched (the same address the dock page uses). */
+    fun fileUrl(ctx: Context, id: String): String? {
+        val pc = pc(ctx) ?: return null
+        return pc.url + "api/file/" + java.net.URLEncoder.encode(id, "UTF-8") + "?t=" + token(ctx, pc)
+    }
+
     /** Streams a file to the PC (raw body, name in the query). Returns the HTTP status, or null when the PC can't be reached. */
     fun upload(ctx: Context, path: String, name: String, data: java.io.InputStream, size: Long): Int? {
         val pc = pc(ctx) ?: return null

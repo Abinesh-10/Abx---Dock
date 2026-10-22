@@ -34,7 +34,7 @@ public static class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.9.0";
+    public const string AppVersion = "0.9.1";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -43,6 +43,8 @@ public static class Server
     // Which connections are phones (the app, or a phone browser) rather than a dock tab open on a computer:
     // only they count as "a phone" and get files sent to the phone.
     static readonly ConcurrentDictionary<WebSocket, bool> Phones = new();
+    static readonly ConcurrentDictionary<string, DateTime> Fetched = new();     // a file id -> when a phone last started downloading it
+    public static bool FetchedSince(string id, DateTime since) => Fetched.TryGetValue(id, out var t) && t >= since;
     public static int PhoneCount => Phones.Count;
     static bool IsPhone(string ua) => ua.Contains("AbxDock/") || ua.Contains("Android") || ua.Contains("iPhone") || ua.Contains("iPad");
     /// <summary>A Tray file going to a phone: (shelf id, bytes sent, total). Fires about 30 times a second and once at the end.</summary>
@@ -740,6 +742,7 @@ public static class Server
         {
             var it = AbxDock.Notch.Shelf.Find(p.Split('/').Last());
             if (it == null || !File.Exists(it.path)) { await Reply(ctx, 404, new { }); return; }
+            Fetched[it.id] = DateTime.UtcNow;
             ctx.Response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(it.name)}";
             ctx.Response.StatusCode = 200;
             ctx.Response.ContentType = "application/octet-stream";

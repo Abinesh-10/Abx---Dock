@@ -31,8 +31,8 @@ public static class PhoneHub
     /// <summary>The phone's battery: (percent, charging).</summary>
     public static event Action<int, bool> Battery;
     static (int level, bool charging, DateTime at)? battery;
-    /// <summary>The phone's last reported battery, or null when it hasn't reported for 10 minutes.</summary>
-    public static (int level, bool charging)? PhoneBattery => battery is { } b && DateTime.UtcNow - b.at < TimeSpan.FromMinutes(10) ? (b.level, b.charging) : null;
+    /// <summary>The phone's last reported battery, or null when it hasn't reported for 3 minutes (the phone repeats it every minute).</summary>
+    public static (int level, bool charging)? PhoneBattery => battery is { } b && DateTime.UtcNow - b.at < TimeSpan.FromMinutes(3) ? (b.level, b.charging) : null;
     static DateTime lastPoll = DateTime.MinValue;
     /// <summary>True while a phone's long-held poll is alive (the background service is running and reachable).</summary>
     public static bool Polling => DateTime.UtcNow - lastPoll < TimeSpan.FromSeconds(75);
