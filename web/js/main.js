@@ -62,6 +62,7 @@ pinIn.addEventListener('focus', drawPin);
 pinIn.addEventListener('blur', drawPin);
 
 function showPair() {
+  window.abxSplash?.off();
   disconnect(); setToken('');
   $('#app').hidden = true; $('#pair').hidden = false;
   pinIn.value = ''; drawPin(); pinIn.focus();
@@ -73,6 +74,7 @@ on('unauth', showPair);
 // (Wi-Fi, USB, Tailscale) by itself; the app reopens it on whichever route answers.
 let offT = 0, booting = false;
 function showOffline() {
+  window.abxSplash?.off();
   $('#app').hidden = true; $('#pair').hidden = true; $('#offline').hidden = false;
   clearTimeout(offT);
   offT = setTimeout(() => { native?.reroute?.(); boot(); }, 5000);
@@ -82,19 +84,23 @@ $('#offRetry').onclick = () => { buzz(8); clearTimeout(offT); native?.reroute?.(
 $('#offFind').onclick = () => { buzz(8); native?.findPc?.(); };
 
 // ---------- boot ----------
+const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 async function boot() {
   if (!S.token) return showPair();
   if (booting) return;
   booting = true;
+  window.abxSplash?.say('Connecting to your PC…');
   try {
-    const [apps, lay, caps] = await Promise.all([api('apps').then((r) => r.json()), api('layout').then((r) => r.json()), api('caps').then((r) => r.json())]);
+    const [apps, lay, caps] = await within(Promise.all([api('apps').then((r) => r.json()), api('layout').then((r) => r.json()), api('caps').then((r) => r.json())]), 9000);
     S.apps = apps; S.caps = caps; S.layout = lay.layout; S.perPage = lay.per_page || 8;
   } catch (e) {
     if (native && e?.message !== 'unauthorized') showOffline();
+    else if (e?.message !== 'unauthorized') window.abxSplash?.fail('Can’t reach the PC. Is AbxDock running on it?');
     return;
   } finally { booting = false; }
   clearTimeout(offT); $('#offline').hidden = true;
   $('#pair').hidden = true; $('#app').hidden = false;
+  window.abxSplash?.off();
   $('#hostName').textContent = S.caps.host || '—';
   render();
   loadRoutines();
@@ -324,6 +330,31 @@ function syncBuds() {
   $('#budsSub').textContent = on ? 'Their charge shows on the PC and here, within a minute' : 'Show their charge on the PC and here';
 }
 $('#budsBtn').onclick = () => { if (!native.budsAllowed()) native.askBuds(); };
+// Living in the background: Android needs the battery limit lifted and "display over other apps" (a copy from any app is
+// noticed with a 1-pixel window); the PC grants the log permission by itself when the phone is plugged in.
+function bgNext() {
+  let s = {};
+  try { s = JSON.parse(native.background()); } catch {}
+  return s;
+}
+function syncBg() {
+  if (!native?.background) return;
+  const s = bgNext();
+  $('#bgRow').hidden = false;
+  const missing = !s.notif ? 'notif' : !s.battery ? 'battery' : !s.overlay ? 'overlay' : '';
+  $('#bgBtn').textContent = missing ? 'Allow' : 'On';
+  $('#bgBtn').classList.toggle('on', !missing);
+  $('#bgSub').textContent = missing === 'notif' ? 'Step 1: allow notifications, so alarms can reach you'
+    : missing === 'battery' ? 'Step 2: let AbxDock run without battery limits'
+    : missing === 'overlay' ? 'Step 3: allow “display over other apps” (this is how a copy is noticed)'
+    : s.logs ? 'On: alarms, battery, earbuds and a copy in any app reach the PC'
+    : 'On. Plug the phone in once and the PC finishes the rest (copying in any app)';
+  $('#bgBtn').dataset.next = missing;
+}
+$('#bgBtn').onclick = () => { const n = $('#bgBtn').dataset.next; if (n) native.allowBackground(n); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBg(); });
+setInterval(() => { if (!$('#settings').hidden) syncBg(); }, 1500);
+syncBg();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBuds(); });
 setInterval(() => { if (!$('#settings').hidden) syncBuds(); }, 1500);
 syncBuds();

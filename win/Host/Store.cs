@@ -55,6 +55,7 @@ public sealed class Todo
     public long snooze { get; set; }                    // snoozed until (ms), 0 = not snoozed
     public int fired { get; set; }                      // which reminders already rang for this due time (bit 4 = the alarm itself)
     public string repeat { get; set; } = "";            // "", "daily" or "weekdays"
+    public long armed { get; set; }                     // when this due time was set: the heads-ups are spread over the time from then to due
 }
 
 /// <summary>Settings the phone's Setup changes but that the PC acts on.</summary>
@@ -62,6 +63,7 @@ public sealed class PcPrefs
 {
     public bool lockAway { get; set; }               // lock the PC when the phone has been out of reach for two minutes
     public bool clipboard { get; set; } = true;      // text copied on one side is copied on the other
+    public string adbIp { get; set; } = "";           // where the phone's Wi-Fi adb is (learned when it is plugged in)
 }
 
 /// <summary>The notch's own settings (right-click the notch → Settings).</summary>

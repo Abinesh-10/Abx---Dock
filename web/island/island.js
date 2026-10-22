@@ -13,7 +13,7 @@ const S = {
   now: { active: false }, nowAt: 0, lastPlaying: 0, lyrics: null, lyricIdx: -1,
   battery: { present: false, level: 100, plugged: false }, pbat: null, vol: { level: 0, muted: false }, bright: 0,
   phones: 0, phoneName: '', todos: [], rec: { on: false, started: 0 }, tray: [], sel: new Set(),
-  prefs: { music: true, calendar: true, mirror: true, stats: true, color: 'auto', size: 'm', hud: true, notify: true, fullscreen: true, todo: true, todoLead: 15, linked: 0, notifyOk: true },
+  prefs: { music: true, calendar: true, mirror: true, stats: true, size: 'm', hud: true, notify: true, fullscreen: true, todo: true, linked: 0, notifyOk: true },
   cal: { events: [], source: '', linked: 0, loaded: false }, day: 0, inbox: [], unread: 0, artAcc: '#f2f1ec',
 };
 const alarms = [];                       // to-dos that are ringing: { id, text, due, kind }
@@ -187,6 +187,7 @@ function setTab(t) {
   $$('.pane').forEach((p) => p.classList.toggle('on', p.classList.contains('p-' + t)));
   if (t !== 'nook') stopMirror();
   if (t === 'inbox') { S.unread = 0; renderInbox(); }
+  if (t === 'apps') post({ t: 'phone-apps' });
   refresh();
 }
 
@@ -234,9 +235,8 @@ function setArt(url) {
   img.src = url;
 }
 
-// The accent: from the album art ("match the music"), or the colour picked in Settings.
-const COLORS = { white: '#f2f1ec', blue: '#0a84ff', purple: '#bf5af2', pink: '#ff375f', orange: '#ff9f0a', green: '#30d158' };
-function paint() { root.style.setProperty('--acc', S.prefs.color === 'auto' ? S.artAcc : COLORS[S.prefs.color] || S.artAcc); }
+// The accent follows the album art.
+function paint() { root.style.setProperty('--acc', S.artAcc); }
 
 // The most vivid colour in the artwork, lifted to glow on black (how iOS tints the equaliser).
 function vivid(img) {
@@ -896,10 +896,7 @@ function renderPhoneBattery() {
 function onPrefs(p) {
   S.prefs = { ...S.prefs, ...p };
   const P = S.prefs;
-  $$('#mods button').forEach((b) => b.classList.toggle('on', !!P[b.dataset.k]));
-  $$('#colors button').forEach((b) => b.classList.toggle('on', b.dataset.c === P.color));
   $$('#size button').forEach((b) => b.classList.toggle('on', b.dataset.s === P.size));
-  $$('#lead button').forEach((b) => b.classList.toggle('on', +b.dataset.m === P.todoLead));
   $$('.sw').forEach((b) => b.classList.toggle('on', !!P[b.dataset.k]));
   $('.p-nook').classList.toggle('no-music', !P.music);
   $('.p-nook').classList.toggle('no-cal', !P.calendar);
@@ -917,15 +914,35 @@ function onPrefs(p) {
   if (!P.mirror) stopMirror();
   refresh();
 }
-$('#mods').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] }); });
-$('#colors').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: 'color', v: b.dataset.c }); });
 $('#size').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: 'size', v: b.dataset.s }); });
-$('#lead').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: 'todoLead', v: +b.dataset.m }); });
 $$('.sw').forEach((b) => b.addEventListener('click', (e) => { e.preventDefault(); post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] }); }));
 $('#notifState').addEventListener('click', () => { if (S.prefs.notify && !S.prefs.notifyOk) post({ t: 'notif-settings' }); });
 $('#calPaste').addEventListener('click', () => post({ t: 'cal-paste' }));
 $('#calClear').addEventListener('click', () => post({ t: 'cal-clear' }));
 $('#pair').addEventListener('click', () => post({ t: 'pair' }));
+
+// ------------------------------------------------------------------ phone apps
+// The phone says which apps it has; a tap opens one in its own window on the PC (over Wi-Fi once the phone has been plugged in).
+const apGrid = $('.ap-grid'), apFind = $('.ap-find');
+function renderApps() {
+  const q = apFind.value.trim().toLowerCase(), all = S.apps || [];
+  const list = q ? all.filter((a) => a.l.toLowerCase().includes(q)) : all;
+  $('.p-apps').classList.toggle('none', all.length === 0);
+  apGrid.innerHTML = '';
+  for (const a of list) {
+    const b = document.createElement('button');
+    b.className = 'ap'; b.dataset.p = a.p; b.title = a.l;
+    b.innerHTML = (a.i ? `<img src="${a.i}" alt="">` : '<i></i>') + `<span>${esc(a.l)}</span>`;
+    apGrid.appendChild(b);
+  }
+}
+apFind.addEventListener('input', renderApps);
+apGrid.addEventListener('click', (e) => {
+  const b = e.target.closest('.ap');
+  if (!b) return;
+  b.classList.add('busy'); setTimeout(() => b.classList.remove('busy'), 4500);
+  post({ t: 'phone-app', p: b.dataset.p });
+});
 
 // ------------------------------------------------------------------ tray
 function renderTray() {
@@ -1051,28 +1068,16 @@ let todoWidth = 260, pillKey = '';
 const MIN = 60e3, HOUR = 36e5;
 // timed first (soonest first), then the rest in the order they were written
 const sortTodos = () => S.todos.sort((a, b) => (a.due || Infinity) - (b.due || Infinity) || a.at - b.at);
-// The island only shows a to-do at a few moments — the lead time before it's due (5/15/30 min), 5 minutes before if
-// the lead is longer, and when it's due — each for a few seconds, then it gets out of the way. Each moment fires once.
-const fired = new Set();
+// The PC decides when a to-do speaks up (Reminders.cs: heads-ups as the time closes in, then the alarm) and sends 'soon';
+// the island shows it for a few seconds and gets out of the way.
 function popped() { return todoPop ? S.todos.find((t) => t.id === todoPop.id) || null : null; }
-function checkTodos() {
-  if (!S.prefs.todo) return;
-  const now = Date.now(), lead = (S.prefs.todoLead || 15) * MIN;
-  for (const t of S.todos) {
-    if (!t.due) continue;
-    for (const [stage, at, ms] of [['lead', t.due - lead, 8000], ['five', t.due - 5 * MIN, 8000]]) {
-      if (stage === 'five' && lead <= 5 * MIN) continue;
-      const key = t.id + '|' + stage + '|' + t.due;
-      if (fired.has(key)) continue;
-      if (now < at) continue;
-      fired.add(key);
-      if (now - at > 90e3) continue;                                // a moment that passed while the island wasn't looking: don't replay it
-      if (!open && !(todoPop && now < todoPop.until)) { todoPop = { id: t.id, until: now + ms, stage }; pillKey = ''; todoPill(); refresh(); }
-    }
-  }
-  if (todoPop && Date.now() >= todoPop.until) { todoPop = null; refresh(); }
+function soonTodo(m) {
+  if (!S.prefs.todo || open) return;
+  if (!S.todos.some((t) => t.id === m.id)) S.todos.push({ id: m.id, text: m.text, due: m.due, at: Date.now(), done: false, repeat: '' });
+  todoPop = { id: m.id, until: Date.now() + (m.kind === 'near' ? 11000 : 8000), stage: m.kind };
+  pillKey = ''; todoPill(); refresh();
 }
-setInterval(checkTodos, 3000);
+setInterval(() => { if (todoPop && Date.now() >= todoPop.until) { todoPop = null; refresh(); } }, 1000);
 function dueLabel(due) {
   const d = new Date(due), off = Math.round((dayStart(0) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
   const day = off === 0 ? '' : off === -1 ? 'Tmrw ' : off === 1 ? 'Yest ' : d.toLocaleDateString('en-US', { weekday: 'short' }) + ' ';
@@ -1082,7 +1087,7 @@ function untilLabel(due) {
   const m = Math.round((due - Date.now()) / MIN);
   return m > 0 ? (m >= 60 ? `in ${Math.floor(m / 60)}h ${m % 60}m` : `in ${m} min`) : m === 0 ? 'now' : `${-m} min ago`;
 }
-const dueClass = (due) => !due ? '' : Date.now() >= due ? 'over' : due - Date.now() <= (S.prefs.todoLead || 15) * MIN ? 'soon' : '';
+const dueClass = (due) => !due ? '' : Date.now() >= due ? 'over' : due - Date.now() <= 15 * MIN ? 'soon' : '';
 // for the Nook: timed ones due that day; untimed ones on today
 const todosOn = (off) => {
   const a = dayStart(off).getTime(), b = a + 864e5;
@@ -1225,6 +1230,7 @@ window.chrome?.webview?.addEventListener('message', (e) => {
   switch (m.t) {
     case 'now': onNow(m); break;
     case 'lyrics': S.lyrics = m.lines && m.lines.length ? m.lines : null; S.lyP = S.lyrics ? chunkLines(LyricFX.prepare(S.lyrics)) : null; S.lyricIdx = -1; nextShown = null; S.lyOff = m.off || 0; showOff(); retire(cur); cur = null; if (!S.lyrics) $('.lyric').classList.remove('on'); break;
+    case 'soon': soonTodo(m); break;
     case 'alarm': if (!alarms.some((x) => x.id === m.id)) alarms.push({ id: m.id, text: m.text, due: m.due, kind: m.kind }); showAlarm(); refresh(); break;
     case 'alarm-off': { const i = alarms.findIndex((x) => x.id === m.id); if (i >= 0) alarms.splice(i, 1); showAlarm(); refresh(); break; }
     case 'lyrics-off': S.lyOff = m.off || 0; showOff(); break;
@@ -1258,6 +1264,8 @@ window.chrome?.webview?.addEventListener('message', (e) => {
     case 'stats': onStats(m); break;
     case 'prefs': onPrefs(m); break;
     case 'cal': S.cal = { events: m.events || [], source: m.source || '', linked: m.linked || 0, loaded: true }; onPrefs({}); buildWeek(); renderEvents(); break;
+    case 'papps': S.apps = m.items || []; renderApps(); break;
+    case 'papps-changed': if (tab === 'apps' && open) post({ t: 'phone-apps' }); break;
     case 'tray': S.tray = m.items || []; for (const id of [...S.sel]) if (!S.tray.some((i) => i.id === id)) S.sel.delete(id); renderTray(); break;
     case 'drag': onDrag(m); break;
     case 'dropped': onDropped(m); break;

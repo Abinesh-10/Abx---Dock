@@ -41,84 +41,27 @@ import java.util.concurrent.Executors
  * Android binds this service itself once the user allows "Notification access" for AbxDock.
  *
  * Since it is allowed to see media sessions too, it also tells the PC what this phone is playing (so the PC's notch and
- * every dock screen show it, lyrics included, and the controls work), how full the battery is, and it carries out
- * clipboard text and play/pause the PC sends back.
+ * every dock screen show it, lyrics included) and carries out play/pause from the PC. The link to the PC itself (alarms,
+ * battery, clipboard) lives in [LinkService], which keeps running when this one isn't allowed.
  */
 class NotifService : NotificationListenerService() {
     private val shown = ConcurrentHashMap<String, StatusBarNotification>()   // what the PC is showing, by key
     private val iconSent = ConcurrentHashMap.newKeySet<String>()
     private val out = Executors.newSingleThreadExecutor()                       // posts in order, off the main thread
     @Volatile private var listening = false
-    private var poller: Thread? = null
+    companion object { @Volatile var live: NotifService? = null }
 
     override fun onListenerConnected() {
         listening = true
-        poller = Thread({ pollLoop() }, "abx-notif-poll").apply { isDaemon = true; start() }
+        live = this
         mediaThread = Thread({ mediaLoop() }, "abx-media").apply { isDaemon = true; start() }
-        runCatching { registerReceiver(batReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) }
-        runCatching {
-            registerReceiver(btReceiver, IntentFilter().apply {
-                addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED")
-                addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            })
-        }
+        LinkService.start(this)                               // the background link (alarms, battery, clipboard) rides along
     }
 
     override fun onListenerDisconnected() {
         listening = false
-        poller?.interrupt()
+        if (live === this) live = null
         mediaThread?.interrupt()
-        runCatching { unregisterReceiver(batReceiver) }
-        runCatching { unregisterReceiver(btReceiver) }
-    }
-
-    // ---- the phone's battery, for the PC's notch ----
-    private var batPct = -1
-    private var batCharging = false
-    private var batSentAt = 0L
-    private val batReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) {
-            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            if (level < 0 || scale <= 0) return
-            val pct = level * 100 / scale
-            val charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
-            if (pct == batPct && charging == batCharging) return
-            batPct = pct; batCharging = charging
-            out.execute { sendBattery() }
-        }
-    }
-    private fun sendBattery() {
-        if (batPct < 0) return
-        batSentAt = SystemClock.elapsedRealtime()
-        PcLink.call(this, "POST", "api/phone/status", JSONObject().put("bat", batPct).put("charging", batCharging))
-    }
-
-    // ---- earbuds connected to this phone, and their charge (what Android hears from them over Bluetooth) ----
-    private var budsSig = "?"
-    private var budsAt = 0L
-    private val btReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { out.execute { Thread.sleep(1500); sendBuds(true) } }   // a moment for the level to arrive
-    }
-    private fun sendBuds(force: Boolean = false) {
-        if (android.os.Build.VERSION.SDK_INT >= 31 && checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
-        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter ?: return
-        val arr = JSONArray()
-        runCatching {
-            for (d in adapter.bondedDevices) {
-                val connected = runCatching { d.javaClass.getMethod("isConnected").invoke(d) as Boolean }.getOrDefault(false)
-                if (!connected || d.bluetoothClass?.majorDeviceClass != BluetoothClass.Device.Major.AUDIO_VIDEO) continue
-                val level = runCatching { d.javaClass.getMethod("getBatteryLevel").invoke(d) as Int }.getOrDefault(-1)
-                if (level !in 0..100) continue
-                val name = runCatching { d.alias }.getOrNull() ?: d.name ?: "Earbuds"
-                arr.put(JSONObject().put("name", name).put("level", level))
-            }
-        }
-        val sig = arr.toString()
-        val now = SystemClock.elapsedRealtime()
-        if (!force && sig == budsSig && now - budsAt < 120_000) return
-        budsSig = sig; budsAt = now
-        PcLink.call(this, "POST", "api/phone/status", JSONObject().put("buds", arr))
     }
 
     // ---- what this phone is playing ----
@@ -135,8 +78,6 @@ class NotifService : NotificationListenerService() {
         val me = ComponentName(this, NotifService::class.java)
         while (listening) {
             runCatching { pollMedia(msm, me) }
-            if (SystemClock.elapsedRealtime() - batSentAt > 120_000) out.execute { sendBattery() }      // the PC may have restarted
-            if (SystemClock.elapsedRealtime() - budsAt > 60_000) out.execute { sendBuds() }
             sleep(2000)
         }
     }
@@ -194,13 +135,6 @@ class NotifService : NotificationListenerService() {
             "seek" -> t.seekTo((a.optDouble("v", 0.0) * 1000).toLong())
         }
         lastSig = ""                                                              // tell the PC how it went right away
-    }
-
-    /** Text copied on the PC. Android lets any app write the clipboard (only reading needs to be in front). */
-    private fun copyText(text: String) {
-        Handler(Looper.getMainLooper()).post {
-            runCatching { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("AbxDock", text)) }
-        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -284,56 +218,12 @@ class NotifService : NotificationListenerService() {
         "data:image/png;base64," + Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)
     }.getOrNull()
 
-    // ---- what the PC asks for: a long-held request that returns the moment there's something to do ----
-    private fun pollLoop() {
-        while (listening) {
-            val r = PcLink.call(this, "GET", "api/phone/poll", readTimeoutMs = 35000)
-            when {
-                r == null -> sleep(5000)                       // PC unreachable (asleep, other network): try again shortly
-                r.first == 401 -> sleep(30000)                 // not paired any more
-                r.first == 200 -> runCatching {
-                    val arr = JSONArray(r.second)
-                    for (i in 0 until arr.length()) handle(arr.getJSONObject(i))
-                }
-                else -> sleep(3000)
-            }
-        }
-    }
-
     private fun sleep(ms: Long) = try { Thread.sleep(ms) } catch (_: InterruptedException) { }
 
-    // ---- a to-do's alarm: a loud, persistent notification with Done and Snooze (the PC stops it everywhere when answered) ----
-    private fun showAlarm(a: JSONObject) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (android.os.Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("reminders") == null) {
-            nm.createNotificationChannel(NotificationChannel("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "To-do reminders from your PC"
-                enableVibration(true); vibrationPattern = longArrayOf(0, 300, 200, 300, 200, 600)
-                setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
-                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build())
-            })
-        }
-        val id = a.optString("id"); val text = a.optString("text")
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        fun act(name: String, label: String, min: Int, code: Int) = Notification.Action.Builder(null, label,
-            PendingIntent.getBroadcast(this, id.hashCode() + code, Intent(this, ReminderReceiver::class.java).putExtra("id", id).putExtra("act", name).putExtra("min", min), flags)).build()
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
-        val missed = a.optString("kind") == "missed"
-        val b = if (android.os.Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "reminders") else @Suppress("DEPRECATION") Notification.Builder(this)
-        b.setSmallIcon(R.drawable.ic_stat).setContentTitle(if (missed) "Missed reminder" else "Reminder").setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_ALARM)
-            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(false).setPriority(Notification.PRIORITY_MAX)
-            .addAction(act("done", "Done", 0, 1)).addAction(act("snooze", "Snooze 10 min", 10, 2))
-        nm.notify(id.hashCode(), b.build())
-    }
-    private fun clearAlarm(id: String) = (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id.hashCode())
-
-    private fun handle(a: JSONObject) {
+    /** What the PC asks of the listener (the link service passes it on): media controls, replying, dismissing, calls. */
+    fun handle(a: JSONObject) {
         when (a.optString("a")) {
-            "alarm" -> { showAlarm(a); return }
-            "alarm-off" -> { clearAlarm(a.optString("id")); return }
             "media" -> { mediaCommand(a); return }
-            "clip" -> { copyText(a.optString("text")); return }
         }
         val key = a.optString("key")
         val sbn = shown[key] ?: runCatching { activeNotifications.firstOrNull { it.key == key } }.getOrNull() ?: return

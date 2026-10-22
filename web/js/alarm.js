@@ -55,3 +55,26 @@ ui.addEventListener('click', (e) => {
   const b = e.target.closest('button[data-a]');
   if (b) answer(b.dataset.a, +b.dataset.m || 0);
 });
+
+// ---- heads-ups: the PC says "5 min to go" as the time closes in; the last one before the alarm has one mild tone ----
+const soon = $('#soonUi');
+let soonT = 0;
+function mild() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const t = audio.currentTime + 0.02, o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.14, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0005, t + 1.0);
+    o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 1.1);
+  } catch {}
+  native?.vibrate?.(60);
+}
+on('soon', (m) => {
+  const left = Math.max(1, Math.round((m.due - Date.now()) / 60000));
+  $('b', soon).textContent = left >= 60 ? `IN ${Math.floor(left / 60)}H ${left % 60 ? left % 60 + 'M' : ''}`.trim() : `IN ${left} MIN`;
+  $('span', soon).textContent = m.text;
+  soon.hidden = false; void soon.offsetWidth; soon.classList.add('in');
+  clearTimeout(soonT);
+  soonT = setTimeout(() => { soon.classList.remove('in'); setTimeout(() => { soon.hidden = true; }, 520); }, m.kind === 'near' ? 9000 : 6500);
+  if (m.kind === 'near') mild();
+});

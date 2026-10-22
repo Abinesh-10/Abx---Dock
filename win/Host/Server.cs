@@ -34,7 +34,7 @@ public static class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.8.3";
+    public const string AppVersion = "0.9.0";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -129,7 +129,7 @@ public static class Server
             }
         });
         _ = Task.Run(Beacon);
-        Clip.Start(); Presence.Start(); Game.Start(); Buds.Start(); Reminders.Start(); _ = Task.Run(VitalsLoop);
+        Clip.Start(); Presence.Start(); Game.Start(); Buds.Start(); Reminders.Start(); AdbLink.Start(); _ = Task.Run(VitalsLoop);
         Reminders.Changed += () => ToPhones(new { t = "todolist", items = Reminders.List() });
         Store.TodosChanged += () => ToPhones(new { t = "todolist", items = Reminders.List() });
         Buds.Changed += list => Broadcast(new { t = "buds", list });
@@ -516,6 +516,33 @@ public static class Server
                 PhoneHub.Gone(S(await Body(ctx), "key") ?? "");
                 await Reply(ctx, 200, new { });
                 return;
+            // the phone's apps (names first, then pictures in batches), to be opened on the PC
+            case "/api/phone/apps" when post:
+                {
+                    Presence.Heard(ctx.Connection.RemoteIpAddress);
+                    var b = await Body(ctx);
+                    if (b.TryGetProperty("icons", out var ic) && ic.ValueKind == JsonValueKind.Object) { PhoneApps.SetIcons(ic); await Reply(ctx, 200, new { }); return; }
+                    var need = b.TryGetProperty("apps", out var ap) && ap.ValueKind == JsonValueKind.Array ? PhoneApps.Set(ap) : new List<string>();
+                    await Reply(ctx, 200, new { need });
+                    return;
+                }
+            // a file sent from the phone's share sheet: saved in Downloads\AbxDock and put on the notch's Tray
+            case "/api/phone/file" when post:
+                {
+                    Presence.Heard(ctx.Connection.RemoteIpAddress);
+                    ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
+                    var name = new string((ctx.Request.Query["name"].ToString() is { Length: > 0 } q ? q : "file").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim().TrimStart('.');
+                    if (name == "") name = "file";
+                    var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "AbxDock");
+                    Directory.CreateDirectory(dir);
+                    var path = Path.Combine(dir, name);
+                    for (int n = 2; File.Exists(path); n++) path = Path.Combine(dir, Path.GetFileNameWithoutExtension(name) + $" ({n})" + Path.GetExtension(name));
+                    await using (var fs = File.Create(path)) await ctx.Request.Body.CopyToAsync(fs);
+                    AbxDock.Notch.Shelf.Add(new[] { path });
+                    Activity.Raise("phone", "Received " + Path.GetFileName(path));
+                    await Reply(ctx, 204);
+                    return;
+                }
             case "/api/phone/mirror" when post:                  // this phone's screen on the PC (scrcpy)
                 {
                     var ip = ctx.Connection.RemoteIpAddress;

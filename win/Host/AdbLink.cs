@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+
+namespace AbxDock.Host;
+
+/// <summary>
+/// The phone over adb, wired once and then wireless. Plugging the phone in (USB debugging on, this PC allowed) does three
+/// things by itself: it gives the AbxDock app the permissions Android only hands out over adb (so it can live in the
+/// background, notice a copy from any app and read the notification list), it switches the phone's adb to Wi-Fi (port
+/// 5555) and remembers where the phone is; after that the cable isn't needed, and phone apps open on the PC over Wi-Fi.
+/// Wi-Fi adb lasts until the phone restarts; one cable plug-in brings it back.
+/// </summary>
+public static class AdbLink
+{
+    const string Package = "com.abxdock.app";
+    static readonly HashSet<string> Done = new();            // USB devices already set up this run
+    static string note = "";
+    public static string Why => note;
+
+    public static string Adb()
+    {
+        var sdk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk", "platform-tools", "adb.exe");
+        if (File.Exists(sdk)) return sdk;
+        var scrcpy = Scrcpy.Find();
+        return scrcpy == "" ? "" : Path.Combine(Path.GetDirectoryName(scrcpy)!, "adb.exe");
+    }
+
+    public static void Start() => Task.Run(async () =>
+    {
+        int n = 0;
+        while (true)
+        {
+            try { await Watch(n++); } catch { }
+            await Task.Delay(8000);
+        }
+    });
+
+    static async Task Watch(int round)
+    {
+        var adb = Adb();
+        if (adb == "" || !File.Exists(adb)) return;
+        var devs = await Devices(adb);
+        foreach (var (serial, state) in devs)
+            if (state == "device" && !serial.Contains(':') && Done.Add(serial)) await SetUp(adb, serial);
+        // phone out of the cable and on Wi-Fi: keep the wireless link alive (cheap when it already is)
+        var ip = Store.D.pc.adbIp;
+        if (ip != "" && Server.PhoneCount > 0 && round % 5 == 0 && !devs.Any(d => d.serial.StartsWith(ip + ":") && d.state == "device"))
+            await Run(adb, $"connect {ip}:5555", 5000);
+    }
+
+    static async Task SetUp(string adb, string serial)
+    {
+        string S(string args) => $"-s {serial} {args}";
+        foreach (var cmd in new[]
+        {
+            $"shell pm grant {Package} android.permission.READ_LOGS",
+            $"shell pm grant {Package} android.permission.POST_NOTIFICATIONS",
+            $"shell pm grant {Package} android.permission.BLUETOOTH_CONNECT",
+            $"shell appops set {Package} SYSTEM_ALERT_WINDOW allow",
+            $"shell dumpsys deviceidle whitelist +{Package}",
+            $"shell cmd notification allow_listener {Package}/{Package}.NotifService",
+        }) await Run(adb, S(cmd), 6000);
+        // where is the phone on the network? then let adb listen on Wi-Fi too
+        var route = await Run(adb, S("shell ip -f inet addr show wlan0"), 6000);
+        var m = Regex.Match(route, @"inet (\d+\.\d+\.\d+\.\d+)/");
+        if (m.Success)
+        {
+            await Run(adb, S("tcpip 5555"), 8000);
+            Store.Update(d => d.pc.adbIp = m.Groups[1].Value);
+            await Task.Delay(1500);
+            await Run(adb, $"connect {m.Groups[1].Value}:5555", 6000);
+        }
+        Activity.Raise("phone", "Phone set up for the background");
+    }
+
+    /// <summary>A phone adb can talk to: the cable first, then Wi-Fi (trying the remembered address). Null, with <see cref="Why"/>, if none.</summary>
+    public static async Task<string> Ready(string phoneIp)
+    {
+        var adb = Adb();
+        if (adb == "" || !File.Exists(adb)) { note = "adb isn't on this PC"; return null; }
+        var devs = await Devices(adb);
+        if (devs.Any(d => d.state == "unauthorized")) { note = "Tap Allow on your phone (tick “Always allow”), then try again"; return null; }
+        string pick() => devs.Where(d => d.state == "device").OrderBy(d => d.serial.Contains(':') ? 1 : 0).Select(d => d.serial).FirstOrDefault();
+        var s = pick();
+        if (s != null) return s;
+        foreach (var ip in new[] { Store.D.pc.adbIp, phoneIp }.Where(x => !string.IsNullOrEmpty(x)).Distinct())
+        {
+            await Run(adb, $"connect {ip}:5555", 6000);
+            devs = await Devices(adb);
+            if ((s = pick()) != null) return s;
+        }
+        note = "Plug the phone in once (USB debugging on); after that it works over Wi-Fi";
+        return null;
+    }
+
+    static async Task<List<(string serial, string state)>> Devices(string adb)
+    {
+        var o = await Run(adb, "devices", 6000);
+        return o.Split('\n').Skip(1).Select(l => l.Trim().Split('\t')).Where(p => p.Length == 2).Select(p => (p[0], p[1])).ToList();
+    }
+
+    public static async Task<string> Run(string exe, string args, int timeoutMs)
+    {
+        try
+        {
+            var p = Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
+            var read = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } return ""; }
+            return await read;
+        }
+        catch { return ""; }
+    }
+}

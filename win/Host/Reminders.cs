@@ -9,6 +9,9 @@ namespace AbxDock.Host;
 /// <summary>A reminder that is going off (or was missed). kind: due | missed | still.</summary>
 public sealed record AlarmInfo(string id, string text, long due, string kind);
 
+/// <summary>A heads-up before the alarm. kind: soon (banner only) | near (banner and one mild tone). left = ms until due.</summary>
+public sealed record HeadsUp(string id, string text, long due, string kind, long left);
+
 /// <summary>
 /// To-do reminders that actually ring. The PC (not a page) watches the clock: a few minutes before, at the time itself,
 /// and, if the PC was off, asleep or locked, as soon as it is back ("Missed"). At the time it is an alarm: a chime that
@@ -18,11 +21,12 @@ public sealed record AlarmInfo(string id, string text, long due, string kind);
 /// </summary>
 public static class Reminders
 {
-    const int DueBit = 4;
+    const int DueBit = 4;                                     // stage bits start higher (32, 64, …) so earlier saved states stay valid
     static readonly object Gate = new();
     static readonly Dictionary<string, (AlarmInfo info, DateTime started, DateTime lastRing, int rings)> Active = new();
     public static event Action<AlarmInfo> Raised;
     public static event Action<string> Cleared;
+    public static event Action<HeadsUp> Heads;
     public static event Action Changed;                       // the list itself changed (done, snoozed, repeated)
     public static void RaiseChanged() => Changed?.Invoke();
 
@@ -48,6 +52,7 @@ public static class Reminders
             bool snoozed = t.snooze > 0;
             long at = snoozed ? t.snooze : t.due;
             lock (Gate) if (Active.ContainsKey(t.id)) continue;
+            if (!snoozed) Prelude(t, now);
             if (now < at) continue;
             if (!snoozed && (t.fired & DueBit) != 0) continue;
             var late = now - at;
@@ -55,6 +60,53 @@ public static class Reminders
             Fire(t, late > 120_000 ? "missed" : snoozed ? "still" : "due");
         }
         Ring(now);
+    }
+
+    /// <summary>
+    /// How the time before a reminder is used: the span from setting it to its time is cut so that 50%, 30%, 20% and 10% of it are left, so a
+    /// to-do 10 minutes away gets a heads-up with 5, 3 and 2 minutes left, a single mild tone at 1 minute, and then the
+    /// alarm. Longer spans are counted from 12 hours before; very short ones get only the mild tone. Nothing is spread
+    /// thinner than a minute apart. Returns how long before the time each one comes, in ms; the last is the mild tone.
+    /// </summary>
+    public static List<long> Stages(long spanMs)
+    {
+        const long M = 60_000;
+        spanMs = Math.Min(spanMs, 12L * 60 * M);
+        if (spanMs < 45_000) return new();
+        if (spanMs < 4 * M) return new() { Math.Max(15_000, (spanMs / 2) / 5000 * 5000) };
+        var res = new List<long>();
+        foreach (var f in new[] { .5, .3, .2, .1 })
+        {
+            double mins = spanMs * f / M;
+            double step = mins >= 90 ? 15 : mins >= 20 ? 5 : 1;
+            long left = (long)(Math.Max(1, Math.Round(mins / step, MidpointRounding.AwayFromZero) * step) * M);
+            if (res.Count == 0 || res[^1] - left >= M) res.Add(left);
+        }
+        return res;
+    }
+
+    static void Prelude(Todo t, long now)
+    {
+        var armed = t.armed > 0 ? t.armed : t.at > 0 && t.at < t.due ? t.at : t.due - 15 * 60_000;
+        var stages = Stages(t.due - armed);
+        int mask = 0, pick = -1;
+        for (int i = 0; i < stages.Count; i++)
+        {
+            int bit = 32 << i;
+            if ((t.fired & bit) != 0 || now < t.due - stages[i]) continue;
+            mask |= bit;
+            if (now - (t.due - stages[i]) < 90_000) pick = i;                  // one that passed while the PC was off isn't replayed
+        }
+        if (mask == 0) return;
+        Store.Update(d => { var x = d.todos.FirstOrDefault(y => y.id == t.id); if (x != null) x.fired |= mask; });
+        if (pick < 0 || now >= t.due) return;
+        var h = new HeadsUp(t.id, t.text, t.due, pick == stages.Count - 1 ? "near" : "soon", t.due - now);
+        Heads?.Invoke(h);
+        Server.Diag($"reminder heads-up {h.kind}, {h.left / 1000}s left: {h.text}");
+        if (h.kind == "near" && Game.Name == "") Chime.Soft();
+        var msg = new { t = "soon", id = h.id, text = h.text, due = h.due, kind = h.kind, left = h.left };
+        Server.ToPhones(msg);
+        PhoneHub.Broadcast(new { a = "soon", id = h.id, text = h.text, due = h.due, kind = h.kind });
     }
 
     static void Mark(string id, bool silent)
@@ -118,7 +170,7 @@ public static class Reminders
         var d = DateTimeOffset.FromUnixTimeMilliseconds(x.due).LocalDateTime;
         do { d = d.AddDays(1); if (x.repeat == "weekdays") while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) d = d.AddDays(1); }
         while (d < DateTime.Now);
-        x.due = new DateTimeOffset(d).ToUnixTimeMilliseconds(); x.fired = 0; x.snooze = 0;
+        x.due = new DateTimeOffset(d).ToUnixTimeMilliseconds(); x.fired = 0; x.snooze = 0; x.armed = x.due - 30 * 60_000;
     }
 
     static void Clear(string id)
@@ -144,7 +196,7 @@ public static class Reminders
         if (text == "") return "";
         var id = Guid.NewGuid().ToString("N")[..8];
         repeat = repeat is "daily" or "weekdays" ? repeat : "";
-        Store.Update(d => d.todos.Add(new Todo { id = id, text = text.Length > 200 ? text[..200] : text, at = Now, due = due, repeat = repeat }));
+        Store.Update(d => d.todos.Add(new Todo { id = id, text = text.Length > 200 ? text[..200] : text, at = Now, due = due, repeat = repeat, armed = due > 0 ? Now : 0 }));
         Store.RaiseTodos(); Changed?.Invoke();
         return id;
     }
@@ -153,7 +205,7 @@ public static class Reminders
 /// <summary>The alarm sound: a soft three-note chime made in memory (no sound file to ship), played without blocking.</summary>
 static class Chime
 {
-    static byte[] wav;
+    static byte[] wav, soft;
     static System.Media.SoundPlayer player;
 
     public static void Play()
@@ -168,19 +220,32 @@ static class Chime
         catch { }
     }
 
-    static byte[] Make()
+    /// <summary>The mild tone before the alarm: one quiet, rounded note.</summary>
+    public static void Soft()
+    {
+        try
+        {
+            soft ??= Make(new[] { 880.0 }, new[] { 0.0 }, 1.1, 0.16, 3.4);
+            player?.Dispose();
+            player = new System.Media.SoundPlayer(new MemoryStream(soft));
+            player.Play();
+        }
+        catch { }
+    }
+
+    static byte[] Make() => Make(new[] { 659.25, 783.99, 1046.50, 783.99, 1046.50 }, new[] { 0.00, 0.20, 0.40, 0.95, 1.15 }, 2.1, 0.34, 5.2);
+
+    static byte[] Make(double[] notes, double[] starts, double seconds, double gain, double decay)
     {
         const int rate = 44100;
-        double[] notes = { 659.25, 783.99, 1046.50, 783.99, 1046.50 };            // E5 G5 C6 G5 C6
-        double[] starts = { 0.00, 0.20, 0.40, 0.95, 1.15 };
-        int n = (int)(rate * 2.1);
+        int n = (int)(rate * seconds);
         var mix = new double[n];
         for (int k = 0; k < notes.Length; k++)
         {
             int s0 = (int)(starts[k] * rate), len = (int)(0.7 * rate);
             for (int i = 0; i < len && s0 + i < n; i++)
             {
-                double t = (double)i / rate, env = Math.Min(1, t / 0.008) * Math.Exp(-t * 5.2);
+                double t = (double)i / rate, env = Math.Min(1, t / 0.008) * Math.Exp(-t * decay);
                 mix[s0 + i] += env * (Math.Sin(2 * Math.PI * notes[k] * t) + 0.28 * Math.Sin(2 * Math.PI * notes[k] * 2 * t) + 0.08 * Math.Sin(2 * Math.PI * notes[k] * 3 * t));
             }
         }
@@ -188,7 +253,7 @@ static class Chime
         var w = new BinaryWriter(ms);
         w.Write("RIFF"u8); w.Write(36 + n * 2); w.Write("WAVEfmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
         w.Write("data"u8); w.Write(n * 2);
-        foreach (var v in mix) w.Write((short)(Math.Clamp(v * 0.34, -1, 1) * 32767));
+        foreach (var v in mix) w.Write((short)(Math.Clamp(v * gain, -1, 1) * 32767));
         return ms.ToArray();
     }
 }

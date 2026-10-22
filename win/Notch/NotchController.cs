@@ -44,6 +44,7 @@ public sealed class NotchController : IDisposable
         Server.FileProgress += OnFileProgress;
         Store.TodosChanged += OnTodos;
         Shelf.Changed += OnShelf;
+        PhoneApps.Changed += () => ui.InvokeAsync(() => h.Post(new { t = "papps-changed" }));
         vol.Changed += (l, m, ours) => ui.InvokeAsync(() => h.Post(new { t = "vol", level = l, muted = m, hud = !ours }));
         bright.Changed += lvl => ui.InvokeAsync(() => h.Post(new { t = "bright", level = lvl, hud = DateTime.Now > brightFromUsUntil }));
         toasts.Arrived += OnToast;
@@ -51,6 +52,7 @@ public sealed class NotchController : IDisposable
         PhoneHub.Posted += OnPhoneNotif;
         PhoneHub.Removed += OnPhoneGone;
         Reminders.Raised += a => ui.InvokeAsync(() => h.Post(new { t = "alarm", a.id, a.text, a.due, a.kind }));
+        Reminders.Heads += x => ui.InvokeAsync(() => h.Post(new { t = "soon", x.id, x.text, x.due, x.kind }));
         Reminders.Cleared += id => ui.InvokeAsync(() => h.Post(new { t = "alarm-off", id }));
         Buds.Changed += list => ui.InvokeAsync(() => h.Post(new { t = "buds", list }));
         PhoneHub.Battery += (lv, ch) => ui.InvokeAsync(() => h.Post(new { t = "pbat", level = lv, charging = ch, name = Server.PhoneName }));
@@ -330,6 +332,15 @@ public sealed class NotchController : IDisposable
                     break;
                 case "kbd": h.Keyboard(m.TryGetProperty("on", out var kb) && kb.ValueKind == JsonValueKind.True); break;
                 case "notif-settings": System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true }); break;
+                case "phone-apps": h.Post(new { t = "papps", items = PhoneApps.ForNotch() }); break;
+                case "phone-app":
+                    {
+                        var pkg = S("p");
+                        Activity.Raise("launch", "Opening " + PhoneApps.LabelOf(pkg) + "…");
+                        var phoneIp = Presence.LastIp?.ToString() ?? "";
+                        _ = Task.Run(async () => Activity.Raise("phone", await Scrcpy.OpenApp(pkg, phoneIp)));
+                        break;
+                    }
                 case "tray-open": Shelf.Open(S("id")); break;
                 case "tray-remove": Shelf.Remove(S("id")); break;
                 case "tray-clear": Shelf.Clear(); break;
@@ -425,7 +436,11 @@ public sealed class NotchController : IDisposable
         }).Where(x => x.id != "" && x.text != "").ToList();
         // the island doesn't know what already rang or is snoozed: carry that over (unless the time itself changed)
         var old = Store.D.todos.ToDictionary(t => t.id, t => t);
-        foreach (var t in list) if (old.TryGetValue(t.id, out var o) && o.due == t.due) { t.fired = o.fired; t.snooze = o.snooze; }
+        foreach (var t in list)
+        {
+            if (old.TryGetValue(t.id, out var o) && o.due == t.due) { t.fired = o.fired; t.snooze = o.snooze; t.armed = o.armed; }
+            else if (t.due > 0) t.armed = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        }
         Store.Update(d => d.todos = list);
         Reminders.RaiseChanged();
     }

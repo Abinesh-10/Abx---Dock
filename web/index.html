@@ -5,6 +5,28 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,interactive-widget=resizes-content">
 <meta name="theme-color" content="#0d0d0c">
 <meta name="mobile-web-app-capable" content="yes">
+<style>
+  /* the splash must paint before anything else loads, so it carries its own styles */
+  html, body { background: #0d0d0c; }
+  #splash { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: #0d0d0c; color: #f2f1ec; transition: opacity .45s ease, visibility .45s; font: 500 13px system-ui, sans-serif; }
+  #splash.off { opacity: 0; visibility: hidden; pointer-events: none; }
+  #splash svg { width: 76px; height: 76px; overflow: visible; }
+  #splash .sp-box { fill: none; stroke: #f2f1ec; stroke-width: 2; stroke-dasharray: 100; stroke-dashoffset: 100; animation: spDraw 1s .1s cubic-bezier(.3, .7, .2, 1) forwards, spBreathe 2.4s 1.2s ease-in-out infinite; transform-origin: 16px 16px; }
+  #splash .sp-sq { fill: #f2f1ec; transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; animation: spPop .5s cubic-bezier(.3, 1.5, .5, 1) forwards, spWave 1.6s 1.4s ease-in-out infinite; }
+  #splash .sp-sq:nth-of-type(2) { animation-delay: .55s, 1.4s; } #splash .sp-sq:nth-of-type(3) { fill: #ff5b1f; animation-delay: .7s, 1.55s; } #splash .sp-sq:nth-of-type(4) { animation-delay: .85s, 1.7s; }
+  #splash b { font-size: 22px; font-weight: 650; letter-spacing: -.02em; opacity: 0; animation: spFade .6s .5s ease forwards; }
+  #splash .sp-say { min-height: 18px; color: #8c8b86; opacity: 0; animation: spFade .6s .9s ease forwards; text-align: center; padding: 0 28px; line-height: 1.5; }
+  #splash .sp-act { display: none; gap: 10px; }
+  #splash.stuck .sp-act { display: flex; }
+  #splash .sp-act button { height: 42px; padding: 0 20px; border-radius: 21px; border: 0; background: #f2f1ec; color: #000; font: 600 14px system-ui, sans-serif; }
+  #splash .sp-act button + button { background: #232321; color: #f2f1ec; }
+  @keyframes spDraw { to { stroke-dashoffset: 0; } }
+  @keyframes spBreathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+  @keyframes spPop { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
+  @keyframes spWave { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-2.2px); } }
+  @keyframes spFade { to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #splash * { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; } }
+</style>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
 <link rel="preload" href="/vendor/fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
@@ -15,6 +37,30 @@
 <title>AbxDock</title>
 </head>
 <body>
+
+<!-- opening splash: shown until the dock, the pairing screen or the "can't reach" screen takes over -->
+<div id="splash" role="status" aria-live="polite">
+  <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="sp-box" x="2" y="2" width="28" height="28" rx="7.5" pathLength="100"/><rect class="sp-sq" x="7" y="18.5" width="5.2" height="5.2" rx="1.3"/><rect class="sp-sq" x="13.4" y="18.5" width="5.2" height="5.2" rx="1.3"/><rect class="sp-sq" x="19.8" y="18.5" width="5.2" height="5.2" rx="1.3"/></svg>
+  <b>AbxDock</b>
+  <span class="sp-say">Opening…</span>
+  <div class="sp-act"><button id="spRetry">Try again</button><button id="spFind">Find my PC</button></div>
+</div>
+<script>
+  // A splash that can't get stuck: if the dock hasn't appeared after a while, say so and offer a way out.
+  (function () {
+    var sp = document.getElementById('splash'), say = sp.querySelector('.sp-say'), t1, t2;
+    window.abxSplash = {
+      say: function (m) { say.textContent = m; },
+      fail: function (m) { say.textContent = m; sp.classList.add('stuck'); },
+      off: function () { clearTimeout(t1); clearTimeout(t2); sp.classList.add('off'); },
+    };
+    t1 = setTimeout(function () { say.textContent = 'Looking for your PC…'; }, 3500);
+    t2 = setTimeout(function () { say.textContent = 'This is taking longer than it should.'; sp.classList.add('stuck'); }, 12000);
+    document.getElementById('spRetry').onclick = function () { location.reload(); };
+    document.getElementById('spFind').onclick = function () { if (window.AbxNative && AbxNative.findPc) AbxNative.findPc(); else location.reload(); };
+    addEventListener('error', function (e) { if (!sp.classList.contains('off')) { say.textContent = 'Something went wrong starting up.'; sp.classList.add('stuck'); } });
+  })();
+</script>
 
 <template id="tpl-mark">
   <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="7.5" fill="none" stroke="currentColor" stroke-width="2"/><rect x="7" y="18.5" width="5.2" height="5.2" rx="1.3" fill="currentColor"/><rect x="13.4" y="18.5" width="5.2" height="5.2" rx="1.3" style="fill:var(--accent)"/><rect x="19.8" y="18.5" width="5.2" height="5.2" rx="1.3" fill="currentColor"/></svg>
@@ -306,6 +352,7 @@
         <div class="gb"><div class="gi">
           <div class="row"><span>Lock when I leave<small class="row-sub">Locks the PC about two minutes after this phone goes out of reach</small></span><button class="switch" id="lockAway" role="switch" aria-label="Lock when I leave"></button></div>
           <div class="row"><span>Clipboard<small class="row-sub">Copy on one, paste on the other</small></span><button class="switch" id="clipSync" role="switch" aria-label="Clipboard sync"></button></div>
+          <div class="row" id="bgRow" hidden><span>Works in the background<small class="row-sub" id="bgSub">Alarms, battery, earbuds and clipboard keep working when another app is open</small></span><button class="key" id="bgBtn">Allow</button></div>
           <div class="row" id="budsRow" hidden><span>Earbuds on this phone<small class="row-sub" id="budsSub">Show their charge on the PC and here</small></span><button class="key" id="budsBtn">Allow</button></div>
           <div class="row" id="notifRow" hidden><span>Notifications on PC<small class="row-sub" id="notifSub">Show this phone's notifications in the PC's Dynamic Island</small></span><button class="key" id="notifBtn">Allow</button></div>
         </div></div>
@@ -464,6 +511,7 @@
   </div>
 </div>
 
+<div id="soonUi" role="status" aria-live="polite" hidden><b></b><span></span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="/js/lyricfx.js"></script>

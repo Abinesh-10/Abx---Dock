@@ -3,8 +3,6 @@
 <head>
 <meta charset="utf-8">
 <title>AbxDock Notch</title>
-<link rel="stylesheet" href="/vendor/ph/regular/style.css">
-<link rel="stylesheet" href="/vendor/ph/fill/style.css">
 <link rel="stylesheet" href="island.css">
 </head>
 <body>
@@ -77,6 +75,7 @@
           <button data-tab="nook" class="on"><i class="ph-fill ph-house-simple"></i>Nook</button>
           <button data-tab="tray"><i class="ph-fill ph-tray"></i>Tray</button>
           <button data-tab="todo"><i class="ph-fill ph-check-circle"></i>To-do<em class="tab-n" id="todoN"></em></button>
+          <button data-tab="apps"><i class="em">📲</i>Apps</button>
         </nav>
         <div class="o-right">
           <span class="stats" id="stats">
@@ -154,6 +153,13 @@
         <div class="td-empty"><i class="ph ph-check-circle"></i><span>All done</span><small>Give one a time and the island reminds you before it's due</small></div>
       </div>
 
+      <!-- the phone's apps: tap one and it opens in its own window on the PC -->
+      <div class="pane p-apps">
+        <div class="ap-head"><b>Phone apps</b><input class="ap-find" placeholder="Search" spellcheck="false" aria-label="Search phone apps"></div>
+        <div class="ap-grid"></div>
+        <div class="ap-empty"><i class="em">📱</i><span>No phone apps yet</span><small>Open AbxDock on the phone once; its apps appear here</small></div>
+      </div>
+
       <div class="pane p-inbox">
         <div class="ib-head"><b>Notifications</b><button class="link" id="ibClear">Clear</button></div>
         <div class="ib-list"></div>
@@ -163,37 +169,26 @@
 
       <div class="pane p-settings">
         <div class="set-col">
-          <div class="set-row"><span class="lbl">Show</span>
-            <span class="chips" id="mods">
-              <button data-k="music">Music</button><button data-k="calendar">Calendar</button><button data-k="mirror">Mirror</button><button data-k="stats">Stats</button>
-            </span>
-          </div>
-          <div class="set-row"><span class="lbl">Colour</span>
-            <span class="swatches" id="colors">
-              <button data-c="auto" title="Match the music"></button><button data-c="white"></button><button data-c="blue"></button><button data-c="purple"></button><button data-c="pink"></button><button data-c="orange"></button><button data-c="green"></button>
-            </span>
-          </div>
-          <div class="set-row"><span class="lbl">Size</span>
-            <span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span>
-          </div>
-          <div class="set-row"><span class="lbl">Remind</span>
-            <span class="seg" id="lead"><button data-m="5">5 min</button><button data-m="15">15 min</button><button data-m="30">30 min</button></span>
-          </div>
-          <div class="set-row"><span class="lbl">Calendar</span>
-            <span class="cal-set"><button class="pill" id="calPaste"><i class="ph ph-clipboard-text"></i>Paste link</button><button class="link" id="calClear" hidden>Unlink</button><small id="calState"></small></span>
-          </div>
+          <div class="set-h">On the island</div>
+          <label class="set-row sw-row"><i class="em">🎵</i><span>Music</span><button class="sw" data-k="music"></button></label>
+          <div class="set-row sw-row"><i class="em">🗓️</i><span>Calendar<small id="calState">Link one to see events</small></span><button class="link" id="calPaste">Paste link</button><button class="link" id="calClear" hidden>Unlink</button><button class="sw" data-k="calendar"></button></div>
+          <label class="set-row sw-row"><i class="em">🪞</i><span>Mirror</span><button class="sw" data-k="mirror"></button></label>
+          <label class="set-row sw-row"><i class="em">📊</i><span>CPU and memory</span><button class="sw" data-k="stats"></button></label>
+          <div class="set-row sw-row"><i class="em">↔️</i><span>Size</span><span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span></div>
         </div>
         <div class="set-col">
-          <label class="set-row sw-row"><span>Volume HUD<small>Replaces the Windows pop-up</small></span><button class="sw" data-k="hud"></button></label>
-          <label class="set-row sw-row"><span>Notifications<small id="notifState">Windows banners in the notch</small></span><button class="sw" data-k="notify"></button></label>
-          <label class="set-row sw-row"><span>Hide in fullscreen<small>Games and video stay clear</small></span><button class="sw" data-k="fullscreen"></button></label>
-          <label class="set-row sw-row"><span>To-do reminders<small>On the island before they're due</small></span><button class="sw" data-k="todo"></button></label>
-          <div class="set-row sw-row"><span>Phone<small id="phoneState">Not connected</small></span><button class="pill" id="pair"><i class="ph ph-qr-code"></i>Pair</button></div>
+          <div class="set-h">Behaviour</div>
+          <label class="set-row sw-row"><i class="em">🔊</i><span>Volume pop-up<small>Replaces the Windows one</small></span><button class="sw" data-k="hud"></button></label>
+          <label class="set-row sw-row"><i class="em">🔔</i><span>Notifications<small id="notifState">Windows banners in the notch</small></span><button class="sw" data-k="notify"></button></label>
+          <label class="set-row sw-row"><i class="em">🎮</i><span>Hide in fullscreen<small>Games and video stay clear</small></span><button class="sw" data-k="fullscreen"></button></label>
+          <label class="set-row sw-row"><i class="em">⏰</i><span>To-do reminders<small>Heads-ups, then the alarm</small></span><button class="sw" data-k="todo"></button></label>
+          <div class="set-row sw-row"><i class="em">📱</i><span>Phone<small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
         </div>
       </div>
     </section>
   </div>
 </div>
+<script src="emoji.js"></script>
 <script src="/js/lyricfx.js"></script>
 <script src="/js/card.js"></script>
 <script src="island.js"></script>

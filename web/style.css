@@ -984,3 +984,10 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 .rm.ring .rm-t { color: #ff9f0a; }
 .rm-x { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); flex: none; }
 .rm-empty { color: var(--dim); font-size: 13px; padding: 26px 4px; text-align: center; }
+
+/* a heads-up that a to-do is coming up (the alarm itself is #alarmUi) */
+#soonUi { position: fixed; z-index: 590; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translate(-50%, -140%); max-width: min(92vw, 520px); display: flex; align-items: baseline; gap: 12px; padding: 12px 20px; border-radius: 999px; background: rgba(30, 30, 28, .94); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); border: 1px solid var(--line-2); color: var(--text); box-shadow: 0 10px 30px rgba(0, 0, 0, .4); transition: transform .5s cubic-bezier(.2, 1.1, .3, 1); }
+#soonUi:not([hidden]) { display: flex; }
+#soonUi.in { transform: translate(-50%, 0); }
+#soonUi b { font: 700 12px var(--mono); letter-spacing: .06em; color: #ff9f0a; white-space: nowrap; }
+#soonUi span { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

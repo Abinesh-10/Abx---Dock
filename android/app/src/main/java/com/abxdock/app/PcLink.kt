@@ -30,6 +30,29 @@ object PcLink {
         return attempt(ctx, moved, method, path, body, readTimeoutMs)
     }
 
+    /** Streams a file to the PC (raw body, name in the query). Returns the HTTP status, or null when the PC can't be reached. */
+    fun upload(ctx: Context, path: String, name: String, data: java.io.InputStream, size: Long): Int? {
+        val pc = pc(ctx) ?: return null
+        if (token(ctx, pc).isEmpty()) return null
+        return runCatching {
+            val c = URL(pc.url + path + "?name=" + java.net.URLEncoder.encode(name, "UTF-8")).openConnection() as HttpURLConnection
+            if (c is HttpsURLConnection) {
+                c.sslSocketFactory = Downloads.pinned(pc.fp).socketFactory
+                c.setHostnameVerifier { _, _ -> true }
+            }
+            c.requestMethod = "POST"
+            c.connectTimeout = 6000; c.readTimeout = 120000
+            c.setRequestProperty("x-token", token(ctx, pc))
+            c.setRequestProperty("content-type", "application/octet-stream")
+            c.doOutput = true
+            if (size >= 0) c.setFixedLengthStreamingMode(size) else c.setChunkedStreamingMode(64 * 1024)
+            try {
+                c.outputStream.use { o -> data.copyTo(o, 64 * 1024) }
+                c.responseCode
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
     private fun attempt(ctx: Context, pc: Pc, method: String, path: String, body: JSONObject?, readTimeoutMs: Int): Pair<Int, String>? = runCatching {
         val c = URL(pc.url + path).openConnection() as HttpURLConnection
         if (c is HttpsURLConnection) {

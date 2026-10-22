@@ -67,7 +67,7 @@ class MainActivity : Activity() {
         WebBundle.init(this)
         watchNetwork()
         val saved = savedPc()
-        if (saved != null) launch(saved) else showFinder()
+        if (saved != null) { launch(saved); LinkService.start(this) } else showFinder()
     }
 
     override fun onResume() {
@@ -171,6 +171,7 @@ class MainActivity : Activity() {
     fun open(pc: Pc) {
         current = pc
         PcLink.save(this, pc)
+        LinkService.start(this)                     // paired: the link keeps going when the app isn't in front
         web.loadUrl(pc.url)
     }
 
@@ -433,6 +434,31 @@ class Bridge(private val a: MainActivity) {
     }
     @JavascriptInterface fun setClip(text: String) {
         a.runOnUiThread { runCatching { (a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("AbxDock", text)) } }
+    }
+
+    /** What the background link needs, for Setup: is it running, and which permissions are in place. */
+    @JavascriptInterface fun background(): String {
+        val pm = a.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        return JSONObject()
+            .put("running", LinkService.live != null)
+            .put("battery", pm.isIgnoringBatteryOptimizations(a.packageName))
+            .put("overlay", android.provider.Settings.canDrawOverlays(a))
+            .put("logs", a.checkSelfPermission("android.permission.READ_LOGS") == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            .put("notif", android.os.Build.VERSION.SDK_INT < 33 || a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            .toString()
+    }
+    /** Walks through the two switches Android wants a person to flip: no battery limits, and "display over other apps". */
+    @JavascriptInterface fun allowBackground(which: String) {
+        a.runOnUiThread {
+            runCatching {
+                val pkg = android.net.Uri.parse("package:" + a.packageName)
+                when (which) {
+                    "battery" -> a.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg))
+                    "overlay" -> a.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg))
+                    "notif" -> a.askNotifications()
+                }
+            }
+        }
     }
 
     /** The PC we used last time, by certificate — the finder reconnects to it on its own, even at a new IP. */
