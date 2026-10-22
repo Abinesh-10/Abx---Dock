@@ -1,6 +1,9 @@
 package com.abxdock.app
 
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.RemoteInput
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
@@ -299,8 +302,36 @@ class NotifService : NotificationListenerService() {
 
     private fun sleep(ms: Long) = try { Thread.sleep(ms) } catch (_: InterruptedException) { }
 
+    // ---- a to-do's alarm: a loud, persistent notification with Done and Snooze (the PC stops it everywhere when answered) ----
+    private fun showAlarm(a: JSONObject) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (android.os.Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("reminders") == null) {
+            nm.createNotificationChannel(NotificationChannel("reminders", "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "To-do reminders from your PC"
+                enableVibration(true); vibrationPattern = longArrayOf(0, 300, 200, 300, 200, 600)
+                setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM),
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build())
+            })
+        }
+        val id = a.optString("id"); val text = a.optString("text")
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        fun act(name: String, label: String, min: Int, code: Int) = Notification.Action.Builder(null, label,
+            PendingIntent.getBroadcast(this, id.hashCode() + code, Intent(this, ReminderReceiver::class.java).putExtra("id", id).putExtra("act", name).putExtra("min", min), flags)).build()
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
+        val missed = a.optString("kind") == "missed"
+        val b = if (android.os.Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "reminders") else @Suppress("DEPRECATION") Notification.Builder(this)
+        b.setSmallIcon(R.drawable.ic_stat).setContentTitle(if (missed) "Missed reminder" else "Reminder").setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_ALARM)
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(false).setPriority(Notification.PRIORITY_MAX)
+            .addAction(act("done", "Done", 0, 1)).addAction(act("snooze", "Snooze 10 min", 10, 2))
+        nm.notify(id.hashCode(), b.build())
+    }
+    private fun clearAlarm(id: String) = (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id.hashCode())
+
     private fun handle(a: JSONObject) {
         when (a.optString("a")) {
+            "alarm" -> { showAlarm(a); return }
+            "alarm-off" -> { clearAlarm(a.optString("id")); return }
             "media" -> { mediaCommand(a); return }
             "clip" -> { copyText(a.optString("text")); return }
         }

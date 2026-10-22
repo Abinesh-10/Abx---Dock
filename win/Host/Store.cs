@@ -52,6 +52,9 @@ public sealed class Todo
     public bool done { get; set; }
     public long at { get; set; }
     public long due { get; set; }                       // when it's due (ms since 1970), 0 = no time
+    public long snooze { get; set; }                    // snoozed until (ms), 0 = not snoozed
+    public int fired { get; set; }                      // which reminders already rang for this due time (bit 4 = the alarm itself)
+    public string repeat { get; set; } = "";            // "", "daily" or "weekdays"
 }
 
 /// <summary>Settings the phone's Setup changes but that the PC acts on.</summary>

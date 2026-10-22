@@ -951,3 +951,36 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 .buds-chip .mb i { display: block; height: 100%; border-radius: 1.5px; background: var(--text); transition: width .6s var(--ease); }
 .buds-chip.low .mb i { background: #ff453a; }
 @keyframes budsIn { from { opacity: 0; transform: scale(.9); } }
+
+/* ---------- Reminders: the alarm screen and the list ---------- */
+#alarmUi { position: fixed; inset: 0; z-index: 600; display: none; place-items: center; background: rgba(0, 0, 0, .92); -webkit-backdrop-filter: blur(26px); backdrop-filter: blur(26px); color: #fff; }
+#alarmUi:not([hidden]) { display: grid; animation: cuIn .35s var(--ease) both; }
+.al-card { display: flex; flex-direction: column; align-items: center; gap: 1.4vh; text-align: center; padding: 3vh 6vw; max-width: min(760px, 92vw); }
+.al-bell { width: 12vh; height: 12vh; min-width: 64px; min-height: 64px; border-radius: 50%; display: grid; place-items: center; background: #ff9f0a; color: #000; font-size: 5.6vh; animation: alRing 1.2s ease-in-out infinite; }
+#alarmUi.missed .al-bell { background: #ff453a; color: #fff; animation: none; }
+@keyframes alRing { 0%, 100% { transform: rotate(0); box-shadow: 0 0 0 0 rgba(255, 159, 10, .5); } 10% { transform: rotate(-14deg); } 20% { transform: rotate(12deg); } 30% { transform: rotate(-9deg); } 40% { transform: rotate(6deg); } 50%, 60% { transform: rotate(0); box-shadow: 0 0 0 3vh rgba(255, 159, 10, 0); } }
+.al-time { margin-top: 1vh; font: 600 clamp(12px, 2.6vh, 18px) var(--mono); letter-spacing: .16em; text-transform: uppercase; color: rgba(255, 255, 255, .55); }
+.al-text { font: 700 clamp(26px, 8.4vh, 66px)/1.08 "Inter Display", var(--sans); letter-spacing: -.03em; text-wrap: balance; word-break: break-word; }
+.al-more { font: 500 12px var(--mono); color: rgba(255, 255, 255, .45); min-height: 1.2em; }
+.al-acts { display: flex; gap: 10px; margin-top: 2vh; }
+.al-acts button { height: clamp(40px, 8vh, 54px); padding: 0 20px; border-radius: 999px; font: 600 clamp(13px, 2.6vh, 16px) var(--sans); background: rgba(255, 255, 255, .12); color: #fff; transition: transform .15s, background .2s; }
+.al-acts button:active, .al-done:active { transform: scale(.95); }
+.al-done { margin-top: 1vh; height: clamp(46px, 9vh, 60px); padding: 0 42px; border-radius: 999px; display: flex; align-items: center; gap: 10px; font: 700 clamp(15px, 3vh, 19px) var(--sans); background: #ff9f0a; color: #000; transition: transform .15s; }
+
+.rm-add { display: flex; flex-direction: column; gap: 10px; padding: 12px 0 14px; border-bottom: 1px solid var(--line); }
+.rm-add > input { height: 46px; padding: 0 14px; border-radius: 12px; background: var(--sunk); border: 1px solid var(--line); color: var(--text); font: 500 15px var(--sans); }
+.rm-when { display: flex; gap: 8px; align-items: center; }
+.rm-when button, .rm-when input { height: 40px; border-radius: 10px; background: var(--sunk); border: 1px solid var(--line); color: var(--text); font: 500 13px var(--mono); padding: 0 12px; }
+.rm-when input { flex: 1; min-width: 0; color-scheme: dark; }
+.rm-when .rm-go { width: 48px; padding: 0; display: grid; place-items: center; background: var(--accent); color: var(--on-accent, #000); border: 0; }
+.rm-list { display: flex; flex-direction: column; }
+.rm { display: flex; align-items: center; gap: 12px; min-height: 54px; border-bottom: 1px solid var(--line); transition: opacity .3s, transform .3s; }
+.rm.gone { opacity: 0; transform: translateX(14px); }
+.rm-c { width: 26px; height: 26px; border-radius: 50%; border: 1.6px solid var(--faint); display: grid; place-items: center; color: transparent; flex: none; transition: background .2s, color .2s, border-color .2s; }
+.rm-c:active { background: var(--accent); color: var(--on-accent, #000); border-color: var(--accent); }
+.rm-t { flex: 1; min-width: 0; font-size: 15px; line-height: 1.3; }
+.rm-d { flex: none; font: 500 11.5px var(--mono); color: var(--dim); }
+.rm-d.over { color: #ff453a; }
+.rm.ring .rm-t { color: #ff9f0a; }
+.rm-x { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--faint); flex: none; }
+.rm-empty { color: var(--dim); font-size: 13px; padding: 26px 4px; text-align: center; }

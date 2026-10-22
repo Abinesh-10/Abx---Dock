@@ -74,6 +74,7 @@
       <div class="meter" id="mCpu"><span class="k">CPU</span><span class="segs"></span><span class="v">--</span></div>
       <div class="meter" id="mRam"><span class="k">RAM</span><span class="segs"></span><span class="v">--</span></div>
     </div>
+    <button id="remBtn" class="key sq" aria-label="Reminders"><i class="ph ph-bell-ringing"></i></button>
     <button id="ctlBtn" class="key sq" aria-label="Volume and brightness"><i class="ph ph-sliders-horizontal"></i></button>
     <div class="ctl-pop" id="ctlPop" hidden>
       <div class="ctl-row">
@@ -419,6 +420,32 @@
   <section class="sb-game" id="sbGame" aria-hidden="true"></section>
   <div class="sb-dots" id="sbDots"><i></i><i></i><i></i></div>
 </div>
+
+<div id="alarmUi" hidden role="alertdialog" aria-label="Reminder">
+  <div class="al-card">
+    <div class="al-bell"><i class="ph-fill ph-bell-ringing"></i></div>
+    <span class="al-time"></span>
+    <b class="al-text"></b>
+    <span class="al-more"></span>
+    <div class="al-acts">
+      <button data-a="snooze" data-m="5">Snooze 5 min</button><button data-a="snooze" data-m="10">10 min</button><button data-a="snooze" data-m="30">30 min</button>
+    </div>
+    <button class="al-done" data-a="done"><i class="ph-bold ph-check"></i>Done</button>
+  </div>
+</div>
+
+<aside id="remUi" class="overlay side" hidden>
+  <div class="panel setup">
+    <header class="phead"><div class="ptitle"><h2>Reminders</h2></div><button class="key sq" id="remClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
+    <div class="rows">
+      <form id="remForm" class="rm-add" autocomplete="off">
+        <input id="remText" placeholder="Remind me to…" maxlength="200" aria-label="Reminder">
+        <div class="rm-when"><button type="button" id="remDay">Today</button><input id="remTime" type="time" aria-label="Time"><button class="rm-go" type="submit" aria-label="Add"><i class="ph-bold ph-plus"></i></button></div>
+      </form>
+      <div id="remList" class="rm-list"></div>
+    </div>
+  </div>
+</aside>
 
 <div id="cardUi" hidden>
   <div class="cu">

@@ -34,7 +34,7 @@ public static class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.8.2";
+    public const string AppVersion = "0.8.3";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -129,7 +129,9 @@ public static class Server
             }
         });
         _ = Task.Run(Beacon);
-        Clip.Start(); Presence.Start(); Game.Start(); Buds.Start(); _ = Task.Run(VitalsLoop);
+        Clip.Start(); Presence.Start(); Game.Start(); Buds.Start(); Reminders.Start(); _ = Task.Run(VitalsLoop);
+        Reminders.Changed += () => ToPhones(new { t = "todolist", items = Reminders.List() });
+        Store.TodosChanged += () => ToPhones(new { t = "todolist", items = Reminders.List() });
         Buds.Changed += list => Broadcast(new { t = "buds", list });
         Game.Changed += name =>
         {
@@ -275,6 +277,7 @@ public static class Server
         try { await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "running", ids = Wins.RunningApps() })); } catch { }
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "game", on = Game.Name != "", name = Game.Name }));
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "buds", list = Buds.All }));
+        foreach (var a in Reminders.Current) await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "alarm", a.id, a.text, a.due, a.kind }));
         var buf = new byte[8192];
         var msg = new MemoryStream();
         try
@@ -577,6 +580,31 @@ public static class Server
                     return;
                 }
             // frames per second need Windows' permission (once); this asks for it, on the PC
+            // to-dos and their reminders, for the phone's Reminders panel and the phone's notification buttons
+            case "/api/todos":
+                if (post)
+                {
+                    var b = await Body(ctx);
+                    long due = b.TryGetProperty("due", out var dv) && dv.ValueKind == JsonValueKind.Number ? dv.GetInt64() : 0;
+                    var id = Reminders.Add(S(b, "text"), due, S(b, "repeat") ?? "");
+                    if (id == "") { await Reply(ctx, 400, new { }); return; }
+                }
+                await Reply(ctx, 200, Reminders.List());
+                return;
+            case "/api/todo/act" when post:
+                {
+                    var b = await Body(ctx);
+                    var id = S(b, "id") ?? "";
+                    switch (S(b, "a"))
+                    {
+                        case "done": Reminders.Done(id); break;
+                        case "snooze": Reminders.Snooze(id, Int(b, "min", 1440)); break;
+                        case "delete": Reminders.Delete(id); break;
+                        default: await Reply(ctx, 400, new { }); return;
+                    }
+                    await Reply(ctx, 204);
+                    return;
+                }
             case "/api/buds":
                 await Reply(ctx, 200, Buds.All);
                 return;

@@ -50,6 +50,8 @@ public sealed class NotchController : IDisposable
         toasts.Gone += id => h.Post(new { t = "toast-gone", id });
         PhoneHub.Posted += OnPhoneNotif;
         PhoneHub.Removed += OnPhoneGone;
+        Reminders.Raised += a => ui.InvokeAsync(() => h.Post(new { t = "alarm", a.id, a.text, a.due, a.kind }));
+        Reminders.Cleared += id => ui.InvokeAsync(() => h.Post(new { t = "alarm-off", id }));
         Buds.Changed += list => ui.InvokeAsync(() => h.Post(new { t = "buds", list }));
         PhoneHub.Battery += (lv, ch) => ui.InvokeAsync(() => h.Post(new { t = "pbat", level = lv, charging = ch, name = Server.PhoneName }));
         battery = Battery.Read();
@@ -144,6 +146,7 @@ public sealed class NotchController : IDisposable
         artKey = trackKey = appKey = "";
         PushPrefs();
         h.Post(new { t = "todos", items = Store.D.todos });
+        foreach (var a in Reminders.Current) h.Post(new { t = "alarm", a.id, a.text, a.due, a.kind });
         PushNow(Media.Current);
         battery = Battery.Read();
         h.Post(new { t = "battery", battery.present, battery.level, battery.plugged, plugChanged = false });
@@ -335,6 +338,13 @@ public sealed class NotchController : IDisposable
                 case "open-captures": System.Diagnostics.Process.Start("explorer.exe", Paths.Pictures); break;
                 case "pair": ConnectWindow.Open(); break;
                 case "todos": SaveTodos(m); break;
+                case "todo-act":
+                    switch (S("a"))
+                    {
+                        case "done": Reminders.Done(S("id")); break;
+                        case "snooze": Reminders.Snooze(S("id"), (int)D("min")); break;
+                    }
+                    break;
             }
         }
         catch { }
@@ -411,8 +421,13 @@ public sealed class NotchController : IDisposable
             done = x.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.True,
             at = x.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetInt64() : 0,
             due = x.TryGetProperty("due", out var u) && u.ValueKind == JsonValueKind.Number ? u.GetInt64() : 0,
+            repeat = Str(x, "repeat") is "daily" or "weekdays" ? Str(x, "repeat") : "",
         }).Where(x => x.id != "" && x.text != "").ToList();
+        // the island doesn't know what already rang or is snoozed: carry that over (unless the time itself changed)
+        var old = Store.D.todos.ToDictionary(t => t.id, t => t);
+        foreach (var t in list) if (old.TryGetValue(t.id, out var o) && o.due == t.due) { t.fired = o.fired; t.snooze = o.snooze; }
         Store.Update(d => d.todos = list);
+        Reminders.RaiseChanged();
     }
 
     public void SendToPhone(string[] ids)

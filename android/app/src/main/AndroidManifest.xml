@@ -57,6 +57,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Done / Snooze on a reminder's notification (see ReminderReceiver.kt). -->
+        <receiver android:name=".ReminderReceiver" android:exported="false" />
+
         <!-- Android's answer to a self-update (see Installer.kt). -->
         <receiver android:name=".Installer$Status" android:exported="false" />
         <!-- The notification listener is only in the "full" build: src/full/AndroidManifest.xml -->

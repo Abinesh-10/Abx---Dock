@@ -16,6 +16,7 @@ const S = {
   prefs: { music: true, calendar: true, mirror: true, stats: true, color: 'auto', size: 'm', hud: true, notify: true, fullscreen: true, todo: true, todoLead: 15, linked: 0, notifyOk: true },
   cal: { events: [], source: '', linked: 0, loaded: false }, day: 0, inbox: [], unread: 0, artAcc: '#f2f1ec',
 };
+const alarms = [];                       // to-dos that are ringing: { id, text, due, kind }
 let todoPop = null;                       // { id, until }: the to-do being shown for a few seconds
 let view = 'idle', open = false, tab = 'nook', hud = null, notice = null, toast = null, dragging = null, lastZone = '';
 
@@ -31,7 +32,7 @@ class Spring {
 }
 const W = new Spring(180), H = new Spring(28), R = new Spring(11);
 const SHAPE = {
-  idle: [180, 28, 11], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
+  idle: [180, 28, 11], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
 };
 const OPEN_H = { nook: 216, tray: 216, todo: 236, inbox: 236, settings: 290 };
 const SIZES = { s: 0.9, m: 1, l: 1.1 };
@@ -76,9 +77,30 @@ function sendHit(force) {
   post({ t: 'hit', x: SURFACE_W / 2 - w / 2, y: 0, w, h: h + 2 });
 }
 
+// ------------------------------------------------------------------ alarms (the PC decides when; this shows and answers)
+function showAlarm() {
+  const a = alarms[0];
+  if (!a) return;
+  const el = $('.v-alarm');
+  el.classList.toggle('missed', a.kind === 'missed');
+  $('.al-t').textContent = a.text;
+  const when = clock(a.due);
+  $('.al-s').textContent = (a.kind === 'missed' ? `Missed · was due ${when}` : a.kind === 'still' ? `Snooze over · ${when}` : `Now · ${when}`) + (alarms.length > 1 ? `  +${alarms.length - 1} more` : '');
+}
+function answerAlarm(act, min) {
+  const a = alarms.shift();
+  if (!a) return;
+  post({ t: 'todo-act', id: a.id, a: act, min });
+  if (act === 'done') { S.todos = S.todos.filter((x) => x.id !== a.id); renderTodos(); }
+  showAlarm(); refresh();
+}
+$('.al-done').addEventListener('click', () => answerAlarm('done'));
+$('.al-snz').addEventListener('click', () => answerAlarm('snooze', 10));
+
 // ------------------------------------------------------------------ choosing what to show
 function pick() {
   const now = Date.now();
+  if (alarms.length) return 'alarm';                               // an alarm outranks everything, even an open notch
   if (open) return 'open';
   if (hud && now < hud.until) return 'hud';
   if (toast && now < toast.until) return 'toast';
@@ -1038,7 +1060,7 @@ function checkTodos() {
   const now = Date.now(), lead = (S.prefs.todoLead || 15) * MIN;
   for (const t of S.todos) {
     if (!t.due) continue;
-    for (const [stage, at, ms] of [['lead', t.due - lead, 8000], ['five', t.due - 5 * MIN, 8000], ['due', t.due, 12000]]) {
+    for (const [stage, at, ms] of [['lead', t.due - lead, 8000], ['five', t.due - 5 * MIN, 8000]]) {
       if (stage === 'five' && lead <= 5 * MIN) continue;
       const key = t.id + '|' + stage + '|' + t.due;
       if (fired.has(key)) continue;
@@ -1070,7 +1092,7 @@ const todoEv = (t) => `<div class="ev todo ${dueClass(t.due)}" data-id="${t.id}"
 function finishTodo(id) { S.todos = S.todos.filter((x) => x.id !== id); if (todoPop?.id === id) { todoPop = null; refresh(); } renderTodos(); saveTodos(); }
 // Today / Tomorrow for the time being added
 tdTime.addEventListener('input', () => tdTime.classList.toggle('set', !!tdTime.value));
-tdDay.addEventListener('click', () => { tdDay.textContent = tdDay.textContent === 'Today' ? 'Tomorrow' : 'Today'; });
+tdDay.addEventListener('click', () => { tdDay.textContent = { Today: 'Tomorrow', Tomorrow: 'Daily', Daily: 'Weekdays', Weekdays: 'Today' }[tdDay.textContent] || 'Today'; });
 const todoTyping = () => document.activeElement?.closest?.('.p-todo') != null;
 const saveTodos = () => post({ t: 'todos', items: S.todos });
 function renderTodos(fresh) {
@@ -1083,7 +1105,7 @@ function renderTodos(fresh) {
     row.dataset.id = t.id;
     row.innerHTML = '<button class="td-c" aria-label="Done"><svg viewBox="0 0 19 19"><path d="M5.5 9.8l2.6 2.6 5.4-5.6"/></svg></button><span class="td-t"></span><span class="td-due"></span><button class="td-x" aria-label="Delete"><i class="ph ph-x"></i></button>';
     $('.td-t', row).textContent = t.text;
-    if (t.due) { $('.td-due', row).textContent = dueLabel(t.due); $('.td-due', row).className = 'td-due ' + dueClass(t.due); }
+    if (t.due) { $('.td-due', row).textContent = (t.repeat ? '↻ ' : '') + dueLabel(t.due); $('.td-due', row).className = 'td-due ' + dueClass(t.due); }
     row.title = t.text;
     tdList.appendChild(row);
   }
@@ -1118,16 +1140,17 @@ setInterval(() => { if (S.todos.some((t) => t.due)) { $$('.td', tdList).forEach(
 function addTodo(text) {
   text = text.trim().slice(0, 200);
   if (!text) return;
-  let due = 0;
+  let due = 0, repeat = '';
   if (tdTime.value) {
     const [h, m] = tdTime.value.split(':').map(Number);
     const d = dayStart(tdDay.textContent === 'Tomorrow' ? 1 : 0);
+    repeat = { Daily: 'daily', Weekdays: 'weekdays' }[tdDay.textContent] || '';
     d.setHours(h, m, 0, 0);
     due = d.getTime();
     if (due < Date.now() - MIN) due += 864e5;          // a time that's already gone today means tomorrow
   }
   tdTime.value = ''; tdTime.classList.remove('set'); tdDay.textContent = 'Today';
-  const t = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, done: false, at: Date.now(), due };
+  const t = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), text, done: false, at: Date.now(), due, repeat };
   S.todos.push(t);
   renderTodos(t.id);
   saveTodos();
@@ -1202,6 +1225,8 @@ window.chrome?.webview?.addEventListener('message', (e) => {
   switch (m.t) {
     case 'now': onNow(m); break;
     case 'lyrics': S.lyrics = m.lines && m.lines.length ? m.lines : null; S.lyP = S.lyrics ? chunkLines(LyricFX.prepare(S.lyrics)) : null; S.lyricIdx = -1; nextShown = null; S.lyOff = m.off || 0; showOff(); retire(cur); cur = null; if (!S.lyrics) $('.lyric').classList.remove('on'); break;
+    case 'alarm': if (!alarms.some((x) => x.id === m.id)) alarms.push({ id: m.id, text: m.text, due: m.due, kind: m.kind }); showAlarm(); refresh(); break;
+    case 'alarm-off': { const i = alarms.findIndex((x) => x.id === m.id); if (i >= 0) alarms.splice(i, 1); showAlarm(); refresh(); break; }
     case 'lyrics-off': S.lyOff = m.off || 0; showOff(); break;
     case 'lvl': onLevel(m.v); break;
     case 'vol':

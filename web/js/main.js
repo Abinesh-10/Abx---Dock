@@ -16,6 +16,8 @@ import { SOFT, STRONG, nameOf } from './palette.js';
 import { emitGame, previewGame, fpsState, fpsAllow } from './game.js';
 import './clip.js';
 import './cardui.js';
+import './alarm.js';
+import './reminders.js';
 import './phonestatus.js';
 import './buds.js';
 
