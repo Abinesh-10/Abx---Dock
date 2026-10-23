@@ -444,9 +444,13 @@ class Bridge(private val a: MainActivity) {
             .put("battery", pm.isIgnoringBatteryOptimizations(a.packageName))
             .put("overlay", android.provider.Settings.canDrawOverlays(a))
             .put("logs", a.checkSelfPermission("android.permission.READ_LOGS") == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            .put("photos", photosAllowed())
             .put("notif", android.os.Build.VERSION.SDK_INT < 33 || a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED)
             .toString()
     }
+    @JavascriptInterface fun photosAllowed(): Boolean = a.checkSelfPermission(if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+    @JavascriptInterface fun askPhotos() { a.runOnUiThread { a.requestPermissions(arrayOf(if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE), 10) } }
+
     /** Walks through the two switches Android wants a person to flip: no battery limits, and "display over other apps". */
     @JavascriptInterface fun allowBackground(which: String) {
         a.runOnUiThread {
@@ -458,6 +462,39 @@ class Bridge(private val a: MainActivity) {
                     "notif" -> a.askNotifications()
                 }
             }
+        }
+    }
+
+    /** Mirror this screen to the PC (Android asks to allow it). */
+    @JavascriptInterface fun startCast() = a.runOnUiThread { a.startActivity(android.content.Intent(a, CastActivity::class.java)) }
+    @JavascriptInterface fun casting(): Boolean = CastService.live != null
+
+    /** What this phone is playing (needs Notification access), for Standby when no PC is connected. */
+    @JavascriptInterface fun nowPlaying(): String = (NotifService.live?.snapshot() ?: JSONObject().put("active", false)).toString()
+
+    /** The battery: level and whether it is really taking charge. */
+    @JavascriptInterface fun battery(): String {
+        val i = a.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val level = i?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = i?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val charging = i?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1) == android.os.BatteryManager.BATTERY_STATUS_CHARGING
+        return JSONObject().put("level", if (level < 0 || scale <= 0) -1 else Math.round(level * 100f / scale)).put("charging", charging).toString()
+    }
+
+    /** A plain HTTPS GET for the lyrics lookup (lrclib only). The answer comes back through window.onHttp(id, status, body). */
+    @JavascriptInterface fun httpGet(id: Int, url: String) {
+        if (!url.startsWith("https://lrclib.net/")) { a.js("window.onHttp && window.onHttp($id, 0, '')"); return }
+        thread(name = "abx-http") {
+            val r = runCatching {
+                val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 6000; c.readTimeout = 9000
+                c.setRequestProperty("User-Agent", "AbxDock/" + a.appVersion())
+                try {
+                    val code = c.responseCode
+                    code to ((if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: "")
+                } finally { c.disconnect() }
+            }.getOrNull()
+            a.js("window.onHttp && window.onHttp($id, ${r?.first ?: 0}, ${JSONObject.quote(r?.second ?: "")})")
         }
     }
 

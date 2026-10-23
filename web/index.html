@@ -352,6 +352,8 @@
         <div class="gb"><div class="gi">
           <div class="row"><span>Lock when I leave<small class="row-sub">Locks the PC about two minutes after this phone goes out of reach</small></span><button class="switch" id="lockAway" role="switch" aria-label="Lock when I leave"></button></div>
           <div class="row"><span>Clipboard<small class="row-sub">Copy on one, paste on the other</small></span><button class="switch" id="clipSync" role="switch" aria-label="Clipboard sync"></button></div>
+          <div class="row" id="shotRow" hidden><span>Screenshots to PC<small class="row-sub" id="shotSub">A screenshot you take is on your PC’s clipboard a moment later</small></span><button class="key" id="shotBtn">Allow</button></div>
+          <div class="row" id="castRow" hidden><span>Mirror to PC<small class="row-sub">Show this screen on your PC over Wi-Fi, no cable</small></span><button class="key" id="castBtn">Start</button></div>
           <div class="row" id="bgRow" hidden><span>Works in the background<small class="row-sub" id="bgSub">Alarms, battery, earbuds and clipboard keep working when another app is open</small></span><button class="key" id="bgBtn">Allow</button></div>
           <div class="row" id="budsRow" hidden><span>Earbuds on this phone<small class="row-sub" id="budsSub">Show their charge on the PC and here</small></span><button class="key" id="budsBtn">Allow</button></div>
           <div class="row" id="notifRow" hidden><span>Notifications on PC<small class="row-sub" id="notifSub">Show this phone's notifications in the PC's Dynamic Island</small></span><button class="key" id="notifBtn">Allow</button></div>
@@ -439,6 +441,7 @@
 <div id="standby" hidden aria-label="Standby clock. Tap to wake, swipe to change face.">
   <canvas id="sbBass" aria-hidden="true"></canvas>
   <div class="sb-stage" id="sbStage">
+    <div class="sb-status" id="sbStatus" hidden><span class="sb-off" hidden>PC not connected</span><span class="sb-bolt" aria-hidden="true"><svg viewBox="0 0 10 14"><path d="M6 0 0 8h4l-1 6 7-9H6z"/></svg></span><b></b><span class="sb-batt" aria-hidden="true"><i></i></span></div>
     <section class="sb-face sb-digital" data-face="digital">
       <div class="sb-date" id="sbDateD"></div>
       <div class="sb-time" id="sbTimeD"></div>

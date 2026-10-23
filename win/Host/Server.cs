@@ -34,7 +34,7 @@ public static partial class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.9.1";
+    public const string AppVersion = "0.9.2";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -348,6 +348,14 @@ public static partial class Server
         var post = HttpMethods.IsPost(ctx.Request.Method) || HttpMethods.IsPut(ctx.Request.Method);
 
         if (p == "/ws" && ctx.WebSockets.IsWebSocketRequest) { await Socket(ctx); return; }
+        // The phone's screen on this PC: viewer windows only (loopback, with the app's own key).
+        if (p == "/ws/cast" && ctx.WebSockets.IsWebSocketRequest)
+        {
+            var ct = ctx.Request.Query["t"].ToString();
+            if (!(IsLocal(ctx) && (ct == LocalToken || Store.D.tokens.Contains(ct)))) { ctx.Response.StatusCode = 401; return; }
+            await Cast.Watch(ctx);
+            return;
+        }
         // The PC's screen, live, with touch control (paired phones only).
         if (p == "/ws/screen" && ctx.WebSockets.IsWebSocketRequest)
         {
@@ -501,7 +509,7 @@ public static partial class Server
             case "/api/ai":
                 {
                     var (up, models) = await Ai.Status();
-                    await Reply(ctx, 200, new { up, models });
+                    await Reply(ctx, 200, new { up, models, mode = Store.D.pc.aiMode, cloud = Store.D.pc.aiKey != "", installed = AiRuntime.Exe() != "" });
                     return;
                 }
             case "/api/ai/chat" when post:
@@ -523,6 +531,11 @@ public static partial class Server
                 await Reply(ctx, 200, new { });
                 return;
             // the phone's apps (names first, then pictures in batches), to be opened on the PC
+            // the phone's screen, streamed up as H.264 frames (see Cast.cs)
+            case "/api/cast/up" when post:
+                Presence.Heard(ctx.Connection.RemoteIpAddress);
+                await Cast.Ingest(ctx);
+                return;
             case "/api/phone/apps" when post:
                 {
                     Presence.Heard(ctx.Connection.RemoteIpAddress);
@@ -590,6 +603,16 @@ public static partial class Server
                 }
                 await Reply(ctx, 200, Store.D.pc);
                 return;
+            // a picture the phone copied or screenshotted: raw bytes in, onto the PC's clipboard
+            case "/api/clipboard/image" when post:
+                {
+                    Presence.Heard(ctx.Connection.RemoteIpAddress);
+                    ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = 30_000_000;
+                    using var ms = new MemoryStream();
+                    await ctx.Request.Body.CopyToAsync(ms);
+                    await Reply(ctx, await Clip.FromPhoneImage(ms.ToArray()) ? 204 : 400);
+                    return;
+                }
             case "/api/clipboard" when post:
                 Presence.Heard(ctx.Connection.RemoteIpAddress);
                 await Clip.FromPhone(S(await Body(ctx), "text"));
@@ -757,6 +780,15 @@ public static partial class Server
                 }
             }
             finally { FileProgress?.Invoke(it.id, sent, total); }
+            return;
+        }
+
+        // a clipboard picture, for the phone to fetch and for AbxHub's list
+        if (p.StartsWith("/api/clipimg/"))
+        {
+            var png = Clip.Image(p.Split('/').Last());
+            if (png == null) { await Reply(ctx, 404, new { }); return; }
+            await Reply(ctx, 200, png, "image/png", "max-age=3600");
             return;
         }
 

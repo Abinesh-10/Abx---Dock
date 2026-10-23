@@ -126,6 +126,28 @@ class NotifService : NotificationListenerService() {
         Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP)
     }.getOrNull()
 
+    private var snapArtKey = ""
+    private var snapArt = ""
+
+    /** What this phone is playing right now, for the dock's own Standby when no PC is connected. */
+    fun snapshot(): JSONObject {
+        val c = controller ?: return JSONObject().put("active", false)
+        val md = c.metadata ?: return JSONObject().put("active", false)
+        val title = md.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim() ?: ""
+        val artist = (md.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST))?.trim() ?: ""
+        if (title.isEmpty() && artist.isEmpty()) return JSONObject().put("active", false)
+        val st = c.playbackState
+        val playing = st?.state == PlaybackState.STATE_PLAYING
+        val now = SystemClock.elapsedRealtime()
+        val pos = (st?.position ?: 0L) + if (playing && st != null) ((now - st.lastPositionUpdateTime) * st.playbackSpeed).toLong() else 0L
+        val album = md.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim() ?: ""
+        val key = "$title|$artist|$album"
+        if (key != snapArtKey) { snapArt = cover(md) ?: ""; snapArtKey = key }
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(c.packageName, 0)).toString() }.getOrDefault("")
+        return JSONObject().put("active", true).put("title", title).put("artist", artist).put("album", album).put("app", app)
+            .put("playing", playing).put("pos", pos / 1000.0).put("dur", (md.getLong(MediaMetadata.METADATA_KEY_DURATION)) / 1000.0).put("art", snapArt)
+    }
+
     private fun mediaCommand(a: JSONObject) {
         val t = controller?.transportControls ?: return
         when (a.optString("cmd")) {

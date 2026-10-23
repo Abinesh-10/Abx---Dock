@@ -2,7 +2,7 @@
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 export const bus = new EventTarget();
-const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
+export const emit = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
 export const on = (type, fn) => bus.addEventListener(type, (e) => fn(e.detail));
 
 const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };

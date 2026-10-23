@@ -458,6 +458,9 @@ public sealed class NotchController : IDisposable
         Reminders.RaiseChanged();
     }
 
+    /// <summary>The linked calendars changed from AbxHub: refresh what the island shows.</summary>
+    public void CalendarChanged() { PushPrefs(); _ = PushCalendar(); }
+
     public void SendToPhone(string[] ids)
     {
         var items = ids.Select(Shelf.Find).Where(i => i != null).ToList();

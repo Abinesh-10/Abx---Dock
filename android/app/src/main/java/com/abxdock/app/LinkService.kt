@@ -88,6 +88,7 @@ class LinkService : Service() {
         runCatching { unregisterReceiver(batReceiver) }
         runCatching { unregisterReceiver(btReceiver) }
         logcat?.destroy()
+        shotObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         super.onDestroy()
     }
 
@@ -138,7 +139,11 @@ class LinkService : Service() {
             "soon" -> showSoon(a)
             "alarm-off" -> clearAlarm(a.optString("id"))
             "clip" -> copyText(a.optString("text"))
+            "clipimg" -> thread(name = "abx-clipimg") { receiveClipImage(a.optString("id")) }
             "file" -> thread(name = "abx-file") { receiveFile(a.optString("id"), a.optString("name")) }
+            "cast-start" -> askCast()
+            "cast-stop" -> ui.post { CastService.live?.shutdown() }
+            "cast-key" -> CastService.live?.syncFrame()
             else -> NotifService.live?.handle(a)               // media controls and notification replies need the listener
         }
     }
@@ -206,6 +211,7 @@ class LinkService : Service() {
 
     private fun statusLoop() {
         while (running) {
+            ui.post { watchScreenshots() }
             if (SystemClock.elapsedRealtime() - batSentAt > 60_000) out.execute { sendBattery() }       // a heartbeat: the PC shows it only while it keeps arriving
             if (SystemClock.elapsedRealtime() - budsAt > 60_000) out.execute { sendBuds() }
             sleep(5000)
@@ -285,8 +291,9 @@ class LinkService : Service() {
 
     private var grabbing = false
     /** Takes the focus for an instant with a 1-pixel window; Android then lets us read what was copied. */
+    @Volatile private var ignoreClipUntil = 0L
     private fun grabClipboard() {
-        if (grabbing) return
+        if (grabbing || System.currentTimeMillis() < ignoreClipUntil) return
         grabbing = true
         ui.post {
             val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -298,9 +305,10 @@ class LinkService : Service() {
             }.isSuccess
             ui.postDelayed({
                 if (added) runCatching { wm.removeView(v) }
-                val text = readClip()
+                val img = readClipImage()
+                val text = if (img == null) readClip() else ""
                 grabbing = false
-                if (text.isNotBlank()) sendClip(text)
+                if (img != null) sendClipImage(img) else if (text.isNotBlank()) sendClip(text)
             }, if (added) 160 else 0)
         }
     }
@@ -312,10 +320,98 @@ class LinkService : Service() {
         clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
     }.getOrDefault("")
 
+    /** A picture on the clipboard (a screenshot, "Copy image"): its content address, or null when it is something else. */
+    private fun readClipImage(): android.net.Uri? = runCatching {
+        val clip = (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip ?: return@runCatching null
+        if (clip.itemCount == 0) return@runCatching null
+        val d = clip.description
+        val isImage = (0 until d.mimeTypeCount).any { d.getMimeType(it).startsWith("image/") }
+        if (!isImage) null else clip.getItemAt(0).uri
+    }.getOrNull()
+
+    private var lastImage = ""
+    /** Sends a picture to the PC, where it lands on the clipboard ready to paste. */
+    fun sendClipImage(uri: android.net.Uri) {
+        if (uri.authority == "com.abxdock.app.clipimg") return                  // what the PC just gave us
+        val key = uri.toString()
+        if (key == lastImage) return
+        lastImage = key
+        out.execute {
+            runCatching {
+                var size = -1L
+                contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst()) size = it.getLong(0) }
+                contentResolver.openInputStream(uri)?.use { PcLink.upload(this, "api/clipboard/image", "clip", it, size) }
+            }
+        }
+    }
+
+    // ---- a screenshot is on its way to the PC as soon as it is taken (needs access to photos, which the PC grants over USB or the app asks for) ----
+    private var shotObserver: android.database.ContentObserver? = null
+    private var lastShotId = -1L
+
+    private fun canReadImages(): Boolean = if (Build.VERSION.SDK_INT >= 33) checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
+        else checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun watchScreenshots() {
+        if (shotObserver != null || !canReadImages()) return
+        lastShotId = latestImageId()
+        val o = object : android.database.ContentObserver(ui) { override fun onChange(selfChange: Boolean) { out.execute { sendLatestScreenshot() } } }
+        shotObserver = o
+        runCatching { contentResolver.registerContentObserver(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, o) }
+    }
+
+    private fun latestImageId(): Long = runCatching {
+        contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, arrayOf(android.provider.MediaStore.Images.Media._ID), null, null, "date_added DESC")?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1L
+    }.getOrDefault(-1L)
+
+    private fun sendLatestScreenshot() {
+        runCatching {
+            val cols = if (Build.VERSION.SDK_INT >= 29) arrayOf("_id", "_display_name", "date_added", "relative_path") else arrayOf("_id", "_display_name", "date_added")
+            contentResolver.query(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cols, null, null, "date_added DESC")?.use { c ->
+                if (!c.moveToFirst()) return
+                val id = c.getLong(0)
+                if (id == lastShotId) return
+                val name = c.getString(1) ?: ""
+                val added = c.getLong(2)
+                val path = if (cols.size > 3) c.getString(3) ?: "" else ""
+                if (!name.contains("screenshot", true) && !path.contains("screenshot", true)) { lastShotId = id; return }
+                if (System.currentTimeMillis() / 1000 - added > 30) { lastShotId = id; return }
+                lastShotId = id
+                sendClipImage(android.content.ContentUris.withAppendedId(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))
+            }
+        }
+    }
+
+    // ---- a picture copied on the PC lands on the phone's clipboard (through our own little content provider) ----
+    private fun receiveClipImage(id: String) {
+        val pc = PcLink.pc(this) ?: return
+        val url = PcLink.clipImageUrl(this, id) ?: return
+        val dir = java.io.File(cacheDir, "clipimg").apply { mkdirs() }
+        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 3_600_000) it.delete() }
+        val f = java.io.File(dir, "$id.png")
+        if (!f.isFile && !Downloads.fetch(url, pc.fp, f)) return
+        ignoreClipUntil = System.currentTimeMillis() + 4000
+        ui.post { runCatching { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newUri(contentResolver, "AbxDock picture", android.net.Uri.parse("content://com.abxdock.app.clipimg/$id.png"))) } }
+    }
+
     fun sendClip(text: String) {
         if (text == lastSet || text == lastSent) return                       // what the PC just sent us, or what we already sent
         lastSent = text
         out.execute { PcLink.call(this, "POST", "api/clipboard", JSONObject().put("text", text.take(40_000))) }
+    }
+
+    // ---- the PC asks to see this phone's screen: Android needs a tap here, so a notification carries it ----
+    private fun askCast() {
+        if (CastService.live != null) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("cast-ask") == null)
+            nm.createNotificationChannel(NotificationChannel("cast-ask", "Mirror requests", NotificationManager.IMPORTANCE_HIGH).apply { setShowBadge(false) })
+        val go = PendingIntent.getActivity(this, 4, Intent(this, CastActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "cast-ask") else @Suppress("DEPRECATION") Notification.Builder(this)
+        b.setSmallIcon(R.drawable.ic_stat).setContentTitle("Mirror to your PC").setContentText("Tap to show this screen on the PC")
+            .setContentIntent(go).setAutoCancel(true).setTimeoutAfter(60_000).setCategory(Notification.CATEGORY_CALL)
+            .setFullScreenIntent(go, false)
+        nm.notify(88, b.build())
     }
 
     // ---- a to-do's alarm: a loud, persistent notification with Done and Snooze (the PC stops it everywhere when answered) ----

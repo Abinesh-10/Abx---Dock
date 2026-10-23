@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Phone</title>
+<style>
+  @font-face { font-family: "Geist"; src: url("/vendor/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; color: #f2f1ec; font: 400 14px/1.45 "Geist", system-ui, sans-serif; overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; }
+  canvas { max-width: 100%; max-height: 100%; background: #000; opacity: 0; transition: opacity .5s; }
+  canvas.on { opacity: 1; }
+  .wait { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 28px; transition: opacity .4s; }
+  .wait.off { opacity: 0; pointer-events: none; }
+  .wait .ring { width: 54px; height: 54px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .12); border-top-color: #f2f1ec; animation: spin 1.1s linear infinite; margin-bottom: 10px; }
+  .wait.idle .ring { animation: none; border-color: rgba(255, 255, 255, .12); }
+  .wait b { font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+  .wait span { max-width: 320px; color: #8e8d88; font-size: 13.5px; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .btn { height: 36px; padding: 0 18px; border-radius: 10px; background: rgba(255, 255, 255, .1); font-size: 13px; font-weight: 550; transition: background .2s, transform .15s; }
+  .btn:hover { background: rgba(255, 255, 255, .16); } .btn:active { transform: scale(.97); }
+  .btn.primary { background: #f2f1ec; color: #0b0b0a; }
+  .wait .btn { margin-top: 14px; }
+  .bar { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: linear-gradient(rgba(0, 0, 0, .7), transparent); opacity: 0; transform: translateY(-6px); transition: opacity .3s, transform .35s; }
+  body.show .bar { opacity: 1; transform: none; }
+  .bar .t { flex: 1; min-width: 0; font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .t small { color: #8e8d88; font-weight: 450; margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .bar .btn { height: 30px; padding: 0 13px; font-size: 12.5px; background: rgba(255, 255, 255, .14); }
+  body:not(.show) { cursor: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="v"></canvas></div>
+<div class="wait idle" id="wait"><div class="ring"></div><b id="wt">Waiting for your phone</b><span id="ws">On the phone, pull down the shade and tap “Mirror to PC”, or tap the notification AbxDock shows there.</span><button class="btn primary" id="ask">Ask my phone</button></div>
+<div class="bar"><div class="t" id="title">Phone<small id="info"></small></div><button class="btn" id="fs">Full screen</button><button class="btn" id="stop">Stop</button></div>
+<script>
+'use strict';
+const TOKEN = window.ABX?.token || '';
+const $ = (s) => document.querySelector(s);
+const cv = $('#v'), g = cv.getContext('2d', { alpha: false, desynchronized: true });
+let sock, dec = null, cfg = null, meta = { w: 0, h: 0, name: 'Phone' }, frames = 0, fps = 0, needKey = true, shown = false, lastMove = 0;
+
+const api = (a) => fetch('/api/hub/cast', { method: 'POST', headers: { 'x-token': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ a }) }).catch(() => {});
+const say = (title, sub, spin) => { $('#wt').textContent = title; $('#ws').textContent = sub; $('#wait').classList.toggle('idle', !spin); $('#wait').classList.remove('off'); cv.classList.remove('on'); shown = false; };
+
+// ---- decoding (the browser's own H.264 decoder, hardware where there is one) ----
+function codecOf(annexb) {
+  for (let i = 0; i + 4 < annexb.length; i++) {
+    const sc = annexb[i] === 0 && annexb[i + 1] === 0 && (annexb[i + 2] === 1 || (annexb[i + 2] === 0 && annexb[i + 3] === 1));
+    if (!sc) continue;
+    const n = i + (annexb[i + 2] === 1 ? 3 : 4);
+    if ((annexb[n] & 31) === 7) return 'avc1.' + [annexb[n + 1], annexb[n + 2], annexb[n + 3]].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return 'avc1.64001f';
+}
+const hasSps = (d) => { for (let i = 0; i + 4 < Math.min(d.length, 64); i++) if (d[i] === 0 && d[i + 1] === 0 && (d[i + 2] === 1 || (d[i + 2] === 0 && d[i + 3] === 1)) && ((d[i + (d[i + 2] === 1 ? 3 : 4)] & 31) === 7)) return true; return false; };
+
+async function setup(config) {
+  cfg = config;
+  try { dec?.close(); } catch {}
+  const conf = { codec: codecOf(config), optimizeForLatency: true, avc: { format: 'annexb' } };
+  const sup = await VideoDecoder.isConfigSupported(conf).catch(() => ({ supported: false }));
+  if (!sup.supported) { say('This PC can’t show the stream', 'Its video decoder doesn’t support this phone’s format.', false); return; }
+  dec = new VideoDecoder({
+    output: (f) => {
+      if (cv.width !== f.displayWidth || cv.height !== f.displayHeight) { cv.width = f.displayWidth; cv.height = f.displayHeight; }
+      g.drawImage(f, 0, 0); f.close(); frames++;
+      if (!shown) { shown = true; cv.classList.add('on'); $('#wait').classList.add('off'); }
+    },
+    error: () => { needKey = true; dec = null; if (cfg) setup(cfg); },
+  });
+  dec.configure(conf);
+  needKey = true;
+}
+
+function onFrame(buf) {
+  const u = new Uint8Array(buf), type = u[0], ts = ((u[1] << 24) | (u[2] << 16) | (u[3] << 8) | u[4]) >>> 0, data = u.subarray(5);
+  if (type === 0) { try { meta = { ...meta, ...JSON.parse(new TextDecoder().decode(data)) }; $('#title').firstChild.textContent = meta.name || 'Phone'; } catch {} return; }
+  if (type === 1) { setup(data.slice()); return; }
+  if ((type !== 2 && type !== 3) || !dec || dec.state !== 'configured') return;
+  if (type === 2) needKey = false;
+  else if (needKey) return;
+  if (dec.decodeQueueSize > 6 && type === 3) { needKey = true; return; }          // behind: wait for the next key frame rather than lag
+  let d = data;
+  if (type === 2 && cfg && !hasSps(data)) { d = new Uint8Array(cfg.length + data.length); d.set(cfg); d.set(data, cfg.length); }
+  try { dec.decode(new EncodedVideoChunk({ type: type === 2 ? 'key' : 'delta', timestamp: ts * 1000, data: d })); } catch { needKey = true; }
+}
+
+// ---- the link to AbxDock on this PC ----
+function connect() {
+  sock = new WebSocket(`ws://127.0.0.1:${location.port}/ws/cast?t=${TOKEN}`);
+  sock.binaryType = 'arraybuffer';
+  sock.onmessage = (e) => {
+    if (typeof e.data === 'string') { say('The phone stopped mirroring', 'Start it again from the phone, or press Ask my phone.', false); try { dec?.close(); } catch {} dec = null; cfg = null; return; }
+    onFrame(e.data);
+  };
+  sock.onclose = () => setTimeout(connect, 1000);
+  sock.onerror = () => sock.close();
+}
+connect();
+
+// ---- small interface ----
+$('#ask').onclick = () => { api('start'); say('Waiting for your phone', 'Tap the notification on your phone to allow it.', true); };
+$('#stop').onclick = () => { api('stop'); };
+$('#fs').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); };
+document.addEventListener('fullscreenchange', () => { $('#fs').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
+document.addEventListener('dblclick', () => $('#fs').click());
+const wake = () => { document.body.classList.add('show'); lastMove = Date.now(); };
+addEventListener('pointermove', wake); addEventListener('pointerdown', wake);
+setInterval(() => { if (Date.now() - lastMove > 2600) document.body.classList.remove('show'); fps = frames; frames = 0; if (shown) $('#info').textContent = `${cv.width}×${cv.height} · ${fps} fps`; }, 1000);
+wake();
+</script>
+</body>
+</html>

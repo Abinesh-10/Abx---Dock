@@ -61,6 +61,8 @@ public static class AdbLink
             $"shell pm grant {Package} android.permission.READ_LOGS",
             $"shell pm grant {Package} android.permission.POST_NOTIFICATIONS",
             $"shell pm grant {Package} android.permission.BLUETOOTH_CONNECT",
+            $"shell pm grant {Package} android.permission.READ_MEDIA_IMAGES",
+            $"shell pm grant {Package} android.permission.READ_EXTERNAL_STORAGE",
             $"shell appops set {Package} SYSTEM_ALERT_WINDOW allow",
             $"shell dumpsys deviceidle whitelist +{Package}",
             $"shell cmd notification allow_listener {Package}/{Package}.NotifService",

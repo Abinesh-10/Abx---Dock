@@ -170,27 +170,16 @@
       </div>
 
       <div class="pane p-settings">
-        <div class="set-main">
-          <div class="tgroup"><h4>Show on the island</h4><div class="tiles-set">
-            <button class="stile" data-k="music"><img src="emoji/1f3b5.png" alt="" draggable="false"><b>Music</b><i class="dot"></i></button>
-            <button class="stile" data-k="calendar"><img src="emoji/1f5d3.png" alt="" draggable="false"><b>Calendar</b><i class="dot"></i></button>
-            <button class="stile" data-k="mirror"><img src="emoji/1fa9e.png" alt="" draggable="false"><b>Mirror</b><i class="dot"></i></button>
-            <button class="stile" data-k="stats"><img src="emoji/1f4ca.png" alt="" draggable="false"><b>Stats</b><i class="dot"></i></button>
-          </div></div>
-          <div class="tgroup"><h4>Behaviour</h4><div class="tiles-set">
-            <button class="stile" data-k="hud"><img src="emoji/1f50a.png" alt="" draggable="false"><b>Volume</b><i class="dot"></i></button>
-            <button class="stile" data-k="notify"><img src="emoji/1f514.png" alt="" draggable="false"><b>Alerts</b><i class="dot"></i></button>
-            <button class="stile" data-k="fullscreen"><img src="emoji/1f3ae.png" alt="" draggable="false"><b>Fullscreen</b><i class="dot"></i></button>
-            <button class="stile" data-k="todo"><img src="emoji/23f0.png" alt="" draggable="false"><b>Reminders</b><i class="dot"></i></button>
-          </div></div>
+        <div class="tiles-set">
+          <button class="stile" data-k="music"><img src="emoji/1f3b5.png" alt="" draggable="false"><b>Music</b><i class="dot"></i></button>
+          <button class="stile" data-k="calendar"><img src="emoji/1f5d3.png" alt="" draggable="false"><b>Calendar</b><i class="dot"></i></button>
+          <button class="stile" data-k="notify"><img src="emoji/1f514.png" alt="" draggable="false"><b>Alerts</b><i class="dot"></i></button>
+          <button class="stile" data-k="todo"><img src="emoji/23f0.png" alt="" draggable="false"><b>Reminders</b><i class="dot"></i></button>
         </div>
-        <div class="set-side">
-          <h4>Options</h4>
-          <button class="side-row hub-open" id="hubBtn"><span class="side-t"><b>Open AbxHub</b><small>Devices, clipboard, files and all settings</small></span><i class="ph ph-arrow-up-right"></i></button>
-          <div class="side-row"><span class="side-l">Size</span><span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span></div>
-          <div class="side-row"><span class="side-t"><b>Calendar</b><small id="calState">Google or Outlook iCal link</small></span><button class="link" id="calPaste">Paste link</button><button class="link" id="calClear" hidden>Unlink</button></div>
-          <div class="side-row phone"><span class="side-t"><b>Phone</b><small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
+        <div class="set-foot">
+          <span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span>
           <small class="side-note" id="notifState"></small>
+          <button class="hub-open" id="hubBtn">Everything else in AbxHub<i class="ph ph-arrow-up-right"></i></button>
         </div>
       </div>
     </section>

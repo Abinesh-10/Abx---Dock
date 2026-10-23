@@ -12,10 +12,9 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 export async function startAi() {
   try {
     const s = await (await api('ai')).json();
-    if (!s.up) state.textContent = 'Ollama isn’t running on the PC';
-    else if (!s.models.length) state.textContent = 'No model in Ollama yet';
-    else state.textContent = 'On-device · ' + s.models[0];
-    state.classList.toggle('bad', !s.up || !s.models.length);
+    if (s.mode === 'cloud') { state.textContent = s.cloud ? 'Cloud · Claude' : 'Add a Claude key in AbxHub'; state.classList.toggle('bad', !s.cloud); }
+    else if (!s.installed) { state.textContent = 'Ollama isn’t installed on the PC'; state.classList.add('bad'); }
+    else { state.textContent = s.up && s.models.length ? 'On this PC · ' + s.models[0] : 'On this PC · starts when you ask'; state.classList.remove('bad'); }
   } catch { state.textContent = 'Can’t reach the PC'; }
   if (!history.length) suggest();
   clearBtn.hidden = !history.length;
@@ -31,7 +30,7 @@ clearBtn.onclick = () => {
 };
 
 function suggest() {
-  thread.innerHTML = `<div class="ai-hello"><b>Ask anything, or tell your PC what to do.</b><span>Runs on your PC — private, offline, free.</span>
+  thread.innerHTML = `<div class="ai-hello"><b>Ask anything, or tell your PC what to do.</b><span>Starts on your PC only when you ask, then stops. Or use the cloud assistant.</span>
     <div class="ai-chips">${['Set refresh rate to 60 Hz', 'Switch to dark mode', 'Brightness 40', 'How’s my PC doing?', 'Open VS Code', 'Set volume to 30', 'What’s playing?', 'Lock my PC']
       .map((s) => `<button class="key">${s}</button>`).join('')}</div></div>`;
   thread.querySelectorAll('.ai-chips .key').forEach((b) => (b.onclick = () => ask(b.textContent)));
@@ -56,7 +55,7 @@ async function ask(text) {
   history.push({ role: 'user', content: text });
   bubble('me', esc(text));
   const out = bubble('ai', '<span class="ai-typing"><i></i><i></i><i></i></span>');
-  let said = '', acts = '';
+  let said = '', acts = '', note = '';
   try {
     ctl = new AbortController();
     const r = await fetch('/api/ai/chat', { method: 'POST', signal: ctl.signal, headers: { 'content-type': 'application/json', 'x-token': S.token }, body: JSON.stringify({ messages: history }) });
@@ -74,8 +73,9 @@ async function ask(text) {
         if (m.t === 'text') said += m.s;
         if (m.t === 'act') { acts += `<span class="ai-act"><i class="ph ph-check"></i>${esc(m.s)}</span>`; buzz(12); }
         if (m.t === 'error') said = m.s;
-        if (m.t === 'model') state.textContent = 'On-device · ' + m.s;
-        out.innerHTML = (acts ? `<div class="ai-acts">${acts}</div>` : '') + (said ? `<p>${esc(said.trim()).replace(/\n/g, '<br>')}</p>` : '<span class="ai-typing"><i></i><i></i><i></i></span>');
+        if (m.t === 'model') state.textContent = (m.s === 'Claude' ? 'Cloud · ' : 'On this PC · ') + m.s;
+        if (m.t === 'note') note = m.s;
+        out.innerHTML = (acts ? `<div class="ai-acts">${acts}</div>` : '') + (said ? `<p>${esc(said.trim()).replace(/\n/g, '<br>')}</p>` : `<span class="ai-typing"><i></i><i></i><i></i></span>${note ? `<small class="ai-note">${esc(note)}</small>` : ''}`);
         thread.scrollTop = thread.scrollHeight;
       }
     }

@@ -84,8 +84,22 @@ public static class Ai
     {
         async Task Emit(object o) { var b = JsonSerializer.SerializeToUtf8Bytes(o); await outp.WriteAsync(b, ct); await outp.WriteAsync(new[] { (byte)'\n' }, ct); await outp.FlushAsync(ct); }
 
+        if (Store.D.pc.aiMode == "cloud") { await ChatCloud(body, Emit, ct); return; }
+        AiRuntime.Busy(true);
+        try { await ChatLocal(body, Emit, ct); }
+        finally { AiRuntime.Busy(false); }
+    }
+
+    static async Task ChatLocal(JsonElement body, Func<object, Task> Emit, CancellationToken ct)
+    {
         var (up, models) = await Status();
-        if (!up) { await Emit(new { t = "error", s = "Ollama isn't running on the PC." }); return; }
+        if (!up)
+        {
+            if (AiRuntime.Exe() == "") { await Emit(new { t = "error", s = "Ollama isn't installed on this PC. Open AbxHub → Settings → AI to use the cloud assistant instead." }); return; }
+            await Emit(new { t = "note", s = "Starting the local model…" });
+            if (!await AiRuntime.Ensure(ct)) { await Emit(new { t = "error", s = "Couldn't start Ollama on the PC." }); return; }
+            (up, models) = await Status();
+        }
         var model = Pick(models, body.TryGetProperty("model", out var mm) ? mm.GetString() : null);
         if (model == null) { await Emit(new { t = "error", s = "No model is installed in Ollama yet." }); return; }
         await Emit(new { t = "model", s = model });
@@ -101,7 +115,7 @@ public static class Ai
 
         for (int round = 0; round < 4; round++)                       // a few tool rounds, then a final answer
         {
-            var req = new JsonObject { ["model"] = model, ["messages"] = messages.DeepClone(), ["tools"] = Tools.DeepClone(), ["stream"] = true, ["keep_alive"] = "10m" };
+            var req = new JsonObject { ["model"] = model, ["messages"] = messages.DeepClone(), ["tools"] = Tools.DeepClone(), ["stream"] = true, ["keep_alive"] = "2m" };
             using var msg = new HttpRequestMessage(HttpMethod.Post, Ollama + "/api/chat") { Content = new StringContent(req.ToJsonString(), Encoding.UTF8, "application/json") };
             using var res = await Http.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!res.IsSuccessStatusCode) { await Emit(new { t = "error", s = $"Ollama: {(int)res.StatusCode}" }); return; }
@@ -129,6 +143,69 @@ public static class Ai
                 if (said != null) await Emit(new { t = "act", s = said });
                 messages.Add(new JsonObject { ["role"] = "tool", ["content"] = result, ["tool_name"] = name });
             }
+        }
+        await Emit(new { t = "done" });
+    }
+
+    // ---------------------------------------------------------------- the cloud assistant (Claude API): nothing runs on this PC
+    const string CloudModel = "claude-haiku-5-5";
+    static readonly HttpClient Cloud = new() { Timeout = TimeSpan.FromSeconds(90) };
+
+    static async Task ChatCloud(JsonElement body, Func<object, Task> Emit, CancellationToken ct)
+    {
+        var key = Secret.Open(Store.D.pc.aiKey);
+        if (key == "") { await Emit(new { t = "error", s = "Add your Claude API key in AbxHub → Settings → AI first." }); return; }
+        await Emit(new { t = "model", s = "Claude" });
+        var tools = new JsonArray();
+        foreach (var t in Tools)
+        {
+            var f = t!["function"]!;
+            tools.Add(new JsonObject { ["name"] = f["name"]!.GetValue<string>(), ["description"] = f["description"]!.GetValue<string>(), ["input_schema"] = f["parameters"]!.DeepClone() });
+        }
+        var messages = new JsonArray();
+        if (body.TryGetProperty("messages", out var hist) && hist.ValueKind == JsonValueKind.Array)
+            foreach (var m in hist.EnumerateArray().TakeLast(20))
+            {
+                var role = m.TryGetProperty("role", out var r) ? r.GetString() : "user";
+                var text = m.TryGetProperty("content", out var c) ? c.GetString() : "";
+                if (role is not ("user" or "assistant") || string.IsNullOrWhiteSpace(text)) continue;
+                messages.Add(new JsonObject { ["role"] = role, ["content"] = text });
+            }
+        for (int round = 0; round < 5; round++)
+        {
+            var req = new JsonObject { ["model"] = CloudModel, ["max_tokens"] = 1024, ["system"] = Prompt(), ["messages"] = messages.DeepClone(), ["tools"] = tools.DeepClone() };
+            using var msg = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages") { Content = new StringContent(req.ToJsonString(), Encoding.UTF8, "application/json") };
+            msg.Headers.Add("x-api-key", key);
+            msg.Headers.Add("anthropic-version", "2023-06-01");
+            HttpResponseMessage res;
+            try { res = await Cloud.SendAsync(msg, ct); }
+            catch { await Emit(new { t = "error", s = "Couldn't reach the cloud assistant. Check the internet connection." }); return; }
+            var raw = await res.Content.ReadAsStringAsync(ct);
+            if (!res.IsSuccessStatusCode)
+            {
+                string why = "";
+                try { why = JsonNode.Parse(raw)?["error"]?["message"]?.GetValue<string>() ?? ""; } catch { }
+                await Emit(new { t = "error", s = (int)res.StatusCode is 401 or 403 ? "The API key was refused. Check it in AbxHub → Settings → AI." : "Cloud assistant: " + (why != "" ? why : ((int)res.StatusCode).ToString()) });
+                return;
+            }
+            var j = JsonNode.Parse(raw)!;
+            var content = j["content"]?.AsArray() ?? new JsonArray();
+            var results = new JsonArray();
+            foreach (var block in content)
+            {
+                var type = block?["type"]?.GetValue<string>();
+                if (type == "text") { var piece = block!["text"]!.GetValue<string>(); if (piece != "") await Emit(new { t = "text", s = piece }); }
+                else if (type == "tool_use")
+                {
+                    var name = block!["name"]!.GetValue<string>();
+                    var (result, said) = await Run(name, block["input"] as JsonObject ?? new JsonObject());
+                    if (said != null) await Emit(new { t = "act", s = said });
+                    results.Add(new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = block["id"]!.GetValue<string>(), ["content"] = result });
+                }
+            }
+            if (results.Count == 0) { await Emit(new { t = "done" }); return; }
+            messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = content.DeepClone() });
+            messages.Add(new JsonObject { ["role"] = "user", ["content"] = results });
         }
         await Emit(new { t = "done" });
     }

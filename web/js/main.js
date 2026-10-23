@@ -10,6 +10,7 @@ import './files.js';
 import { startWins, stopWins } from './wins.js';
 import { startScreen, stopScreen } from './screen.js';
 import { startAi } from './ai.js';
+import { startLocal, stopLocal } from './local.js';
 import { loadRoutines } from './routines.js';
 import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
 import { SOFT, STRONG, nameOf } from './palette.js';
@@ -76,6 +77,7 @@ let offT = 0, booting = false;
 function showOffline() {
   window.abxSplash?.off();
   $('#app').hidden = true; $('#pair').hidden = true; $('#offline').hidden = false;
+  if (native) { startLocal(); enterStandby(); }            // no PC: the phone still has its own Standby, with its own music
   clearTimeout(offT);
   offT = setTimeout(() => { native?.reroute?.(); boot(); }, 5000);
 }
@@ -91,7 +93,7 @@ async function boot() {
   booting = true;
   window.abxSplash?.say('Connecting to your PC…');
   try {
-    const [apps, lay, caps] = await within(Promise.all([api('apps').then((r) => r.json()), api('layout').then((r) => r.json()), api('caps').then((r) => r.json())]), 9000);
+    const [apps, lay, caps] = await within(Promise.all([api('apps').then((r) => r.json()), api('layout').then((r) => r.json()), api('caps').then((r) => r.json())]), 5000);
     S.apps = apps; S.caps = caps; S.layout = lay.layout; S.perPage = lay.per_page || 8;
   } catch (e) {
     if (native && e?.message !== 'unauthorized') showOffline();
@@ -101,6 +103,7 @@ async function boot() {
   clearTimeout(offT); $('#offline').hidden = true;
   $('#pair').hidden = true; $('#app').hidden = false;
   window.abxSplash?.off();
+  stopLocal();
   $('#hostName').textContent = S.caps.host || '—';
   render();
   loadRoutines();
@@ -330,6 +333,25 @@ function syncBuds() {
   $('#budsSub').textContent = on ? 'Their charge shows on the PC and here, within a minute' : 'Show their charge on the PC and here';
 }
 $('#budsBtn').onclick = () => { if (!native.budsAllowed()) native.askBuds(); };
+// Screenshots (and copied pictures) reach the PC's clipboard: Android asks once for access to photos.
+function syncShots() {
+  if (!native?.photosAllowed) return;
+  const on = native.photosAllowed();
+  $('#shotRow').hidden = false;
+  $('#shotBtn').textContent = on ? 'On' : 'Allow';
+  $('#shotBtn').classList.toggle('on', on);
+}
+$('#shotBtn').onclick = () => { if (!native.photosAllowed()) native.askPhotos(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncShots(); });
+setInterval(() => { if (!$('#settings').hidden) syncShots(); }, 1500);
+syncShots();
+// Mirror this phone's screen to the PC (Android asks to allow it each time).
+if (native?.startCast) {
+  $('#castRow').hidden = false;
+  $('#castBtn').onclick = () => { native.startCast(); };
+  const castState = () => { const on = native.casting?.(); $('#castBtn').textContent = on ? 'Stop' : 'Start'; $('#castBtn').classList.toggle('on', !!on); };
+  setInterval(() => { if (!$('#settings').hidden) castState(); }, 1500); castState();
+}
 // Living in the background: Android needs the battery limit lifted and "display over other apps" (a copy from any app is
 // noticed with a 1-pixel window); the PC grants the log permission by itself when the phone is plugged in.
 function bgNext() {

@@ -109,14 +109,14 @@ public static partial class Server
                     var id = S(b, "id") ?? "";
                     switch (S(b, "a"))
                     {
-                        case "copy": if (Clip.Find(id) is { } c1) await Clip.CopyToPc(c1.text); break;
-                        case "send": if (Clip.Find(id) is { } c2) { Clip.SendToPhones(c2.text); } break;
+                        case "copy": if (Clip.Find(id) is { } c1) { if (c1.kind == "image") await Clip.CopyImageToPc(c1.id); else await Clip.CopyToPc(c1.text); } break;
+                        case "send": if (Clip.Find(id) is { } c2) { if (c2.kind == "image") Clip.SendImageToPhones(c2.id); else Clip.SendToPhones(c2.text); } break;
                         case "delete": Clip.Delete(id); break;
                         case "clear": Clip.Clear(); break;
                         case "pin": Clip.Pin(id); break;
                     }
                 }
-                await Reply(ctx, 200, Clip.History.Select(c => new { c.id, c.text, c.at, c.from, c.pinned }));
+                await Reply(ctx, 200, Clip.History.Select(c => new { c.id, c.text, c.at, c.from, c.pinned, c.kind }));
                 return;
 
             case "/api/hub/files":
@@ -177,6 +177,66 @@ public static partial class Server
                 await Reply(ctx, 200, new { apps = PhoneApps.ForNotch(), adb = await AdbLink.Status(), scrcpy = Scrcpy.Find() != "" });
                 return;
 
+            case "/api/hub/calendars":
+                {
+                    string msg = "";
+                    if (post)
+                    {
+                        var b = await Body(ctx);
+                        if (S(b, "a") == "add")
+                        {
+                            var url = (S(b, "url") ?? "").Trim();
+                            if (!(url.StartsWith("https://") || url.StartsWith("webcal://")) || url.Contains(' ')) { await Reply(ctx, 400, new { msg = "Paste your calendar’s iCal link (it starts with https:// or webcal://)" }); return; }
+                            if (Store.D.notch.calendars.Contains(url)) { await Reply(ctx, 400, new { msg = "That calendar is already linked" }); return; }
+                            try { var name = await AbxDock.Notch.Calendar.Probe(url); Store.Update(d => d.notch.calendars.Add(url)); msg = $"Linked {name}"; }
+                            catch { await Reply(ctx, 400, new { msg = "That link isn’t a calendar" }); return; }
+                        }
+                        else if (S(b, "a") == "remove")
+                        {
+                            var i = Int(b, "i", 1000);
+                            Store.Update(d => { if (i >= 0 && i < d.notch.calendars.Count) d.notch.calendars.RemoveAt(i); });
+                            msg = "Calendar removed";
+                        }
+                        AbxDock.App.CalendarChanged();
+                    }
+                    string Host(string u) { try { return new Uri(u.Replace("webcal://", "https://")).Host; } catch { return "calendar"; } }
+                    await Reply(ctx, 200, new { msg, list = Store.D.notch.calendars.Select((u, i) => new { i, host = Host(u) }).ToList() });
+                    return;
+                }
+
+            case "/api/hub/ai":
+                if (post)
+                {
+                    var b = await Body(ctx);
+                    Store.Update(d =>
+                    {
+                        if (S(b, "mode") is "local" or "cloud") d.pc.aiMode = S(b, "mode");
+                        if (b.TryGetProperty("key", out var kv) && kv.ValueKind == JsonValueKind.String) d.pc.aiKey = Secret.Lock(kv.GetString().Trim());
+                        if (b.TryGetProperty("stop", out var sv) && sv.ValueKind is JsonValueKind.True or JsonValueKind.False) d.pc.aiStop = sv.GetBoolean();
+                        if (b.TryGetProperty("idle", out var iv) && iv.ValueKind == JsonValueKind.Number) d.pc.aiIdleMin = Math.Clamp(iv.GetInt32(), 1, 60);
+                    });
+                    if (b.TryGetProperty("stopNow", out var sn) && sn.ValueKind == JsonValueKind.True) AiRuntime.Stop();
+                }
+                {
+                    var pc = Store.D.pc;
+                    var (up, models) = await Ai.Status();
+                    await Reply(ctx, 200, new { mode = pc.aiMode, hasKey = pc.aiKey != "", stop = pc.aiStop, idle = pc.aiIdleMin, installed = AiRuntime.Exe() != "", running = up || AiRuntime.Running, models });
+                }
+                return;
+
+            case "/api/hub/cast":
+                if (post)
+                {
+                    switch (S(await Body(ctx), "a"))
+                    {
+                        case "start": Cast.AskStart(); await Ui.Run(() => AbxDock.Hub.CastWindow.Open()); break;
+                        case "stop": Cast.Stop(); break;
+                        case "open": await Ui.Run(() => AbxDock.Hub.CastWindow.Open()); break;
+                    }
+                }
+                await Reply(ctx, 200, Cast.State());
+                return;
+
             case "/api/hub/connect":
                 await Reply(ctx, 200, new { pin = Store.D.pin, addrs = Addresses().Select(a => $"http://{a}:{HttpPort}").ToList(), tailnet = TailnetAddresses(), port = HttpPort, firewall = Firewalled() });
                 return;
@@ -230,6 +290,7 @@ public static partial class Server
             prefs = await HubPrefs(),
             counts = new { clip = Clip.History.Count, files = Shelf.Items.Count, todos = Store.D.todos.Count(t => !t.done), apps = PhoneApps.All.Count },
             game = Game.Name,
+            cast = Cast.State(),
             ringing = Reminders.Current.Count,
         };
     }

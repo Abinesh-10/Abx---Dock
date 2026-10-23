@@ -34,7 +34,7 @@ const W = new Spring(180), H = new Spring(28), R = new Spring(11);
 const SHAPE = {
   idle: [180, 28, 11], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
 };
-const OPEN_H = { nook: 216, tray: 216, todo: 216, inbox: 216, settings: 258, apps: 216 };
+const OPEN_H = { nook: 216, tray: 216, todo: 216, inbox: 216, settings: 172, apps: 216 };
 const SIZES = { s: 0.9, m: 1, l: 1.1 };
 let zoom = 1;
 
@@ -912,8 +912,6 @@ function onPrefs(p) {
   $('.p-nook').classList.toggle('no-cal', !P.calendar);
   $('.p-nook').classList.toggle('no-mirror', !P.mirror);
   $('#stats').hidden = !P.stats;
-  $('#calClear').hidden = !P.linked;
-  $('#calState').textContent = P.linked ? `${P.linked} linked` : S.cal.source ? `Using ${S.cal.source}` : 'Google or Outlook iCal link';
   $('#notifState').textContent = P.notify && !P.notifyOk ? 'Alerts need allowing in Windows settings (click here)' : '';
   pillKey = '';
   zoom = SIZES[P.size] || 1;
@@ -927,9 +925,6 @@ function onPrefs(p) {
 $('#size').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: 'size', v: b.dataset.s }); });
 $$('.stile').forEach((b) => b.addEventListener('click', () => post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] })));
 $('#notifState').addEventListener('click', () => { if (S.prefs.notify && !S.prefs.notifyOk) post({ t: 'notif-settings' }); });
-$('#calPaste').addEventListener('click', () => post({ t: 'cal-paste' }));
-$('#calClear').addEventListener('click', () => post({ t: 'cal-clear' }));
-$('#pair').addEventListener('click', () => post({ t: 'pair' }));
 $('#hubBtn').addEventListener('click', () => post({ t: 'hub' }));
 
 // ------------------------------------------------------------------ phone apps
@@ -976,7 +971,6 @@ function renderTray() {
     tiles.appendChild(t);
   }
   sendLabel();
-  $('#phoneState').textContent = S.phones === 0 ? 'Not connected' : S.phones === 1 ? 'Connected' : `${S.phones} connected`;
 }
 // click = select, double-click = open, ✕ = remove, drag = take it out into another app
 let press = null;

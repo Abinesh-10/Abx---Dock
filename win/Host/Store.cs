@@ -64,6 +64,10 @@ public sealed class PcPrefs
     public bool lockAway { get; set; }               // lock the PC when the phone has been out of reach for two minutes
     public bool clipboard { get; set; } = true;      // text copied on one side is copied on the other
     public bool clipHistory { get; set; } = true;    // AbxHub keeps the last things copied on this PC (in memory only)
+    public string aiMode { get; set; } = "local";    // "local" (Ollama, started only when asked) or "cloud" (a Claude API key)
+    public string aiKey { get; set; } = "";          // the cloud key, encrypted for this Windows user (see Secret)
+    public bool aiStop { get; set; } = true;         // stop Ollama after it has been idle
+    public int aiIdleMin { get; set; } = 3;          // ... for this many minutes
     public string adbIp { get; set; } = "";           // where the phone's Wi-Fi adb is (learned when it is plugged in)
 }
 

@@ -8,6 +8,30 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const emo = (code, cls = '') => `<img class="emo ${cls}" src="/island/emoji/${code}.png" alt="" draggable="false">`;
 const MIN = 60e3;
 
+// ------------------------------------------------------------------ icons: one family, drawn here (24 px grid, 1.7 stroke)
+const PATHS = {
+  devices: '<rect x="2.5" y="4" width="14" height="10" rx="2"/><path d="M6.5 18h6M9.5 14v4"/><rect x="18" y="8.5" width="3.5" height="9" rx="1"/>',
+  clipboard: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.5M8.5 11h7M8.5 15h5"/>',
+  files: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  reminders: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4.2l2.8 1.8M5 3.8 3 5.8M19 3.8l2 2"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>',
+  send: '<path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/>',
+  pin: '<path d="M12 16.5V22M8 3h8l-1 6.5 3 3.2V15H6v-2.3l3-3.2z"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  open: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  folder: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>',
+  copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.5 8.5V6A2.5 2.5 0 0 0 13 3.5H6A2.5 2.5 0 0 0 3.5 6v7A2.5 2.5 0 0 0 6 15.5h2.5"/>',
+  upload: '<path d="M12 15V4m0 0L8 8m4-4 4 4M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>',
+  cast: '<path d="M2.5 8V6a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6M2.5 12a9 9 0 0 1 8.5 8M2.5 16a5 5 0 0 1 4.5 4M2.5 20h.01"/>',
+  check: '<path d="M4.5 12.5l4.5 4.5 10.5-10.5"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  snooze: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4.2l2.8 1.8"/>',
+};
+const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
+
 // ------------------------------------------------------------------ talking to the PC
 async function api(path, body) {
   const r = await fetch('/api/' + path, {
@@ -15,9 +39,10 @@ async function api(path, body) {
     headers: { 'x-token': TOKEN, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(String(r.status));
   const t = await r.text();
-  return t ? JSON.parse(t) : null;
+  let j = null; try { j = t ? JSON.parse(t) : null; } catch {}
+  if (!r.ok) { const e = new Error(String(r.status)); e.data = j; throw e; }
+  return j;
 }
 let toastT = 0;
 function toast(msg, ms = 2400) {
@@ -37,19 +62,22 @@ const clock = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric'
 const ROUTE = { wifi: 'Wi-Fi', tailscale: 'Tailscale', usb: 'USB cable' };
 
 // ------------------------------------------------------------------ state
-const S = { st: null, clip: [], files: [], todos: [], phone: null, conn: null, fail: 0 };
-const view = { clipQ: '', clipF: 'all', phoneQ: '', day: 'Today', clearArmed: 0 };
+const S = { st: null, clip: [], files: [], todos: [], phone: null, conn: null, ai: null, cals: [], fail: 0 };
+const view = { clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
 
 // ------------------------------------------------------------------ pages
 const pg = $('#pg');
 const PAGES = {
-  devices: { title: 'Devices', sub: () => { const n = S.st?.phones.length || (S.st?.linked ? 1 : 0); return n ? `${n} connected` : 'Nothing connected right now'; }, load: loadDevices, render: renderDevices },
-  clipboard: { title: 'Clipboard', sub: () => S.st?.prefs.clipHistory ? `The last ${S.clip.length || 'few'} things you copied, on this PC and your phone` : 'History is off', load: loadClip, render: renderClip, actions: clipActions },
-  files: { title: 'Files', sub: () => 'Everything waiting in your Tray, ready to send', load: loadFiles, render: renderFiles, actions: filesActions },
-  phone: { title: 'Phone', sub: () => 'Open your phone’s apps on this PC, or mirror its screen', load: loadPhone, render: renderPhone },
-  reminders: { title: 'Reminders', sub: () => { const n = S.todos.length; return n ? `${n} to do` : 'Nothing to do'; }, load: loadTodos, render: renderTodos },
-  settings: { title: 'Settings', sub: () => 'The island, your phone link and this app', load: async () => {}, render: renderSettings },
+  devices: { icon: 'devices', title: 'Devices', sub: () => { const n = S.st?.phones.length || (S.st?.linked ? 1 : 0); return n ? `${n} phone connected` : 'No phone connected right now'; }, load: loadDevices, render: renderDevices },
+  clipboard: { icon: 'clipboard', title: 'Clipboard', sub: () => S.st?.prefs.clipHistory ? (S.clip.length ? `${S.clip.length} saved, on this PC and your phone` : 'Nothing copied yet') : 'History is off', load: loadClip, render: renderClip, actions: clipActions, fill: true },
+  files: { icon: 'files', title: 'Files', sub: () => S.files.length ? `${S.files.length} waiting in your Tray` : 'Your Tray is empty', load: loadFiles, render: renderFiles, actions: filesActions },
+  phone: { icon: 'phone', title: 'Phone', sub: () => 'Mirror its screen, or open its apps on this PC', load: loadPhone, render: renderPhone },
+  reminders: { icon: 'reminders', title: 'Reminders', sub: () => S.todos.length ? `${S.todos.length} to do` : 'Nothing to do', load: loadTodos, render: renderTodos },
+  settings: { icon: 'settings', title: 'Settings', sub: () => 'The island, your phone link, the assistant and this app', load: loadSettings, render: renderSettings, last: true },
 };
+// sidebar
+$('#nav').innerHTML = Object.entries(PAGES).map(([k, p]) => `${p.last ? '<i class="nv-sp"></i>' : ''}<button class="nv" data-page="${k}">${ic(p.icon)}<span>${p.title}</span>${k === 'settings' ? '' : `<em id="n-${k}"></em>`}</button>`).join('');
+
 let page = 'devices';
 const last = {};
 
@@ -59,7 +87,8 @@ function go(name, fromHash) {
   if (!fromHash) history.replaceState(null, '', '#' + name);
   $$('.nv').forEach((b) => b.classList.toggle('on', b.dataset.page === name));
   $('#pageTitle').textContent = PAGES[name].title;
-  last[name] = null; pg.classList.remove('noanim');
+  last[name] = null;
+  pg.className = 'pg' + (PAGES[name].fill ? ' fill' : '');
   pg.innerHTML = '<div class="skel"></div>';
   pg.style.animation = 'none'; void pg.offsetWidth; pg.style.animation = '';
   $('#pages').scrollTop = 0;
@@ -80,24 +109,25 @@ function paint(force) {
   $('#pageSub').textContent = p.sub();
   $('#pageActions').innerHTML = p.actions ? p.actions() : '';
   badges();
+  const typing = document.activeElement?.closest?.('.keep');
+  if (typing && !force) return;                                         // never rebuild the field someone is typing in
   const html = p.render();
   const sig = html + '|' + (S.st ? Math.floor(Date.now() / MIN) : 0);
   if (!force && last[page] === sig) return;
-  // keep what the person is typing or pointing at: rebuild only the markup, never the search box they are in
-  const typing = document.activeElement?.closest?.('.keep');
-  if (typing && !force) return;
   last[page] = sig;
+  const sc = $('#pages').scrollTop, keep = $('.list')?.scrollTop;
   pg.innerHTML = html;
+  $('#pages').scrollTop = sc; if (keep != null && $('.list')) $('.list').scrollTop = keep;
 }
 
 function badges() {
   const st = S.st; if (!st) return;
-  const set = (id, n, alert) => { const e = $(id); e.textContent = n || ''; e.classList.toggle('has', !!n); e.classList.toggle('alert', !!alert); };
-  set('#nDevices', st.phones.length || (st.linked ? 1 : 0));
-  set('#nClipboard', st.counts.clip);
-  set('#nFiles', st.counts.files);
-  set('#nPhone', 0);
-  set('#nReminders', st.counts.todos, st.ringing);
+  const set = (k, n, alert) => { const e = $('#n-' + k); if (!e) return; e.textContent = n || ''; e.classList.toggle('has', !!n); e.classList.toggle('alert', !!alert); };
+  set('devices', st.phones.length || (st.linked ? 1 : 0));
+  set('clipboard', st.counts.clip);
+  set('files', st.counts.files);
+  set('phone', 0);
+  set('reminders', st.counts.todos, st.ringing);
   const up = st.phones.length > 0 || st.linked;
   $('#linkState').classList.toggle('up', up);
   $('#linkState span').textContent = up ? (st.phones[0] ? `${st.phones[0].name} · ${ROUTE[st.phones[0].route] || 'linked'}` : 'Phone linked in the background') : 'No device connected';
@@ -106,96 +136,100 @@ function badges() {
 // ------------------------------------------------------------------ Devices
 async function loadDevices() { S.conn = await api('hub/connect'); }
 
-const ring = (lvl, charging) => {
-  const c = 2 * Math.PI * 23, off = c * (1 - Math.max(0, Math.min(100, lvl)) / 100);
-  return `<div class="ring ${lvl <= 20 ? 'low' : lvl <= 40 ? 'mid' : ''}"><svg viewBox="0 0 58 58"><circle class="bg" cx="29" cy="29" r="23"/><circle class="fg" cx="29" cy="29" r="23" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/></svg><b>${lvl}${charging ? '<span style="font-size:9px;margin-left:1px">⚡</span>' : ''}</b></div>`;
+const ring = (lvl) => {
+  const c = 2 * Math.PI * 19, off = c * (1 - Math.max(0, Math.min(100, lvl)) / 100);
+  return `<div class="ring ${lvl <= 20 ? 'low' : lvl <= 40 ? 'mid' : ''}"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="19"/><circle class="fg" cx="22" cy="22" r="19" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/></svg><b>${lvl}</b></div>`;
 };
+const meter = (lvl, charging) => `<div class="meter">${ring(lvl)}<div class="m"><b>${charging ? 'Charging' : 'On battery'}</b><span>${lvl}% remaining</span></div></div>`;
 
 function renderDevices() {
   const st = S.st, cn = S.conn; if (!st) return '<div class="skel"></div>';
   const pc = st.pc;
-  const pcBat = pc.present ? `<div class="dev-row">${ring(pc.level, pc.plugged)}<div class="meta"><b>${pc.plugged ? 'Charging' : 'On battery'}</b><span>${pc.level}% remaining</span></div></div>` : `<div class="dev-row"><div class="meta"><b>Plugged in</b><span>No battery</span></div></div>`;
-  const pcCard = `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4bb')}</div><div class="dev-n"><b>${esc(pc.name)}</b><span>This PC</span></div><span class="chip ok"><i></i>Online</span></div>${pcBat}<div class="dev-chips"><span class="chip">AbxDock ${esc(st.version)}</span>${st.game ? `<span class="chip warn"><i></i>Gaming: ${esc(st.game)}</span>` : ''}</div></article>`;
+  const pcCard = `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4bb')}</div><div class="dev-n"><b>${esc(pc.name)}</b><span>This PC</span></div><span class="chip ok"><i></i>Online</span></div>
+    ${pc.present ? meter(pc.level, pc.plugged) : '<div class="meter"><div class="m"><b>Plugged in</b><span>No battery</span></div></div>'}
+    <div class="dev-chips"><span class="chip">AbxDock ${esc(st.version)}</span>${st.game ? `<span class="chip warn"><i></i>Gaming: ${esc(st.game)}</span>` : ''}</div></article>`;
 
-  const phones = st.phones.map((p, i) => {
-    const bat = i === 0 && st.battery ? `<div class="dev-row">${ring(st.battery.level, st.battery.charging)}<div class="meta"><b>${st.battery.charging ? 'Charging' : 'On battery'}</b><span>${st.battery.level}% remaining</span></div></div>` : '';
-    const buds = i === 0 ? (st.buds || []).slice(0, 3).map((b) => `<div class="bud">${emo('1f3a7', '')}<span>${esc(b.name)}</span><b>${b.level}%</b></div>`).join('') : '';
-    return `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4f1')}</div><div class="dev-n"><b>${esc(p.name)}</b><span>${p.ver ? 'AbxDock ' + esc(p.ver) : 'Browser'}</span></div><span class="chip ok"><i></i>Online</span></div>
-      <div class="dev-chips"><span class="chip">${ROUTE[p.route] || 'Linked'}</span>${p.outdated ? `<span class="chip warn"><i></i>Update available</span>` : ''}${st.linked ? `<span class="chip ok"><i></i>Background link on</span>` : `<span class="chip">Background link off</span>`}</div>${bat}${buds}</article>`;
-  });
-  let phoneBlock = phones.join('');
-  if (!phones.length && st.linked) {
-    phoneBlock = `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4f1')}</div><div class="dev-n"><b>Your phone</b><span>Linked in the background</span></div><span class="chip ok"><i></i>Online</span></div><div class="dev-chips"><span class="chip ok"><i></i>Background link on</span></div>${st.battery ? `<div class="dev-row">${ring(st.battery.level, st.battery.charging)}<div class="meta"><b>${st.battery.charging ? 'Charging' : 'On battery'}</b><span>${st.battery.level}% remaining</span></div></div>` : ''}</article>`;
-  }
-  if (!phoneBlock) phoneBlock = `<article class="card dev"><div class="empty" style="padding:26px 8px">${emo('1f4f1')}<b>No phone connected</b><span>Open AbxDock on your phone, or add it with the PIN below.</span></div></article>`;
+  const phoneCard = (name, sub, p, first) => `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4f1')}</div><div class="dev-n"><b>${esc(name)}</b><span>${esc(sub)}</span></div><span class="chip ok"><i></i>Online</span></div>
+    <div class="dev-chips">${p ? `<span class="chip">${ROUTE[p.route] || 'Linked'}</span>` : ''}${p?.outdated ? '<span class="chip warn"><i></i>Update available</span>' : ''}${st.linked ? '<span class="chip ok"><i></i>Background link on</span>' : '<span class="chip">Background link off</span>'}</div>
+    ${first && st.battery ? meter(st.battery.level, st.battery.charging) : ''}
+    ${first ? (st.buds || []).slice(0, 3).map((b) => `<div class="bud">${emo('1f3a7')}<span>${esc(b.name)}</span><b>${b.level}%</b></div>`).join('') : ''}
+    <div class="dev-acts"><button class="btn sm" data-act="mirror-air">${ic('cast')}Mirror screen</button></div></article>`;
+  let phones = st.phones.map((p, i) => phoneCard(p.name, p.ver ? 'AbxDock ' + p.ver : 'Browser', p, i === 0)).join('');
+  if (!phones && st.linked) phones = phoneCard('Your phone', 'Linked in the background', null, true);
+  if (!phones) phones = `<article class="card dev"><div class="empty" style="padding:24px 8px">${emo('1f4f1')}<b>No phone connected</b><span>Open AbxDock on your phone, or add it with the PIN on the right.</span></div></article>`;
 
-  const pin = cn ? cn.pin.split('').map((d) => `<span>${esc(d)}</span>`).join('') : '';
-  const addrs = cn ? cn.addrs.map((a) => `<button data-copy="${esc(a + '/app')}" title="Copy the install link"><span>${esc(a)}/app</span><small>Copy</small></button>`).join('') : '';
-  const add = cn ? `<article class="card add"><div class="pin" aria-label="Pairing PIN">${pin}</div><div><h3>Add a device</h3><p>Install AbxDock from one of these addresses, open it, and enter this PIN.</p><div class="addr">${addrs || '<p>No network found.</p>'}</div><div class="acts"><button class="btn" data-act="newpin">New PIN</button></div></div></article>` : '';
-
-  const hl = (cls, t, d, btn = '') => `<div class="hl"><span class="dotc ${cls}">${cls === 'ok' ? '✓' : cls === 'warn' ? '!' : '×'}</span><div class="tx"><b>${t}</b><span>${d}</span></div>${btn}</div>`;
+  const hl = (cls, t, d, btn = '') => `<div class="hl"><span class="dotc ${cls}">${ic(cls === 'ok' ? 'check' : cls === 'warn' ? 'plus' : 'x')}</span><div class="tx"><b>${t}</b><span>${d}</span></div>${btn}</div>`;
   const rows = cn ? [
-    cn.firewall ? hl('ok', 'Reachable on this network', 'Phones on your Wi-Fi and Tailscale can connect.') : hl('warn', 'Windows may be blocking phones', 'Allow AbxDock through the firewall so phones on other networks can reach it.', '<button class="btn" data-act="firewall">Fix</button>'),
-    cn.tailnet.length ? hl('ok', 'Tailscale is on', `Your phone can reach this PC from any network at ${esc(cn.tailnet[0])}.`) : hl('warn', 'Tailscale isn’t on this PC', 'Install it on both devices to connect from anywhere, not just the same Wi-Fi.'),
-    st.phones.some((p) => p.outdated) ? hl('warn', 'The phone app is out of date', 'Open Setup in AbxDock on the phone and tap Update.') : hl('ok', 'Everything is up to date', `AbxDock ${esc(st.version)} on this PC${st.phones[0]?.ver ? ` and ${esc(st.phones[0].ver)} on the phone` : ''}.`),
-    st.linked ? hl('ok', 'The phone’s background link is running', 'Alarms, files and your clipboard reach the phone even when the app is closed.') : hl('warn', 'The phone’s background link isn’t reaching this PC', 'On the phone: Setup → Phone &amp; PC → Works in the background.'),
+    cn.firewall ? hl('ok', 'Reachable on this network', 'Phones on your Wi-Fi and Tailscale can connect.') : hl('warn', 'Windows may be blocking phones', 'Allow AbxDock through the firewall so phones on other networks can reach it.', '<button class="btn sm" data-act="firewall">Fix</button>'),
+    cn.tailnet.length ? hl('ok', 'Tailscale is on', `Your phone can reach this PC from any network at ${esc(cn.tailnet[0])}.`) : hl('warn', 'Tailscale isn’t on this PC', 'Install it on both devices to connect from anywhere, not only the same Wi-Fi.'),
+    st.phones.some((p) => p.outdated) ? hl('warn', 'The phone app is out of date', 'On the phone: Setup, then Update.') : hl('ok', 'Everything is up to date', `AbxDock ${esc(st.version)} on this PC${st.phones[0]?.ver ? ` and ${esc(st.phones[0].ver)} on the phone` : ''}.`),
+    st.linked ? hl('ok', 'The phone’s background link is running', 'Alarms, files and the clipboard reach the phone even with the app closed.') : hl('warn', 'The phone’s background link isn’t reaching this PC', 'On the phone: Setup, Phone &amp; PC, Works in the background.'),
   ].join('') : '';
-  return `<div class="sec"><div class="sec-h"><h2>Your devices</h2></div><div class="dev-grid">${pcCard}${phoneBlock}</div></div>
-    <div class="sec"><div class="sec-h"><h2>Add a device</h2></div>${add}</div>
-    <div class="sec"><div class="sec-h"><h2>Connection health</h2></div><div class="card health">${rows}</div></div>`;
+
+  const rail = cn ? `<aside class="rail"><div class="card"><h2>Add a device</h2><div class="pin" aria-label="Pairing PIN">${cn.pin.split('').map((d) => `<span>${esc(d)}</span>`).join('')}</div>
+    <p>Install AbxDock from one of these addresses, open it, and enter the PIN.</p>
+    <div class="addr">${cn.addrs.map((a) => `<button data-copy="${esc(a + '/app')}" title="Copy the install link"><span>${esc(a.replace('http://', ''))}/app</span><small>Copy</small></button>`).join('') || '<p>No network found.</p>'}</div>
+    <button class="btn" data-act="newpin">New PIN</button></div></aside>` : '';
+
+  return `<div class="cols"><div><div class="sec"><h2>Your devices</h2><div class="devs">${pcCard}${phones}</div></div>
+    <div class="sec"><h2>Connection health</h2><div class="card health">${rows}</div></div></div>${rail}</div>`;
 }
 
-// ------------------------------------------------------------------ Clipboard
+// ------------------------------------------------------------------ Clipboard (list + detail)
 async function loadClip() { S.clip = await api('hub/clip'); }
 function clipActions() {
   if (!S.st?.prefs.clipHistory) return '';
   const armed = view.clearArmed > Date.now();
-  return `<button class="btn ${armed ? 'armed' : 'danger'} ${S.clip.some((c) => !c.pinned) ? '' : 'off'}" data-act="clipclear">${armed ? 'Click again to clear' : 'Clear history'}</button>`;
+  return `<button class="btn ${armed ? 'armed' : 'ghost'} ${S.clip.some((c) => !c.pinned) ? '' : 'off'}" data-act="clipclear">${armed ? 'Click again to clear' : 'Clear history'}</button>`;
 }
 function renderClip() {
   if (!S.st) return '<div class="skel"></div>';
   if (!S.st.prefs.clipHistory) return `<div class="empty">${emo('1f4cb')}<b>Clipboard history is off</b><span>Turn it on and AbxHub keeps the last things you copy, in memory only, so you can find them again.</span><button class="btn primary" data-act="cliphist-on">Turn on</button></div>`;
   const q = view.clipQ.trim().toLowerCase(), f = view.clipF;
-  const list = S.clip.filter((c) => (f === 'all' || (f === 'pinned' ? c.pinned : c.from === f)) && (!q || c.text.toLowerCase().includes(q)));
-  const items = list.map((c) => `<article class="clip ${c.pinned ? 'pinned' : ''}" data-id="${esc(c.id)}" tabindex="0">
-      <div class="clip-src">${emo(c.from === 'phone' ? '1f4f1' : '1f4bb')}</div>
-      <div class="clip-body"><p class="clip-text">${esc(c.text.slice(0, 700))}</p><div class="clip-meta">${c.from === 'phone' ? 'From your phone' : 'This PC'} · ${ago(c.at)} · ${c.text.length} characters${c.pinned ? ' · Pinned' : ''}</div></div>
-      <div class="clip-acts"><button class="ib" data-a="send" title="Send to phone" aria-label="Send to phone">${emo('1f4f2')}</button><button class="ib" data-a="pin" title="${c.pinned ? 'Unpin' : 'Pin'}" aria-label="Pin">${emo('1f4cc')}</button><button class="ib" data-a="delete" title="Delete" aria-label="Delete">${emo('1f5d1')}</button></div></article>`).join('');
-  const body = items || `<div class="empty">${emo('1f4cb')}<b>${S.clip.length ? 'No matches' : 'Nothing copied yet'}</b><span>${S.clip.length ? 'Try a different search.' : 'Copy something on this PC or your phone and it shows up here. Click an item to copy it again.'}</span></div>`;
-  return `<div class="tools keep"><label class="search keep">${emo('1f50d')}<input id="clipQ" class="keep" placeholder="Search your clipboard" value="${esc(view.clipQ)}" autocomplete="off" spellcheck="false"></label>
-    <div class="seg" id="clipF">${['all', 'pc', 'phone', 'pinned'].map((k) => `<button data-f="${k}" class="${f === k ? 'on' : ''}">${{ all: 'All', pc: 'This PC', phone: 'Phone', pinned: 'Pinned' }[k]}</button>`).join('')}</div></div><div class="clips">${body}</div>`;
+  const list = S.clip.filter((c) => (f === 'all' || (f === 'pinned' ? c.pinned : c.from === f)) && (!q || (c.kind !== 'image' && c.text.toLowerCase().includes(q))));
+  if (!list.some((c) => c.id === view.clipSel)) view.clipSel = list[0]?.id || '';
+  const cur = list.find((c) => c.id === view.clipSel);
+  const rows = list.map((c) => `<article class="clip ${c.id === view.clipSel ? 'sel' : ''}" data-id="${esc(c.id)}" tabindex="0"><div class="ci">${emo(c.from === 'phone' ? '1f4f1' : '1f4bb')}</div><div class="cb">${c.kind === 'image' ? `<img class="cthumb" src="/api/clipimg/${esc(c.id)}?t=${TOKEN}" alt="">` : `<div class="ct">${esc(c.text.slice(0, 300))}</div>`}<div class="cm">${ago(c.at)} · ${c.kind === 'image' ? 'Picture' : c.text.length + ' characters'}</div></div>${c.pinned ? ic('pin', 'pinmark') : ''}</article>`).join('');
+  const detail = cur ? `<section class="card detail"><div class="dh"><div class="dm"><b>${cur.from === 'phone' ? 'From your phone' : 'This PC'}</b>${ago(cur.at)} · ${cur.kind === 'image' ? esc(cur.text) : cur.text.length + ' characters'}</div><button class="ib" data-act="clip-pin" title="${cur.pinned ? 'Unpin' : 'Pin'}" aria-label="Pin">${ic('pin')}</button><button class="ib red" data-act="clip-del" title="Delete" aria-label="Delete">${ic('trash')}</button></div>
+      ${cur.kind === 'image' ? `<div class="db pic"><img src="/api/clipimg/${esc(cur.id)}?t=${TOKEN}" alt=""></div>` : `<div class="db">${esc(cur.text)}</div>`}
+      <div class="df"><button class="btn primary" data-act="clip-copy">${ic('copy')}Copy</button><button class="btn" data-act="clip-send">${ic('send')}Send to phone</button></div></section>`
+    : `<section class="card detail"><div class="empty" style="margin:auto">${emo('1f4cb')}<b>${S.clip.length ? 'No matches' : 'Nothing copied yet'}</b><span>${S.clip.length ? 'Try a different search or filter.' : 'Copy something on this PC or your phone and it appears here.'}</span></div></section>`;
+  return `<div class="bar keep"><label class="search keep">${ic('search')}<input id="clipQ" class="keep" placeholder="Search your clipboard" value="${esc(view.clipQ)}" autocomplete="off" spellcheck="false"></label>
+    <div class="seg" id="clipF">${['all', 'pc', 'phone', 'pinned'].map((k) => `<button data-f="${k}" class="${f === k ? 'on' : ''}">${{ all: 'All', pc: 'This PC', phone: 'Phone', pinned: 'Pinned' }[k]}</button>`).join('')}</div></div>
+    <div class="split"><div class="list">${rows || '<div class="empty" style="padding:40px 10px"><span>Nothing here</span></div>'}</div>${detail}</div>`;
 }
 
 // ------------------------------------------------------------------ Files
 async function loadFiles() { S.files = await api('hub/files'); }
 function filesActions() {
-  return `<button class="btn" data-act="folder">${emo('1f4c2')}Open folder</button><button class="btn ${S.files.length ? '' : 'off'}" data-act="sendall">${emo('1f4f2')}Send all to phone</button><button class="btn danger ${S.files.length ? '' : 'off'}" data-act="filesclear">Clear</button>`;
+  return `<button class="btn" data-act="folder">${ic('folder')}Open folder</button><button class="btn ${S.files.length ? '' : 'off'}" data-act="sendall">${ic('send')}Send all</button><button class="btn ghost ${S.files.length ? '' : 'off'}" data-act="filesclear">Clear</button>`;
 }
 function renderFiles() {
   const th = (f) => ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'pdf', 'mp4', 'mov', 'mkv', 'docx', 'xlsx', 'pptx', 'txt', 'svg'].includes(f.ext)
     ? `<img src="/api/hub/thumb?id=${encodeURIComponent(f.id)}&t=${TOKEN}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ext',textContent:'${esc(f.ext)}'}))">`
     : `<span class="ext">${esc(f.ext || 'file')}</span>`;
   const cards = S.files.map((f) => `<article class="file" data-id="${esc(f.id)}"><div class="file-th">${th(f)}</div><div class="file-i"><b title="${esc(f.name)}">${esc(f.name)}</b><span>${bytes(f.size)} · ${ago(f.added)}</span></div>
-      <div class="file-a"><button class="ib" data-a="send" title="Send to phone" aria-label="Send to phone">${emo('1f4f2')}</button><button class="ib" data-a="open" title="Open" aria-label="Open">${emo('1f4c4')}</button><button class="ib" data-a="reveal" title="Show in folder" aria-label="Show in folder">${emo('1f4c2')}</button><button class="ib" data-a="remove" title="Remove from the list" aria-label="Remove">${emo('1f5d1')}</button></div></article>`).join('');
-  return `<div class="drop" id="drop" tabindex="0" role="button" aria-label="Add files">${emo('1f4e5')}<span>Drop files here, or click to choose</span></div><input type="file" id="pick" multiple hidden>
-    ${cards ? `<div class="files">${cards}</div>` : `<div class="empty">${emo('1f4c1')}<b>Your Tray is empty</b><span>Files you drop on the island, send from the phone, or add here wait in this list until you send, open or remove them.</span></div>`}`;
+      <div class="file-a"><button class="ib" data-a="send" title="Send to phone" aria-label="Send to phone">${ic('send')}</button><button class="ib" data-a="open" title="Open" aria-label="Open">${ic('open')}</button><button class="ib" data-a="reveal" title="Show in folder" aria-label="Show in folder">${ic('folder')}</button><button class="ib red" data-a="remove" title="Remove from the list" aria-label="Remove">${ic('x')}</button></div></article>`).join('');
+  return `<div class="drop" id="drop" tabindex="0" role="button" aria-label="Add files">${ic('upload')}<span>Drop files here, or click to choose</span></div><input type="file" id="pick" multiple hidden>
+    ${cards ? `<div class="files">${cards}</div>` : `<div class="empty">${emo('1f4c1')}<b>Your Tray is empty</b><span>Files you drop on the island, send from your phone, or add here wait in this list until you send, open or remove them.</span></div>`}`;
 }
 
 // ------------------------------------------------------------------ Phone
 async function loadPhone() { S.phone = await api('hub/phone'); }
 function renderPhone() {
-  const p = S.phone; if (!p) return '<div class="skel"></div>';
+  const p = S.phone, st = S.st; if (!p || !st) return '<div class="skel"></div>';
   const a = p.adb || {};
-  const state = !p.scrcpy ? ['bad', 'scrcpy isn’t installed on this PC'] : a.unauthorized ? ['warn', 'Allow this PC on the phone'] : a.usb ? ['ok', 'Connected by USB'] : a.wifi ? ['ok', 'Connected over Wi-Fi'] : a.ip ? ['warn', 'Phone not reachable right now'] : ['warn', 'Not set up yet'];
-  const hint = a.unauthorized ? 'A prompt on the phone asks to allow USB debugging. Tick “Always allow” and tap Allow.'
-    : a.usb || a.wifi ? 'Ready. Mirroring and phone apps open in their own windows on this PC.'
-    : 'Turn on USB debugging in the phone’s Developer options, plug it in once and allow this PC. After that it works over Wi-Fi, no cable.';
+  const live = st.cast?.live;
+  const air = `<article class="card tile"><h3>${emo('1f4f2')}Mirror wirelessly</h3><p>${live ? 'Your phone is showing on this PC right now.' : 'Show the phone’s screen on this PC over Wi-Fi, no cable. The phone asks you to allow it each time.'}</p><div class="acts">${live
+    ? `<button class="btn primary" data-act="cast-open">${ic('open')}Open window</button><button class="btn" data-act="cast-stop">Stop</button>`
+    : `<button class="btn primary ${st.phones.length || st.linked ? '' : 'off'}" data-act="mirror-air">${ic('cast')}Mirror my phone</button>`}</div></article>`;
+  const state = !p.scrcpy ? ['bad', 'scrcpy isn’t installed'] : a.unauthorized ? ['warn', 'Allow this PC on the phone'] : a.usb ? ['ok', 'Connected by USB'] : a.wifi ? ['ok', 'Connected over Wi-Fi'] : a.ip ? ['warn', 'Not reachable right now'] : ['warn', 'Not set up'];
+  const ctl = `<article class="card tile"><h3>${emo('1f5a5')}Control from the PC</h3><p>Mouse and keyboard on the phone, in its own window. Needs USB debugging; plug in once and it works over Wi-Fi after.</p><div><span class="chip ${state[0]}"><i></i>${esc(state[1])}</span></div><div class="acts"><button class="btn ${p.scrcpy ? '' : 'off'}" data-act="mirror">Start with control</button></div></article>`;
   const q = view.phoneQ.trim().toLowerCase();
   const list = p.apps.filter((x) => !q || x.l.toLowerCase().includes(q));
   const apps = list.map((x) => `<button class="app-t" data-p="${esc(x.p)}" title="${esc(x.l)}">${x.i ? `<img src="${x.i}" alt="">` : '<i></i>'}<span>${esc(x.l)}</span></button>`).join('');
-  return `<div class="two"><article class="card tile"><div class="tile-h">${emo('1f5a5')}<div><b>Mirror the screen</b><span>See and control the phone from this PC</span></div></div><p>Shows the whole phone in a window. Your keyboard and mouse work on it.</p><div><button class="btn primary ${p.scrcpy ? '' : 'off'}" data-act="mirror">Show phone screen</button></div></article>
-    <article class="card tile"><div class="tile-h">${emo('1f50c')}<div><b>Connection</b><span class="chip ${state[0]}" style="margin-top:4px"><i></i>${esc(state[1])}</span></div></div><p>${esc(hint)}</p></article></div>
-    <div class="sec"><div class="sec-h"><h2>Phone apps</h2><label class="search keep">${emo('1f50d')}<input id="phoneQ" class="keep" placeholder="Search apps" value="${esc(view.phoneQ)}" autocomplete="off" spellcheck="false"></label></div>
+  return `<div class="two">${air}${ctl}</div>
+    <div class="sec"><div class="sec-h"><h2>Phone apps${p.apps.length ? `<span class="sec-count">${p.apps.length}</span>` : ''}</h2><label class="search keep" style="width:240px">${ic('search')}<input id="phoneQ" class="keep" placeholder="Search apps" value="${esc(view.phoneQ)}" autocomplete="off" spellcheck="false"></label></div>
     ${apps ? `<div class="apps">${apps}</div>` : `<div class="card"><div class="empty">${emo('1f4f2')}<b>${p.apps.length ? 'No matches' : 'No apps yet'}</b><span>${p.apps.length ? 'Try a different search.' : 'Open AbxDock on your phone once and its apps appear here. Tap one to open it in a window on this PC.'}</span></div></div>`}</div>`;
 }
 
@@ -218,38 +252,39 @@ function renderTodos() {
   const secs = groups.map(([name, fn]) => {
     const rows = S.todos.filter((t) => !seen.has(t.id) && fn(t)); rows.forEach((t) => seen.add(t.id));
     if (!rows.length) return '';
-    return `<div class="sec"><div class="sec-h"><h2>${name}<span class="sec-count">${rows.length}</span></h2></div><div class="rows">${rows.map((t) => `<div class="todo ${t.ringing ? 'ring' : ''}" data-id="${esc(t.id)}"><button class="tc" data-a="done" aria-label="Done"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-6.5"/></svg></button><span class="tt">${esc(t.text)}</span>${t.repeat ? `<span class="chip">${t.repeat === 'daily' ? 'Every day' : 'Weekdays'}</span>` : ''}<span class="td ${t.due && t.due < now && !t.ringing ? 'over' : ''}">${esc(dueLabel(t))}</span>${t.due ? `<button class="ib" data-a="snooze" title="Snooze 10 minutes" aria-label="Snooze 10 minutes">${emo('23f0')}</button>` : ''}<button class="ib" data-a="delete" title="Delete" aria-label="Delete">${emo('1f5d1')}</button></div>`).join('')}</div></div>`;
+    return `<div class="sec"><div class="sec-h"><h2>${name}<span class="sec-count">${rows.length}</span></h2></div><div class="rows">${rows.map((t) => `<div class="todo ${t.ringing ? 'ring' : ''}" data-id="${esc(t.id)}"><button class="tc" data-a="done" aria-label="Done">${ic('check')}</button><span class="tt">${esc(t.text)}</span>${t.repeat ? `<span class="chip">${t.repeat === 'daily' ? 'Every day' : 'Weekdays'}</span>` : ''}<span class="td ${t.due && t.due < now && !t.ringing ? 'over' : ''}">${esc(dueLabel(t))}</span>${t.due ? `<button class="ib" data-a="snooze" title="Snooze 10 minutes" aria-label="Snooze 10 minutes">${ic('snooze')}</button>` : ''}<button class="ib red" data-a="delete" title="Delete" aria-label="Delete">${ic('trash')}</button></div>`).join('')}</div></div>`;
   }).join('');
-  const body = secs || `<div class="empty">${emo('2705')}<b>All clear</b><span>Add a reminder with a time and AbxDock tells you as it gets close: a few quiet heads-ups, then the alarm on your PC and phone.</span></div>`;
-  return `<form class="compose keep" id="compose" autocomplete="off"><input type="text" class="keep" id="todoText" placeholder="Remind me to…" maxlength="200" aria-label="Reminder"><input type="time" class="keep" id="todoTime" aria-label="Time"><button class="btn primary" type="submit">Add</button></form>
-    <div class="cdays seg" id="cdays">${['Today', 'Tomorrow', 'Daily', 'Weekdays'].map((d) => `<button type="button" data-d="${d}" class="${view.day === d ? 'on' : ''}">${d}</button>`).join('')}</div>${body}`;
+  const body = secs || `<div class="empty">${emo('2705')}<b>All clear</b><span>Add a reminder with a time. AbxDock gives a few quiet heads-ups as it gets close, then rings on your PC and phone.</span></div>`;
+  return `<div class="wrap"><form class="compose keep" id="compose" autocomplete="off"><input type="text" class="keep" id="todoText" placeholder="Remind me to…" maxlength="200" aria-label="Reminder"><input type="time" class="keep" id="todoTime" aria-label="Time"><button class="btn primary" type="submit">Add</button></form>
+    <div class="seg days" id="cdays">${['Today', 'Tomorrow', 'Daily', 'Weekdays'].map((d) => `<button type="button" data-d="${d}" class="${view.day === d ? 'on' : ''}">${d}</button>`).join('')}</div>${body}</div>`;
 }
 
 // ------------------------------------------------------------------ Settings
-const sw = (k, title, desc, icon) => `<div class="row" data-k="${k}">${icon ? emo(icon) : ''}<div class="rt"><b>${title}</b>${desc ? `<small>${desc}</small>` : ''}</div><button class="sw" role="switch" aria-checked="${!!S.st.prefs[k]}" aria-label="${title}"></button></div>`;
+async function loadSettings() { [S.ai, S.cals] = await Promise.all([api('hub/ai'), api('hub/calendars').then((r) => r.list)]); }
+const sw = (k, title, desc) => `<div class="row" data-k="${k}"><div class="rt"><b>${title}</b>${desc ? `<small>${desc}</small>` : ''}</div><button class="sw" role="switch" aria-checked="${!!S.st.prefs[k]}" aria-label="${title}"></button></div>`;
 function renderSettings() {
-  const st = S.st; if (!st) return '<div class="skel"></div>';
+  const st = S.st, ai = S.ai; if (!st || !ai) return '<div class="skel"></div>';
   const P = st.prefs;
-  return `<div class="sec"><div class="sec-h"><h2>Dynamic Island</h2></div><div class="card group">
-      ${sw('island', 'Show the island', 'The small bar at the top of your screen', '2728')}
-      ${sw('music', 'Music', 'Now playing, lyrics and controls', '1f3b5')}
-      ${sw('calendar', 'Calendar', P.calendars ? `${P.calendars} linked` : 'Link one from the island’s settings', '1f5d3')}
-      ${sw('mirror', 'Camera mirror', 'A quick look at yourself', '1fa9e')}
-      ${sw('stats', 'CPU and memory', 'Live numbers in the open island', '1f4ca')}
-      ${sw('hud', 'Volume pop-up', 'Replaces the Windows one', '1f50a')}
-      ${sw('notify', 'Notifications', 'Windows banners in the island', '1f514')}
-      ${sw('fullscreen', 'Hide in fullscreen', 'Games and video stay clear', '1f3ae')}
-      ${sw('todo', 'Reminders on the island', 'Heads-ups and the alarm', '23f0')}
-      <div class="row static">${emo('2194')}<div class="rt"><b>Size</b></div><div class="seg" id="size">${['s', 'm', 'l'].map((k) => `<button data-v="${k}" class="${P.size === k ? 'on' : ''}">${{ s: 'Small', m: 'Medium', l: 'Large' }[k]}</button>`).join('')}</div></div></div></div>
-    <div class="sec"><div class="sec-h"><h2>Phone link</h2></div><div class="card group">
-      ${sw('clipboard', 'Clipboard sync', 'Copy on one device, paste on the other', '1f4cb')}
-      ${sw('clipHistory', 'Clipboard history', 'Keeps the last things you copied, in memory only', '1f4dd')}
-      ${sw('lockAway', 'Lock when I leave', 'Locks the PC about two minutes after your phone goes out of reach', '1f510')}</div></div>
-    <div class="sec"><div class="sec-h"><h2>This app</h2></div><div class="card group">
-      ${sw('autostart', 'Start with Windows', 'AbxDock opens quietly in the tray at sign-in', '1f680')}
-      <div class="row" data-act="downloads">${emo('1f4c2')}<div class="rt"><b>Received files folder</b><small>Downloads\\AbxDock</small></div><button class="btn">Open</button></div>
-      <div class="row" data-act="captures">${emo('1f4f8')}<div class="rt"><b>Captures folder</b><small>Screenshots, recordings and lyric cards</small></div><button class="btn">Open</button></div></div></div>
-    <div class="about"><span><b>AbxDock</b> ${esc(st.version)}</span><span><b>This PC</b> ${esc(st.host)}</span></div>`;
+  const local = ai.mode === 'local';
+  const aiBody = local
+    ? `<div class="row static"><div class="rt"><b>Ollama on this PC</b><small>${ai.installed ? (ai.running ? 'Running now' : 'Stopped, starts when you ask') : 'Not installed'}</small></div>${ai.running ? '<button class="btn sm" data-act="ai-stop">Stop now</button>' : ''}</div>
+       <div class="row" data-ai="stop"><div class="rt"><b>Stop it when idle</b><small>Frees memory for games and heavy apps</small></div><button class="sw" role="switch" aria-checked="${ai.stop}" aria-label="Stop when idle"></button></div>
+       ${ai.stop ? `<div class="row static"><div class="rt"><b>Idle for</b></div><div class="seg" id="aiIdle">${[2, 5, 10, 30].map((m) => `<button data-m="${m}" class="${ai.idle === m ? 'on' : ''}">${m} min</button>`).join('')}</div></div>` : ''}`
+    : `<div class="pad-row keep"><div class="line"><input class="field keep" id="aiKey" type="password" placeholder="${ai.hasKey ? 'Key saved. Paste a new one to replace it' : 'Paste your Claude API key'}" autocomplete="off" spellcheck="false"><button class="btn" data-act="ai-key">Save</button></div><small>Nothing runs on this PC in this mode. The key is stored encrypted for your Windows account. Replies cost a fraction of a cent each.</small></div>`;
+  const cals = S.cals.map((c) => `<div class="cal"><span>${esc(c.host)}</span><button class="btn ghost sm" data-act="cal-del" data-i="${c.i}">Remove</button></div>`).join('');
+  return `<div class="grid2"><div class="stack">
+    <section class="card group"><h2>Dynamic Island</h2>
+      ${sw('island', 'Show the island', 'The small bar at the top of your screen')}${sw('music', 'Music', 'Now playing, lyrics and controls')}${sw('calendar', 'Calendar', 'Events in the open island')}${sw('notify', 'Notifications', 'Windows banners in the island')}${sw('todo', 'Reminders', 'Heads-ups and the alarm')}
+      ${sw('mirror', 'Camera mirror', 'A quick look at yourself')}${sw('stats', 'CPU and memory', 'Live numbers in the open island')}${sw('hud', 'Volume pop-up', 'Replaces the Windows one')}${sw('fullscreen', 'Hide in fullscreen', 'Games and video stay clear')}
+      <div class="row static"><div class="rt"><b>Size</b></div><div class="seg" id="size">${['s', 'm', 'l'].map((k) => `<button data-v="${k}" class="${P.size === k ? 'on' : ''}">${{ s: 'Small', m: 'Medium', l: 'Large' }[k]}</button>`).join('')}</div></div></section>
+    <section class="card group"><h2>Calendars</h2>${cals}<div class="pad-row keep"><div class="line"><input class="field keep" id="calUrl" placeholder="Paste a Google or Outlook iCal link" autocomplete="off" spellcheck="false"><button class="btn" data-act="cal-add">Add</button></div><small>Google Calendar: settings, your calendar, “Secret address in iCal format”. Outlook: publish calendar, ICS link.</small></div></section>
+  </div><div class="stack">
+    <section class="card group"><h2>Phone link</h2>${sw('clipboard', 'Clipboard sync', 'Copy on one device, paste on the other')}${sw('clipHistory', 'Clipboard history', 'Keeps the last things you copied, in memory only')}${sw('lockAway', 'Lock when I leave', 'Locks the PC about two minutes after your phone goes out of reach')}</section>
+    <section class="card group"><h2>Assistant</h2><div class="row static"><div class="rt"><b>Where it runs</b><small>${local ? 'Starts on this PC only when you ask, then stops' : 'In the cloud: nothing runs on this PC'}</small></div><div class="seg" id="aiMode"><button data-v="local" class="${local ? 'on' : ''}">This PC</button><button data-v="cloud" class="${local ? '' : 'on'}">Cloud</button></div></div>${aiBody}</section>
+    <section class="card group"><h2>This app</h2>${sw('autostart', 'Start with Windows', 'AbxDock opens quietly in the tray at sign-in')}
+      <div class="row" data-act="downloads"><div class="rt"><b>Received files</b><small>Downloads\\AbxDock</small></div><button class="btn sm">Open</button></div>
+      <div class="row" data-act="captures"><div class="rt"><b>Captures</b><small>Screenshots, recordings and lyric cards</small></div><button class="btn sm">Open</button></div></section>
+  </div></div><div class="about"><span><b>AbxDock</b> ${esc(st.version)}</span><span><b>This PC</b> ${esc(st.host)}</span></div>`;
 }
 
 // ------------------------------------------------------------------ doing things
@@ -260,25 +295,17 @@ document.addEventListener('click', async (e) => {
   const nav = t.closest('.nv'); if (nav) return go(nav.dataset.page);
   const copy = t.closest('[data-copy]'); if (copy) { try { await navigator.clipboard.writeText(copy.dataset.copy); toast('Copied'); } catch { toast('Couldn’t copy'); } return; }
 
-  const act = t.closest('[data-act]')?.dataset.act;
-  if (act) return action(act, t.closest('[data-act]'));
+  const act = t.closest('[data-act]');
+  if (act) return action(act.dataset.act, act);
 
-  const clip = t.closest('.clip');
-  if (clip) {
-    const id = clip.dataset.id, b = t.closest('.ib')?.dataset.a;
-    try {
-      if (!b) { await api('hub/clip', { a: 'copy', id }); toast('Copied to the clipboard'); }
-      else if (b === 'send') { await api('hub/clip', { a: 'send', id }); toast('Sent to your phone'); }
-      else { S.clip = await api('hub/clip', { a: b, id }); paint(true); }
-    } catch { toast('Couldn’t do that'); }
-    return;
-  }
+  const clip = t.closest('.clip'); if (clip) { view.clipSel = clip.dataset.id; return paint(true); }
+  const cf = t.closest('#clipF button'); if (cf) { view.clipF = cf.dataset.f; return paint(true); }
+
   const fl = t.closest('.file'), fb = t.closest('.file .ib')?.dataset.a;
   if (fl && fb) {
     try { const r = await api('hub/files', { a: fb, id: fl.dataset.id }); if (r?.msg) toast(r.msg); if (fb === 'remove') { fl.style.opacity = '0'; await loadFiles(); paint(true); } } catch { toast('Couldn’t do that'); }
     return;
   }
-  const cf = t.closest('#clipF button'); if (cf) { view.clipF = cf.dataset.f; return paint(true); }
   const app = t.closest('.app-t');
   if (app) {
     app.classList.add('busy'); toast('Opening…', 6000);
@@ -294,13 +321,16 @@ document.addEventListener('click', async (e) => {
     await loadTodos(); paint(true); if (tb === 'snooze') toast('Snoozed for 10 minutes'); return;
   }
   const sz = t.closest('#size button'); if (sz) return setPref('size', sz.dataset.v);
+  const am = t.closest('#aiMode button'); if (am) { S.ai = await api('hub/ai', { mode: am.dataset.v }); return paint(true); }
+  const ai = t.closest('#aiIdle button'); if (ai) { S.ai = await api('hub/ai', { idle: +ai.dataset.m }); return paint(true); }
+  const aiRow = t.closest('.row[data-ai]'); if (aiRow) { S.ai = await api('hub/ai', { stop: !S.ai.stop }); return paint(true); }
   const row = t.closest('.row[data-k]'); if (row) return setPref(row.dataset.k, row.querySelector('.sw').getAttribute('aria-checked') !== 'true');
 });
 
 async function setPref(k, v) {
   if (k !== 'size') { const el = $(`.row[data-k="${k}"] .sw`); if (el) el.setAttribute('aria-checked', String(v)); }
   else $$('#size button').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
-  try { S.st.prefs = await api('hub/prefs', { k, v }); last.settings = null; paint(true); }
+  try { S.st.prefs = await api('hub/prefs', { k, v }); paint(true); }
   catch { toast('Couldn’t change that'); refresh(true); }
 }
 
@@ -314,24 +344,37 @@ async function action(a, el) {
       paint(true);
     }
     else if (a === 'cliphist-on') { S.st.prefs = await api('hub/prefs', { k: 'clipHistory', v: true }); paint(true); }
+    else if (a === 'clip-copy') { await api('hub/clip', { a: 'copy', id: view.clipSel }); toast('Copied to the clipboard'); }
+    else if (a === 'clip-send') { await api('hub/clip', { a: 'send', id: view.clipSel }); toast('Sent to your phone'); }
+    else if (a === 'clip-pin') { S.clip = await api('hub/clip', { a: 'pin', id: view.clipSel }); paint(true); }
+    else if (a === 'clip-del') { S.clip = await api('hub/clip', { a: 'delete', id: view.clipSel }); view.clipSel = ''; paint(true); }
     else if (a === 'folder' || a === 'downloads') bridge('downloads');
     else if (a === 'captures') bridge('captures');
     else if (a === 'sendall') { const r = await api('hub/files', { a: 'sendall' }); toast(r.msg); }
     else if (a === 'filesclear') { await api('hub/files', { a: 'clear' }); await loadFiles(); paint(true); toast('Tray cleared'); }
     else if (a === 'mirror') { toast('Opening your phone…', 6000); const r = await api('hub/phone', { a: 'mirror' }); toast(r.msg || 'Opened'); }
+    else if (a === 'mirror-air') { await api('hub/cast', { a: 'start' }); toast('Tap the notification on your phone to allow it', 5000); }
+    else if (a === 'cast-open') await api('hub/cast', { a: 'open' });
+    else if (a === 'cast-stop') { await api('hub/cast', { a: 'stop' }); toast('Stopping…'); }
+    else if (a === 'ai-stop') { S.ai = await api('hub/ai', { stopNow: true }); toast('Ollama stopped'); paint(true); }
+    else if (a === 'ai-key') { const v = $('#aiKey').value.trim(); if (!v) return toast('Paste your key first'); S.ai = await api('hub/ai', { key: v }); $('#aiKey').value = ''; toast('Key saved'); paint(true); }
+    else if (a === 'cal-add') { const v = $('#calUrl').value.trim(); if (!v) return toast('Paste the calendar link first'); try { const r = await api('hub/calendars', { a: 'add', url: v }); S.cals = r.list; toast(r.msg); $('#calUrl').value = ''; paint(true); } catch (e) { toast(e.data?.msg || 'Couldn’t add it'); } }
+    else if (a === 'cal-del') { const r = await api('hub/calendars', { a: 'remove', i: +el.dataset.i }); S.cals = r.list; toast(r.msg); paint(true); }
   } catch { toast('Couldn’t do that. Is AbxDock still running?'); }
 }
 
-// typing: search boxes and the reminder form
+// typing: search boxes
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'clipQ') { view.clipQ = e.target.value; refilter(renderClip, '.clips', '#clipQ'); }
-  if (e.target.id === 'phoneQ') { view.phoneQ = e.target.value; refilter(renderPhone, '.apps, .card:has(.empty)', '#phoneQ'); }
+  if (e.target.id === 'clipQ') { view.clipQ = e.target.value; refilter('#clipQ'); }
+  if (e.target.id === 'phoneQ') { view.phoneQ = e.target.value; refilter('#phoneQ'); }
 });
-// re-render the list under a search box without losing focus or caret
-function refilter(render, _sel, inputSel) {
-  const el = $(inputSel), pos = el?.selectionStart;
-  last[page] = null; pg.classList.add('noanim'); pg.innerHTML = render();
-  const n = $(inputSel); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} }
+function refilter(sel) {
+  const el = $(sel), pos = el?.selectionStart;
+  last[page] = null; pg.classList.add('noanim');
+  const sc = $('#pages').scrollTop;
+  pg.innerHTML = PAGES[page].render();
+  $('#pages').scrollTop = sc;
+  const n = $(sel); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} }
 }
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'compose') return;
@@ -347,14 +390,18 @@ document.addEventListener('submit', async (e) => {
     due = d.getTime(); repeat = { Daily: 'daily', Weekdays: 'weekdays' }[view.day] || '';
   } else if (view.day === 'Daily' || view.day === 'Weekdays') { toast('Pick a time for a repeating reminder'); return $('#todoTime').focus(); }
   try { await api('todos', { text, due, repeat }); } catch { return toast('Couldn’t add it'); }
-  await loadTodos(); last.reminders = null; paint(true); $('#todoText')?.focus();
+  await loadTodos(); paint(true); $('#todoText')?.focus();
   toast(due ? 'Added. It will warn you as the time gets close' : 'Added');
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'aiKey') { e.preventDefault(); action('ai-key'); }
+  if (e.key === 'Enter' && e.target.id === 'calUrl') { e.preventDefault(); action('cal-add'); }
 });
 
 // ---- files in by drag and drop, or the picker
 const stop = (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); };
 window.addEventListener('dragover', stop); window.addEventListener('drop', stop);
-document.addEventListener('dragover', (e) => { if (page === 'files') $('#drop')?.classList.add('over'); });
+document.addEventListener('dragover', () => { if (page === 'files') $('#drop')?.classList.add('over'); });
 document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('#drop')?.classList.remove('over'); });
 document.addEventListener('drop', (e) => { $('#drop')?.classList.remove('over'); if (page === 'files' && e.dataTransfer?.files?.length) upload([...e.dataTransfer.files]); });
 document.addEventListener('click', (e) => { if (e.target.closest('#drop')) $('#pick')?.click(); });
@@ -363,23 +410,24 @@ async function upload(files) {
   let ok = 0;
   for (const f of files) {
     toast(`Adding ${f.name}…`, 20000);
-    try {
-      const r = await fetch('/api/hub/upload?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'x-token': TOKEN, 'content-type': 'application/octet-stream' }, body: f });
-      if (r.ok) ok++;
-    } catch {}
+    try { const r = await fetch('/api/hub/upload?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'x-token': TOKEN, 'content-type': 'application/octet-stream' }, body: f }); if (r.ok) ok++; } catch {}
   }
   toast(ok === files.length ? (ok === 1 ? 'Added to your Tray' : `Added ${ok} files to your Tray`) : `Added ${ok} of ${files.length}`);
   await loadFiles(); paint(true);
 }
 
-// ---- keyboard: / to search, Ctrl+1..6 to switch
+// ---- keyboard: / to search, Ctrl+1..6 to switch, arrows in the clipboard list
 document.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === '/' && !typing) { const i = $('#clipQ') || $('#phoneQ'); if (i) { e.preventDefault(); i.focus(); } }
   if (e.key === 'Escape' && typing) { const i = document.activeElement; if (i.id === 'clipQ' || i.id === 'phoneQ') { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); } i.blur(); }
-  if ((e.ctrlKey || e.metaKey) && /^[1-6]$/.test(e.key)) { e.preventDefault(); go(['devices', 'clipboard', 'files', 'phone', 'reminders', 'settings'][+e.key - 1]); }
+  if ((e.ctrlKey || e.metaKey) && /^[1-6]$/.test(e.key)) { e.preventDefault(); go(Object.keys(PAGES)[+e.key - 1]); }
+  if (page === 'clipboard' && !typing && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    const ids = $$('.clip').map((c) => c.dataset.id), i = ids.indexOf(view.clipSel);
+    const n = ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (n) { e.preventDefault(); view.clipSel = n; paint(true); $(`.clip[data-id="${n}"]`)?.scrollIntoView({ block: 'nearest' }); }
+  }
 });
-$('#pg').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('clip')) e.target.click(); });
 window.chrome?.webview?.addEventListener('message', (e) => { const m = String(e.data || ''); if (m.startsWith('go:')) go(m.slice(3)); });
 
 // ------------------------------------------------------------------ run

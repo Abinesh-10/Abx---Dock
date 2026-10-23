@@ -1,7 +1,7 @@
 // Standby: an always-on clock in the spirit of iOS StandBy.
 // Three faces (Digital / Analog / Widgets), rolling digits, burn-in pixel shift.
 // Starts after a period with no touches, from Setup, or by tapping the clock. Tap to wake, swipe to change face.
-import { $, $$, prefs, savePrefs, buzz, api } from './core.js';
+import { $, $$, S, prefs, savePrefs, buzz, api, native } from './core.js';
 import { getNow } from './nowplaying.js';
 import { getLyrics } from './lyrics.js';
 import { bassWanted } from './bassfx.js';
@@ -294,12 +294,31 @@ function showFace(name, announce = true) {
 export const setFace = (name) => showFace(name, false);
 export const setClockFont = (v) => { prefs.clockFont = v; savePrefs(); root.dataset.clock = v; };
 
+// ---- the charge, small and quiet: level, and a bolt while charging ----
+const status = $('#sbStatus');
+let power = { level: -1, charging: false }, powerT = 0;
+function readPower() {
+  try { if (native?.battery) { power = JSON.parse(native.battery()); return paintPower(); } } catch {}
+  navigator.getBattery?.().then((b) => { power = { level: Math.round(b.level * 100), charging: b.charging }; paintPower(); }).catch(() => {});
+}
+function paintPower() {
+  if (!status) return;
+  const p = power;
+  status.hidden = p.level < 0 && !S.offline;
+  status.classList.toggle('charging', !!p.charging);
+  status.classList.toggle('low', !p.charging && p.level >= 0 && p.level <= 20);
+  $('.sb-batt i', status).style.width = Math.max(8, p.level) + '%';
+  $('b', status).textContent = p.level >= 0 ? p.level + '%' : '';
+  status.querySelector('.sb-off').hidden = !S.offline;
+}
+
 export const standbyActive = () => active;
 export function enterStandby() {
   if (active) return;
   active = true;
   document.dispatchEvent(new Event('abx-standby'));
   clearTimeout(idleTimer);
+  readPower(); clearInterval(powerT); powerT = setInterval(readPower, 20000);
   root.classList.remove('out');
   root.dataset.clock = prefs.clockFont;
   root.hidden = false;
@@ -314,6 +333,7 @@ export function exitStandby() {
   if (!active) return;
   active = false;
   document.dispatchEvent(new Event('abx-standby'));
+  clearInterval(powerT);
   bassWanted(false);
   cancelAnimationFrame(raf);
   clearInterval(shiftTimer);
@@ -355,7 +375,7 @@ addEventListener('keydown', (e) => { if (active) { e.preventDefault(); exitStand
 let idleTimer = 0;
 export function bumpIdle() {
   clearTimeout(idleTimer);
-  if (active || !prefs.sbIdle || $('#app').hidden) return;
+  if (active || !prefs.sbIdle || ($('#app').hidden && !S.offline)) return;
   idleTimer = setTimeout(enterStandby, prefs.sbIdle * 60000);
 }
 ['pointerdown', 'touchstart', 'keydown', 'wheel'].forEach((ev) => addEventListener(ev, bumpIdle, { passive: true, capture: true }));

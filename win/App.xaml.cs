@@ -45,6 +45,7 @@ public partial class App : Application
         }
 
         Usb.Start();
+        Cast.LiveChanged += on => { if (on) Ui.Run(() => Hub.CastWindow.Open()); };            // the phone started mirroring: show it
         tray = new Tray();
         if (Store.D.island) ShowIsland(true);
         _ = Task.Run(Apps.Warm);
@@ -56,6 +57,8 @@ public partial class App : Application
             else Hub.HubWindow.Open();                                      // launched by hand: AbxHub
         }
     }
+
+    public static void CalendarChanged() { try { notchCtl?.CalendarChanged(); } catch { } }
 
     /// <summary>A setting changed from AbxHub. Returns false for a name or value that isn't a setting.</summary>
     public static bool SetPref(string k, System.Text.Json.JsonElement v)

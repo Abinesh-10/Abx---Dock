@@ -16,7 +16,7 @@ android {
         applicationId "com.abxdock.app"
         minSdk 26
         targetSdk 36
-        versionName "0.9.1"
+        versionName "0.9.2"
     }
 
     // lite: what a phone downloads from the PC — everything except reading notifications, so Play Protect lets it
@@ -25,8 +25,8 @@ android {
     // Version codes: 2n for lite, 2n+1 for full, so lite -> full is always an update.
     flavorDimensions "build"
     productFlavors {
-        lite { dimension "build"; versionCode 32 }
-        full { dimension "build"; versionCode 33 }
+        lite { dimension "build"; versionCode 34 }
+        full { dimension "build"; versionCode 35 }
     }
 
     signingConfigs {

@@ -30,10 +30,36 @@ object PcLink {
         return attempt(ctx, moved, method, path, body, readTimeoutMs)
     }
 
+    /** Where a picture the PC copied can be fetched. */
+    fun clipImageUrl(ctx: Context, id: String): String? {
+        val pc = pc(ctx) ?: return null
+        return pc.url + "api/clipimg/" + java.net.URLEncoder.encode(id, "UTF-8") + "?t=" + token(ctx, pc)
+    }
+
     /** Where a file the PC is offering can be fetched (the same address the dock page uses). */
     fun fileUrl(ctx: Context, id: String): String? {
         val pc = pc(ctx) ?: return null
         return pc.url + "api/file/" + java.net.URLEncoder.encode(id, "UTF-8") + "?t=" + token(ctx, pc)
+    }
+
+    /** A long-lived upload (the screen mirror's frames): returns the connection and its body stream. */
+    fun openStream(ctx: Context, path: String): Pair<HttpURLConnection, java.io.OutputStream>? {
+        val pc = pc(ctx) ?: return null
+        if (token(ctx, pc).isEmpty()) return null
+        return runCatching {
+            val c = URL(pc.url + path).openConnection() as HttpURLConnection
+            if (c is HttpsURLConnection) {
+                c.sslSocketFactory = Downloads.pinned(pc.fp).socketFactory
+                c.setHostnameVerifier { _, _ -> true }
+            }
+            c.requestMethod = "POST"
+            c.connectTimeout = 6000; c.readTimeout = 0
+            c.setRequestProperty("x-token", token(ctx, pc))
+            c.setRequestProperty("content-type", "application/octet-stream")
+            c.doOutput = true
+            c.setChunkedStreamingMode(0)
+            c to c.outputStream
+        }.getOrNull()
     }
 
     /** Streams a file to the PC (raw body, name in the query). Returns the HTTP status, or null when the PC can't be reached. */

@@ -9,15 +9,17 @@ const position = () => {
   const dt = (performance.now() - recvAt) / 1000;
   return Math.min(st.dur || Infinity, (st.pos || 0) + (st.playing ? dt : 0) + corr * Math.exp(-dt / 0.8));
 };
-export const getNow = () => ({ ...st, cur: position(), artUrl: st.art ? `/api/art?k=${st.art}&t=${S.token}` : '' });
+const artSrc = () => st.artData || (st.art ? `/api/art?k=${st.art}&t=${S.token}` : '');
+export const getNow = () => ({ ...st, cur: position(), artUrl: artSrc() });
 
 function setArt(img) {
   if (!st.art) { img.classList.remove('ok'); img.removeAttribute('src'); img.dataset.k = ''; return; }
-  if (img.dataset.k === st.art) return;
-  img.dataset.k = st.art;
+  const k = st.art + (st.artData ? st.artData.length : '');
+  if (img.dataset.k === k) return;
+  img.dataset.k = k;
   img.classList.remove('ok');
   img.onload = () => img.classList.add('ok');
-  img.src = `/api/art?k=${st.art}&t=${S.token}`;
+  img.src = artSrc();
 }
 
 function playIcons(playing) {

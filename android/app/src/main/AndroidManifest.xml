@@ -16,11 +16,16 @@
     <!-- stays linked to the PC while another app is in front: alarms, battery, clipboard -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- mirroring this phone's screen to the PC -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- noticing a copy from any app: a 1-pixel window that takes the focus for an instant (and READ_LOGS, granted over USB by the PC) -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
+    <!-- a screenshot goes to the PC's clipboard as soon as it is taken -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Android 11+: lets the app see the phone's speech recogniser (for voice in the AI view). -->
     <queries>
@@ -88,6 +93,21 @@
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
+
+        <!-- Wireless screen mirroring to the PC (see CastService.kt). -->
+        <activity android:name=".CastActivity" android:exported="false" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:taskAffinity="" />
+        <service android:name=".CastService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <service
+            android:name=".CastTile"
+            android:exported="true"
+            android:label="Mirror to PC"
+            android:icon="@drawable/ic_stat"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+
+        <!-- A picture copied on the PC, for the phone's clipboard (see ClipImageProvider.kt). -->
+        <provider android:name=".ClipImageProvider" android:authorities="com.abxdock.app.clipimg" android:exported="false" android:grantUriPermissions="true" />
 
         <!-- The background link to the PC (see LinkService.kt). -->
         <service android:name=".LinkService" android:exported="false" android:foregroundServiceType="specialUse">
