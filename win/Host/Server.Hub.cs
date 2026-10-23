@@ -326,7 +326,7 @@ public static partial class Server
                 return;
 
             case "/api/hub/connect":
-                await Reply(ctx, 200, new { pin = Store.D.pin, addrs = Addresses().Select(a => $"http://{a}:{HttpPort}").ToList(), tailnet = TailnetAddresses(), port = HttpPort, firewall = Firewalled() });
+                await Reply(ctx, 200, new { pin = Store.D.pin, addrs = Addresses().Select(a => $"http://{a}:{HttpPort}").ToList(), tailnet = TailnetAddresses(), port = HttpPort, firewall = Firewalled(), hotspot = Hotspot.PhoneIsRouter() });
                 return;
 
             case "/api/hub/newpin" when post:

@@ -37,6 +37,8 @@ public static class Health
         }
         Add("fw", "This PC", Server.Firewalled() ? "Phones on your network can reach this PC" : "Windows may be blocking phones", Server.Firewalled() ? "ok" : "warn",
             Server.Firewalled() ? "The firewall rule for AbxDock is in place." : "Allow AbxDock through the firewall so phones can connect.", Server.Firewalled() ? "" : "fw");
+        if (Hotspot.PhoneIsRouter()) Add("hotspot", "This PC", "This PC is on your phone’s hotspot", "info",
+            "Android won’t turn on Wireless debugging while it shares a hotspot. Plug the cable in once: AbxDock then switches the phone to wireless adb by itself, and it keeps working over the hotspot.");
         var ts = Server.TailnetAddresses();
         Add("ts", "This PC", ts.Count > 0 ? "Reachable from anywhere (Tailscale)" : "Only reachable on your Wi-Fi", ts.Count > 0 ? "ok" : "info",
             ts.Count > 0 ? "Your phone can reach this PC from any network." : "Install Tailscale on both devices to use AbxDock away from home.");

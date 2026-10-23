@@ -181,11 +181,11 @@ function renderDevices() {
   ].join('') : '';
 
   const pr = view.pair;
-  const pairCard = `<div class="sec"><h2>Connect without a cable</h2><div class="card pairc">${pr.open ? `
+  const pairCard = `<div class="sec"><h2>Connect without a cable</h2><div class="card pairc">${cn?.hotspot ? `<p><b>This PC is using your phone’s hotspot.</b> Android doesn’t allow Wireless debugging while it shares a hotspot, so that switch won’t turn on. Plug the phone in with USB <b>once</b>: AbxDock then sets it up and keeps the link wireless over the hotspot, so the cable isn’t needed again until the phone restarts. Or put both devices on the same Wi-Fi router and use the steps here.</p><button class="btn sm" data-act="pair-open">Use the Wi-Fi steps anyway</button>${pr.open ? '' : ''}` : ''}${(!cn?.hotspot || pr.open) ? (pr.open ? `
     <ol class="steps"><li>On the phone: Settings → Developer options → <b>Wireless debugging</b> → on.</li><li>Tap <b>Pair device with pairing code</b>. It shows an address and a 6-digit code.</li><li>Type them here.</li></ol>
     <div class="pair-f keep"><input class="field keep" id="pAddr" placeholder="Pairing address, like 192.168.1.5:37123" value="${esc(pr.addr)}" autocomplete="off" spellcheck="false"><input class="field keep" id="pCode" placeholder="6-digit code" value="${esc(pr.code)}" maxlength="6" inputmode="numeric" autocomplete="off"><input class="field keep" id="pConn" placeholder="Connect address, only if asked" value="${esc(pr.connect)}" autocomplete="off" spellcheck="false"></div>
     <div class="dev-acts"><button class="btn primary sm" data-act="pair-go">Pair and set up</button><button class="btn ghost sm" data-act="pair-close">Cancel</button></div>${pr.msg ? `<p class="pmsg">${esc(pr.msg)}</p>` : ''}`
-    : `<p>No USB cable needed. Android’s Wireless debugging pairs this PC with your phone once; AbxDock then sets the phone up for the background.</p><button class="btn sm" data-act="pair-open">Set up wirelessly</button>`}</div></div>`;
+    : `<p>No USB cable needed. Android’s Wireless debugging pairs this PC with your phone once; AbxDock then sets the phone up for the background.</p><button class="btn sm" data-act="pair-open">Set up wirelessly</button>`) : ''}</div></div>`;
   const rail = cn ? `<aside class="rail"><div class="card"><h2>Add a device</h2><div class="pin" aria-label="Pairing PIN">${cn.pin.split('').map((d) => `<span>${esc(d)}</span>`).join('')}</div>
     <p>Install AbxDock from one of these addresses, open it, and enter the PIN.</p>
     <div class="addr">${cn.addrs.map((a) => `<button data-copy="${esc(a + '/app')}" title="Copy the install link"><span>${esc(a.replace('http://', ''))}/app</span><small>Copy</small></button>`).join('') || '<p>No network found.</p>'}</div>

@@ -186,6 +186,22 @@ public static class Automations
     static void Seed() { }
 }
 
+/// <summary>Is this PC using the phone's own hotspot? (its default gateway is the phone)</summary>
+public static class Hotspot
+{
+    public static bool PhoneIsRouter()
+    {
+        var phone = Presence.LastIp?.ToString();
+        if (string.IsNullOrEmpty(phone)) return false;
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
+                .SelectMany(n => n.GetIPProperties().GatewayAddresses).Any(g => g.Address.ToString() == phone);
+        }
+        catch { return false; }
+    }
+}
+
 /// <summary>Wake-on-LAN: this PC's hardware address for the phone to wake it with, and whether Windows lets the network card wake it.</summary>
 public static class Wol
 {

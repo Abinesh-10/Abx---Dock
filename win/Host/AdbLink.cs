@@ -70,14 +70,13 @@ public static class AdbLink
             $"shell appops set {Package} USE_FULL_SCREEN_INTENT allow",
         }) await Run(adb, S(cmd), 6000);
         // where is the phone on the network? then let adb listen on Wi-Fi too
-        var route = await Run(adb, S("shell ip -f inet addr show wlan0"), 6000);
-        var m = Regex.Match(route, @"inet (\d+\.\d+\.\d+\.\d+)/");
-        if (m.Success)
+        var phoneIp = await PhoneIp(adb, serial);
+        if (phoneIp != "")
         {
             await Run(adb, S("tcpip 5555"), 8000);
-            Store.Update(d => d.pc.adbIp = m.Groups[1].Value);
+            Store.Update(d => d.pc.adbIp = phoneIp);
             await Task.Delay(1500);
-            await Run(adb, $"connect {m.Groups[1].Value}:5555", 6000);
+            await Run(adb, $"connect {phoneIp}:5555", 6000);
         }
         if (!quiet) Activity.Raise("phone", "Phone set up for the background");
     }
@@ -104,6 +103,28 @@ public static class AdbLink
         Done.Add(target);
         await SetUp(adb, target);
         return "Phone connected over Wi-Fi and set up. You can unplug nothing, because there was no cable.";
+    }
+
+    /// <summary>
+    /// The phone's address on the network the PC shares with it. Normally that is its Wi-Fi (wlan0), but when the phone is
+    /// sharing its own hotspot with the PC its Wi-Fi has no address and the PC reaches it on the hotspot's — so every
+    /// interface is read and the one the PC last heard the phone on wins.
+    /// </summary>
+    static async Task<string> PhoneIp(string adb, string serial)
+    {
+        var text = await Run(adb, $"-s {serial} shell ip -f inet addr show", 6000);
+        var found = Regex.Matches(text, @"^\s*\d+: (\S+?)[:@].*$|inet (\d+\.\d+\.\d+\.\d+)/", RegexOptions.Multiline);
+        string iface = "", heard = Presence.LastIp?.ToString() ?? "", wlan = "", other = "";
+        foreach (Match m in found)
+        {
+            if (m.Groups[1].Success) { iface = m.Groups[1].Value; continue; }
+            var ip = m.Groups[2].Value;
+            if (ip.StartsWith("127.")) continue;
+            if (ip == heard) return ip;
+            if (iface == "wlan0") wlan = ip;
+            else if (iface.StartsWith("ap") || iface.StartsWith("swlan") || iface.StartsWith("wlan")) other = other == "" ? ip : other;
+        }
+        return wlan != "" ? wlan : other != "" ? other : heard;
     }
 
     static (DateTime at, object value) statusCache;
