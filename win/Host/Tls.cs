@@ -41,4 +41,5 @@ public static class Tls
 public static class Ui
 {
     public static Task Run(Action a) => System.Windows.Application.Current.Dispatcher.InvokeAsync(a).Task;
+    public static Task<T> Run<T>(Func<T> f) => System.Windows.Application.Current.Dispatcher.InvokeAsync(f).Task;
 }

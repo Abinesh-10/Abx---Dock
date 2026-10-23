@@ -18,7 +18,15 @@ public partial class App : Application
     {
         base.OnStartup(e);
         single = new Mutex(true, "AbxDock.Singleton", out var first);
-        if (!first) { Shutdown(); return; }
+        if (!first)
+        {
+            // Started again by hand: the running one shows AbxHub (a start with Windows, "--background", stays quiet).
+            if (!e.Args.Contains("--background")) try { EventWaitHandle.OpenExisting("AbxDock.ShowHub").Set(); } catch { }
+            Shutdown();
+            return;
+        }
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, "AbxDock.ShowHub");
+        new Thread(() => { while (show.WaitOne()) Dispatcher.InvokeAsync(() => Hub.HubWindow.Open()); }) { IsBackground = true, Name = "abx-showhub" }.Start();
 
         try
         {
@@ -42,7 +50,33 @@ public partial class App : Application
         _ = Task.Run(Apps.Warm);
 
         // First run, or launched by hand: show how to connect. Started with Windows: stay quiet in the tray.
-        if (!e.Args.Contains("--background") && (Store.D.tokens.Count == 0 || e.Args.Length == 0)) ConnectWindow.Open();
+        if (!e.Args.Contains("--background"))
+        {
+            if (Store.D.tokens.Count == 0) ConnectWindow.Open();            // first run: how to connect
+            else Hub.HubWindow.Open();                                      // launched by hand: AbxHub
+        }
+    }
+
+    /// <summary>A setting changed from AbxHub. Returns false for a name or value that isn't a setting.</summary>
+    public static bool SetPref(string k, System.Text.Json.JsonElement v)
+    {
+        try
+        {
+            bool B() => v.GetBoolean();
+            switch (k)
+            {
+                case "island": ShowIsland(B()); return true;
+                case "autostart": Tray.SetAutoStartOn(B()); return true;
+                case "lockAway": Store.Update(d => d.pc.lockAway = B()); return true;
+                case "clipboard": Store.Update(d => d.pc.clipboard = B()); return true;
+                case "clipHistory": Store.Update(d => d.pc.clipHistory = B()); if (!B()) Clip.Clear(); return true;
+                case "music": case "calendar": case "mirror": case "stats": case "hud": case "notify": case "fullscreen": case "todo": case "size":
+                    if (notchCtl != null) notchCtl.SetPref(k, v); else AbxDock.Notch.NotchController.WritePref(k, v);
+                    return true;
+            }
+        }
+        catch { }
+        return false;
     }
 
     public static void ShowIsland(bool on)

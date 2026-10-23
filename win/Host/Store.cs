@@ -63,6 +63,7 @@ public sealed class PcPrefs
 {
     public bool lockAway { get; set; }               // lock the PC when the phone has been out of reach for two minutes
     public bool clipboard { get; set; } = true;      // text copied on one side is copied on the other
+    public bool clipHistory { get; set; } = true;    // AbxHub keeps the last things copied on this PC (in memory only)
     public string adbIp { get; set; } = "";           // where the phone's Wi-Fi adb is (learned when it is plugged in)
 }
 

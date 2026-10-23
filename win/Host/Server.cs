@@ -30,7 +30,7 @@ public static class Activity
 /// The phone connection: HTTP on 7878 (browser), HTTPS on 7443 (the Android app pins the certificate),
 /// a WebSocket for input and live updates, and a UDP beacon on 7877 so the app finds the PC by itself.
 /// </summary>
-public static class Server
+public static partial class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
@@ -270,6 +270,7 @@ public static class Server
         Clients[ws] = gate;
         var ua = ctx.Request.Headers.UserAgent.ToString();
         Names[ws] = DeviceName(ua);
+        Remember(ws, ctx, ua, Names[ws]);
         if (IsPhone(ua)) { Phones[ws] = true; Presence.Heard(ctx.Connection.RemoteIpAddress); Diag($"phone connected: {System.Text.RegularExpressions.Regex.Match(ua, @"AbxDock/[\d.]+").Value} {Names[ws]}"); }
         ClientsChanged?.Invoke(Clients.Count);
         if (Clients.Count == 1) Activity.Raise("phone", "Phone connected");
@@ -299,6 +300,7 @@ public static class Server
         {
             Clients.TryRemove(ws, out _);
             Names.TryRemove(ws, out _);
+            Links.TryRemove(ws, out _);
             Phones.TryRemove(ws, out _);
             Bass(ws, false); VitalsSub(ws, false);
             if (Held.TryRemove(ws, out var stuck)) lock (stuck) foreach (var k in stuck) Native.Key(k, 1);
@@ -404,7 +406,9 @@ public static class Server
 
         var tok = ctx.Request.Headers["x-token"].ToString();
         if (tok == "") tok = ctx.Request.Query["t"].ToString();
-        if (!Store.D.tokens.Contains(tok)) { await Reply(ctx, 401, new { }); return; }
+        if (!Store.D.tokens.Contains(tok) && !(tok == LocalToken && IsLocal(ctx))) { await Reply(ctx, 401, new { }); return; }
+
+        if (p.StartsWith("/api/hub/")) { await HubApi(ctx, p, post); return; }
 
         switch (p)
         {
@@ -532,15 +536,7 @@ public static class Server
             case "/api/phone/file" when post:
                 {
                     Presence.Heard(ctx.Connection.RemoteIpAddress);
-                    ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
-                    var name = new string((ctx.Request.Query["name"].ToString() is { Length: > 0 } q ? q : "file").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim().TrimStart('.');
-                    if (name == "") name = "file";
-                    var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "AbxDock");
-                    Directory.CreateDirectory(dir);
-                    var path = Path.Combine(dir, name);
-                    for (int n = 2; File.Exists(path); n++) path = Path.Combine(dir, Path.GetFileNameWithoutExtension(name) + $" ({n})" + Path.GetExtension(name));
-                    await using (var fs = File.Create(path)) await ctx.Request.Body.CopyToAsync(fs);
-                    AbxDock.Notch.Shelf.Add(new[] { path });
+                    var path = await SaveUpload(ctx);
                     Activity.Raise("phone", "Received " + Path.GetFileName(path));
                     await Reply(ctx, 204);
                     return;

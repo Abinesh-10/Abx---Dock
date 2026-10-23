@@ -332,6 +332,7 @@ public sealed class NotchController : IDisposable
                     break;
                 case "kbd": h.Keyboard(m.TryGetProperty("on", out var kb) && kb.ValueKind == JsonValueKind.True); break;
                 case "notif-settings": System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true }); break;
+                case "hub": AbxDock.Hub.HubWindow.Open(); break;
                 case "phone-apps": h.Post(new { t = "papps", items = PhoneApps.ForNotch() }); break;
                 case "phone-mirror":
                     {
@@ -368,7 +369,7 @@ public sealed class NotchController : IDisposable
         catch { }
     }
 
-    void SetPref(string k, JsonElement v)
+    public static void WritePref(string k, JsonElement v)
     {
         Store.Update(d =>
         {
@@ -388,6 +389,11 @@ public sealed class NotchController : IDisposable
                 case "size": p.size = v.GetString() is "s" or "m" or "l" ? v.GetString() : "m"; break;
             }
         });
+    }
+
+    public void SetPref(string k, JsonElement v)
+    {
+        WritePref(k, v);
         Apply();
         SyncLevel();
         if (k == "stats") stats.IsEnabled = P.stats && stats.IsEnabled;
@@ -456,17 +462,7 @@ public sealed class NotchController : IDisposable
     {
         var items = ids.Select(Shelf.Find).Where(i => i != null).ToList();
         if (items.Count == 0) return;
-        if (Server.PhoneCount == 0 && !PhoneHub.Polling) { h.Post(new { t = "notice", kind = "phone-off", text = "No phone connected" }); return; }
-        var sentAt = DateTime.UtcNow;
-        foreach (var i in items) Server.ToPhones(new { t = "file", i.id, i.name, i.size });
-        // With the app closed no dock page is listening; its background service gets the same file through its poll
-        // (right away if no page is connected, otherwise only if the page hasn't started downloading within a moment).
-        _ = Task.Run(async () =>
-        {
-            if (Server.PhoneCount > 0) await Task.Delay(3500);
-            foreach (var i in items)
-                if (!Server.FetchedSince(i.id, sentAt)) PhoneHub.Broadcast(new { a = "file", id = i.id, name = i.name, size = i.size });
-        });
+        if (!Server.SendFiles(items)) { h.Post(new { t = "notice", kind = "phone-off", text = "No phone connected" }); return; }
         // The Send tile shows the transfer itself (bytes as the phone pulls them); this just tells it what's in flight.
         h.Post(new { t = "sending", files = items.Select(i => new { i.id, i.name, i.size }).ToArray() });
     }

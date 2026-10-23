@@ -549,3 +549,8 @@ img { -webkit-user-drag: none; }
 .ap-empty small { font-size: 11px; font-weight: 500; opacity: .75; }
 .p-apps.none .ap-empty { display: flex; }
 .p-apps.none .ap-grid { visibility: hidden; }
+
+.hub-open { width: 100%; text-align: left; transition: background .2s, transform .15s; }
+.hub-open:hover { background: rgba(255, 255, 255, .09); }
+.hub-open:active { transform: scale(.98); }
+.hub-open > i { font-size: 13px; color: var(--dim); }

@@ -34,7 +34,7 @@ const W = new Spring(180), H = new Spring(28), R = new Spring(11);
 const SHAPE = {
   idle: [180, 28, 11], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
 };
-const OPEN_H = { nook: 216, tray: 216, todo: 216, inbox: 216, settings: 244, apps: 216 };
+const OPEN_H = { nook: 216, tray: 216, todo: 216, inbox: 216, settings: 258, apps: 216 };
 const SIZES = { s: 0.9, m: 1, l: 1.1 };
 let zoom = 1;
 
@@ -930,6 +930,7 @@ $('#notifState').addEventListener('click', () => { if (S.prefs.notify && !S.pref
 $('#calPaste').addEventListener('click', () => post({ t: 'cal-paste' }));
 $('#calClear').addEventListener('click', () => post({ t: 'cal-clear' }));
 $('#pair').addEventListener('click', () => post({ t: 'pair' }));
+$('#hubBtn').addEventListener('click', () => post({ t: 'hub' }));
 
 // ------------------------------------------------------------------ phone apps
 // The phone says which apps it has; a tap opens one in its own window on the PC (over Wi-Fi once the phone has been plugged in).

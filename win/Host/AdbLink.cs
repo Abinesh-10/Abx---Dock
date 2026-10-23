@@ -78,6 +78,26 @@ public static class AdbLink
         Activity.Raise("phone", "Phone set up for the background");
     }
 
+    static (DateTime at, object value) statusCache;
+    /// <summary>For AbxHub: is adb here, what is connected (cable or Wi-Fi), and where the phone's Wi-Fi adb is.</summary>
+    public static async Task<object> Status()
+    {
+        if (DateTime.UtcNow - statusCache.at < TimeSpan.FromSeconds(4) && statusCache.value != null) return statusCache.value;
+        var adb = Adb();
+        var present = adb != "" && File.Exists(adb);
+        var list = present ? await Devices(adb) : new List<(string serial, string state)>();
+        object v = new
+        {
+            adb = present,
+            usb = list.Any(d => d.state == "device" && !d.serial.Contains(':')),
+            wifi = list.Any(d => d.state == "device" && d.serial.Contains(':')),
+            unauthorized = list.Any(d => d.state == "unauthorized"),
+            ip = Store.D.pc.adbIp,
+        };
+        statusCache = (DateTime.UtcNow, v);
+        return v;
+    }
+
     /// <summary>A phone adb can talk to: the cable first, then Wi-Fi (trying the remembered address). Null, with <see cref="Why"/>, if none.</summary>
     public static async Task<string> Ready(string phoneIp)
     {

@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading.Tasks;
+using AbxDock.Notch;
+using Microsoft.AspNetCore.Http;
+
+namespace AbxDock.Host;
+
+/// <summary>
+/// What AbxHub (the window inside AbxDock) reads and does. The page runs on this PC and reaches the server over the
+/// loopback address with a key that exists only in this process's memory, so nothing outside the PC can use these calls.
+/// </summary>
+public static partial class Server
+{
+    /// <summary>Changes every run; handed only to the Hub window.</summary>
+    public static readonly string LocalToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+    static bool IsLocal(HttpContext ctx) => ctx.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip) && !ctx.Request.Headers.ContainsKey("Forwarded");
+
+    // ---- who is connected, for the Devices page ----
+    sealed record Link(string name, string ver, string ip, bool phone, DateTime since);
+    static readonly ConcurrentDictionary<WebSocket, Link> Links = new();
+
+    static void Remember(WebSocket ws, HttpContext ctx, string ua, string name)
+    {
+        var ver = System.Text.RegularExpressions.Regex.Match(ua, @"AbxDock/([\d.]+)").Groups[1].Value;
+        var ip = ctx.Connection.RemoteIpAddress;
+        var s = ip == null ? "" : (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString();
+        Links[ws] = new Link(name == "" ? (IsPhone(ua) ? "Phone" : "Browser") : name, ver, s, IsPhone(ua), DateTime.UtcNow);
+    }
+
+    static string RouteOf(string ip) =>
+        ip is "127.0.0.1" or "::1" ? "usb" : TailnetAddresses().Count > 0 && System.Net.IPAddress.TryParse(ip, out var a) && IsTailnet(a) ? "tailscale" : "wifi";
+
+    static bool fwOk = true; static DateTime fwAt = DateTime.MinValue;
+    static bool Firewalled()
+    {
+        if (DateTime.UtcNow - fwAt > TimeSpan.FromSeconds(90)) { fwAt = DateTime.UtcNow; _ = Task.Run(() => { try { fwOk = Firewall.Ready(); } catch { } }); }
+        return fwOk;
+    }
+
+    // ---- files into the Tray / to the phone ----
+    /// <summary>
+    /// Sends Tray files to the phone. With the dock page open the page downloads them; with the app closed, its background
+    /// service does (through its poll), right away if no page is connected, otherwise if the page hasn't started in a moment.
+    /// Returns false when no phone is reachable at all.
+    /// </summary>
+    public static bool SendFiles(List<ShelfItem> items)
+    {
+        if (items.Count == 0) return true;
+        if (PhoneCount == 0 && !PhoneHub.Polling) return false;
+        var sentAt = DateTime.UtcNow;
+        foreach (var i in items) ToPhones(new { t = "file", i.id, i.name, i.size });
+        _ = Task.Run(async () =>
+        {
+            if (PhoneCount > 0) await Task.Delay(3500);
+            foreach (var i in items)
+                if (!FetchedSince(i.id, sentAt)) PhoneHub.Broadcast(new { a = "file", id = i.id, name = i.name, size = i.size });
+        });
+        return true;
+    }
+
+    /// <summary>Saves an uploaded body into Downloads\AbxDock under a safe, unused name and puts it on the Tray.</summary>
+    static async Task<string> SaveUpload(HttpContext ctx)
+    {
+        ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
+        var q = ctx.Request.Query["name"].ToString();
+        var name = new string((q.Length > 0 ? q : "file").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim().TrimStart('.');
+        if (name == "") name = "file";
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "AbxDock");
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name);
+        for (int n = 2; File.Exists(path); n++) path = Path.Combine(dir, Path.GetFileNameWithoutExtension(name) + $" ({n})" + Path.GetExtension(name));
+        await using (var fs = File.Create(path)) await ctx.Request.Body.CopyToAsync(fs);
+        Shelf.Add(new[] { path });
+        return path;
+    }
+
+    // ---- /api/hub/* ----
+    static async Task HubApi(HttpContext ctx, string p, bool post)
+    {
+        switch (p)
+        {
+            case "/api/hub/state":
+                await Reply(ctx, 200, await HubState());
+                return;
+
+            case "/api/hub/prefs" when post:
+                {
+                    var b = await Body(ctx);
+                    var k = S(b, "k") ?? "";
+                    if (!b.TryGetProperty("v", out var v)) { await Reply(ctx, 400, new { }); return; }
+                    var ok = await Ui.Run(() => AbxDock.App.SetPref(k, v));
+                    await Reply(ctx, ok ? 200 : 400, await HubPrefs());
+                    return;
+                }
+
+            case "/api/hub/clip":
+                if (post)
+                {
+                    var b = await Body(ctx);
+                    var id = S(b, "id") ?? "";
+                    switch (S(b, "a"))
+                    {
+                        case "copy": if (Clip.Find(id) is { } c1) await Clip.CopyToPc(c1.text); break;
+                        case "send": if (Clip.Find(id) is { } c2) { Clip.SendToPhones(c2.text); } break;
+                        case "delete": Clip.Delete(id); break;
+                        case "clear": Clip.Clear(); break;
+                        case "pin": Clip.Pin(id); break;
+                    }
+                }
+                await Reply(ctx, 200, Clip.History.Select(c => new { c.id, c.text, c.at, c.from, c.pinned }));
+                return;
+
+            case "/api/hub/files":
+                if (post)
+                {
+                    var b = await Body(ctx);
+                    var id = S(b, "id") ?? "";
+                    var it = Shelf.Find(id);
+                    string msg = "";
+                    switch (S(b, "a"))
+                    {
+                        case "open": if (it != null) Shelf.Open(id); break;
+                        case "reveal": if (it != null && File.Exists(it.path)) Process.Start("explorer.exe", $"/select,\"{it.path}\""); break;
+                        case "remove": Shelf.Remove(id); break;
+                        case "clear": Shelf.Clear(); break;
+                        case "send": msg = it != null && SendFiles(new List<ShelfItem> { it }) ? "Sending to your phone" : "No phone is connected"; break;
+                        case "sendall": msg = SendFiles(Shelf.Items.ToList()) ? "Sending to your phone" : "No phone is connected"; break;
+                    }
+                    await Reply(ctx, 200, new { msg });
+                    return;
+                }
+                await Reply(ctx, 200, Shelf.Items.Select(i => new { i.id, i.name, i.size, i.added, ext = Path.GetExtension(i.name).TrimStart('.').ToLowerInvariant() }));
+                return;
+
+            case "/api/hub/thumb":
+                {
+                    var it = Shelf.Find(ctx.Request.Query["id"].ToString());
+                    if (it == null) { await Reply(ctx, 404); return; }
+                    var url = await Shelf.Thumb(it);
+                    var m = System.Text.RegularExpressions.Regex.Match(url ?? "", "^data:image/png;base64,(.+)$");
+                    if (!m.Success) { await Reply(ctx, 404); return; }
+                    await Reply(ctx, 200, Convert.FromBase64String(m.Groups[1].Value), "image/png", "max-age=600");
+                    return;
+                }
+
+            case "/api/hub/upload" when post:
+                {
+                    var path = await SaveUpload(ctx);
+                    await Reply(ctx, 200, new { name = Path.GetFileName(path) });
+                    return;
+                }
+
+            case "/api/hub/phone":
+                if (post)
+                {
+                    var b = await Body(ctx);
+                    var ip = Presence.LastIp?.ToString() ?? "";
+                    string msg = S(b, "a") switch
+                    {
+                        "open" => await Scrcpy.OpenApp(S(b, "p") ?? "", ip),
+                        "mirror" => await Scrcpy.Show(ip),
+                        _ => "",
+                    };
+                    if (msg != "") Activity.Raise("phone", msg);
+                    await Reply(ctx, 200, new { msg });
+                    return;
+                }
+                await Reply(ctx, 200, new { apps = PhoneApps.ForNotch(), adb = await AdbLink.Status(), scrcpy = Scrcpy.Find() != "" });
+                return;
+
+            case "/api/hub/connect":
+                await Reply(ctx, 200, new { pin = Store.D.pin, addrs = Addresses().Select(a => $"http://{a}:{HttpPort}").ToList(), tailnet = TailnetAddresses(), port = HttpPort, firewall = Firewalled() });
+                return;
+
+            case "/api/hub/newpin" when post:
+                Store.Update(d => d.pin = Store.NewPin());
+                ConnectWindow_Refresh();
+                await Reply(ctx, 200, new { pin = Store.D.pin });
+                return;
+
+            case "/api/hub/firewall" when post:
+                {
+                    var ok = await Task.Run(Firewall.Allow);
+                    fwOk = ok; fwAt = DateTime.UtcNow;
+                    await Reply(ctx, 200, new { ok });
+                    return;
+                }
+        }
+        await Reply(ctx, 404, new { });
+    }
+
+    static void ConnectWindow_Refresh() { try { AbxDock.ConnectWindow.RefreshIfOpen(); } catch { } }
+
+    static async Task<object> HubPrefs()
+    {
+        var n = Store.D.notch; var pc = Store.D.pc;
+        return new
+        {
+            music = n.music, calendar = n.calendar, mirror = n.mirror, stats = n.stats, hud = n.hud, notify = n.notify, fullscreen = n.fullscreen, todo = n.todo, size = n.size,
+            island = Store.D.island, lockAway = pc.lockAway, clipboard = pc.clipboard, clipHistory = pc.clipHistory,
+            autostart = AbxDock.Tray.AutoStartOn, calendars = n.calendars.Count,
+        };
+    }
+
+    static async Task<object> HubState()
+    {
+        var (present, level, plugged) = Battery.Read();
+        var pb = PhoneHub.PhoneBattery;
+        var phones = Links.Values.Where(l => l.phone).OrderBy(l => l.since).Select(l => new
+        {
+            l.name, ver = l.ver, route = RouteOf(l.ip), ip = l.ip, since = new DateTimeOffset(l.since).ToUnixTimeMilliseconds(), outdated = l.ver != "" && string.CompareOrdinal(l.ver, AppVersion) < 0,
+        }).ToList();
+        return new
+        {
+            host = Host, version = AppVersion, os = Environment.OSVersion.VersionString,
+            pc = new { name = Host, present, level, plugged },
+            phones,
+            linked = PhoneHub.Polling,                         // the phone's background service is reaching us even if no dock page is open
+            battery = pb is { } b ? new { b.level, b.charging } : null,
+            buds = Buds.All,
+            prefs = await HubPrefs(),
+            counts = new { clip = Clip.History.Count, files = Shelf.Items.Count, todos = Store.D.todos.Count(t => !t.done), apps = PhoneApps.All.Count },
+            game = Game.Name,
+            ringing = Reminders.Current.Count,
+        };
+    }
+}

@@ -22,7 +22,7 @@ public static class WebPack
     static List<(string rel, string full)> Files() =>
         Directory.EnumerateFiles(Paths.Web, "*", SearchOption.AllDirectories)
             .Select(f => (rel: Path.GetRelativePath(Paths.Web, f).Replace('\\', '/'), full: f))
-            .Where(x => !x.rel.StartsWith("island/"))              // the notch is for the PC; the phone doesn't carry it
+            .Where(x => !x.rel.StartsWith("island/") && !x.rel.StartsWith("hub/"))              // the notch is for the PC; the phone doesn't carry it
             .OrderBy(x => x.rel, StringComparer.Ordinal).ToList();
 
     /// <summary>SHA-256 over every file's path and bytes, in path order; the first 16 hex digits. Re-hashed only when a file changes.</summary>

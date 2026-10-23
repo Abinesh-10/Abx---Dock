@@ -19,6 +19,7 @@ public sealed class Tray : IDisposable
         var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), ShowImageMargin = false, Font = new Font("Segoe UI Variable Text", 9.75f), Padding = new Padding(4) };
         var title = new ToolStripMenuItem($"AbxDock  ·  {Server.Host}") { Enabled = false, Font = new Font("Segoe UI Variable Text", 9.75f, FontStyle.Bold) };
         phonesItem = new ToolStripMenuItem("No device connected") { Enabled = false };
+        var hub = new ToolStripMenuItem("Open AbxHub", null, (_, _) => Ui.Run(() => Hub.HubWindow.Open())) { Font = new Font("Segoe UI Variable Text", 9.75f, FontStyle.Bold) };
         var connect = new ToolStripMenuItem("Connect a device…", null, (_, _) => Ui.Run(ConnectWindow.Open));
         pinItem = new ToolStripMenuItem("", null, (_, _) => { Clipboard.SetText(Store.D.pin); });
         var newPin = new ToolStripMenuItem("New PIN", null, (_, _) => { Store.Update(d => d.pin = Store.NewPin()); Refresh(); ConnectWindow.RefreshIfOpen(); });
@@ -26,7 +27,7 @@ public sealed class Tray : IDisposable
         startItem = new ToolStripMenuItem("Start with Windows", null, (_, _) => { SetAutoStart(!AutoStart); Refresh(); });
         var folder = new ToolStripMenuItem("Open captures folder", null, (_, _) => Process.Start("explorer.exe", Paths.Pictures));
         var quit = new ToolStripMenuItem("Quit AbxDock", null, (_, _) => System.Windows.Application.Current.Shutdown());
-        menu.Items.AddRange(new ToolStripItem[] { title, phonesItem, new ToolStripSeparator(), connect, pinItem, newPin, new ToolStripSeparator(),
+        menu.Items.AddRange(new ToolStripItem[] { title, phonesItem, new ToolStripSeparator(), hub, connect, pinItem, newPin, new ToolStripSeparator(),
             islandItem, startItem, folder, new ToolStripSeparator(), quit });
         menu.Opening += (_, _) => Refresh();
 
@@ -37,7 +38,7 @@ public sealed class Tray : IDisposable
             ContextMenuStrip = menu,
             Visible = true,
         };
-        icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Ui.Run(ConnectWindow.Open); };
+        icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Ui.Run(() => Hub.HubWindow.Open()); };
         Server.ClientsChanged += _ => Ui.Run(Refresh);
 
         // First run: start with Windows by default (it can be switched off from this menu).
@@ -60,6 +61,8 @@ public sealed class Tray : IDisposable
     }
 
     static string ExePath => Environment.ProcessPath;
+    public static bool AutoStartOn => AutoStart;
+    public static void SetAutoStartOn(bool on) => SetAutoStart(on);
     static bool AutoStart => (Registry.CurrentUser.OpenSubKey(RunKey)?.GetValue("AbxDock") as string)?.Contains(ExePath, StringComparison.OrdinalIgnoreCase) == true;
     static void SetAutoStart(bool on)
     {
