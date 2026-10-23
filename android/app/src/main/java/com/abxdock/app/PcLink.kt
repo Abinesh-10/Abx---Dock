@@ -14,6 +14,14 @@ import javax.net.ssl.HttpsURLConnection
 object PcLink {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("abxdock", Context.MODE_PRIVATE)
 
+    /** What this phone calls itself (the PC lists it under this name, and a nickname is kept against it). */
+    fun device(ctx: Context): String =
+        (android.provider.Settings.Global.getString(ctx.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL)
+            .replace(Regex("[()\r\n]"), "").take(40)
+    fun isTablet(ctx: Context): Boolean = ctx.resources.configuration.smallestScreenWidthDp >= 600
+    /** The identity added to every status message, so the PC can tell several devices apart. */
+    fun who(ctx: Context): JSONObject = JSONObject().put("dev", device(ctx)).put("tablet", isTablet(ctx))
+
     fun pc(ctx: Context): Pc? = prefs(ctx).getString("pc", null)?.let { runCatching { Pc.fromJson(JSONObject(it)) }.getOrNull() }
 
     fun save(ctx: Context, pc: Pc) { prefs(ctx).edit().putString("pc", pc.toJson().toString()).apply() }
@@ -81,6 +89,57 @@ object PcLink {
             try {
                 c.outputStream.use { o -> data.copyTo(o, 64 * 1024) }
                 c.responseCode
+            } finally { c.disconnect() }
+        }.getOrNull()
+    }
+
+    /**
+     * Sends a file so that a dropped connection doesn't mean starting over: the PC keeps what arrived, and after a break
+     * the phone asks how much that was and carries on from there. Returns the HTTP status, or null if it never finished.
+     */
+    fun uploadResumable(ctx: Context, path: String, name: String, open: () -> java.io.InputStream?, size: Long): Int? {
+        if (size <= 0) return open()?.use { upload(ctx, path, name, it, size) }
+        val id = java.util.UUID.randomUUID().toString().replace("-", "")
+        var offset = 0L
+        for (attempt in 0 until 12) {
+            val r = chunk(ctx, path, name, id, size, offset, open)
+            when {
+                r == null -> {                                          // the connection broke: wait, find out how far it got
+                    runCatching { Thread.sleep(1500L * minOf(attempt + 1, 5)) }
+                    call(ctx, "GET", "$path/status?id=$id")?.let { s -> if (s.first == 200) runCatching { offset = JSONObject(s.second).optLong("have", offset) } }
+                }
+                r.first == 200 || r.first == 204 -> return r.first
+                r.first == 202 || r.first == 409 -> offset = r.second   // the PC says how much it has
+                else -> return r.first
+            }
+        }
+        return null
+    }
+
+    /** One try at sending from [offset]: (status, bytes the PC says it has) or null when the connection failed. */
+    private fun chunk(ctx: Context, path: String, name: String, id: String, total: Long, offset: Long, open: () -> java.io.InputStream?): Pair<Int, Long>? {
+        val pc = pc(ctx) ?: return null
+        if (token(ctx, pc).isEmpty()) return null
+        return runCatching {
+            val q = "?name=" + java.net.URLEncoder.encode(name, "UTF-8") + "&id=" + id + "&total=" + total + "&offset=" + offset
+            val c = URL(pc.url + path + q).openConnection() as HttpURLConnection
+            if (c is HttpsURLConnection) {
+                c.sslSocketFactory = Downloads.pinned(pc.fp).socketFactory
+                c.setHostnameVerifier { _, _ -> true }
+            }
+            c.requestMethod = "POST"
+            c.connectTimeout = 6000; c.readTimeout = 120000
+            c.setRequestProperty("x-token", token(ctx, pc))
+            c.setRequestProperty("content-type", "application/octet-stream")
+            c.doOutput = true
+            c.setFixedLengthStreamingMode(total - offset)
+            try {
+                (open() ?: return@runCatching null).use { input ->
+                    var skip = offset
+                    while (skip > 0) { val n = input.skip(skip); if (n <= 0) break; skip -= n }
+                    c.outputStream.use { o -> input.copyTo(o, 64 * 1024) }
+                }
+                c.responseCode to (c.getHeaderField("x-have")?.toLongOrNull() ?: 0L)
             } finally { c.disconnect() }
         }.getOrNull()
     }

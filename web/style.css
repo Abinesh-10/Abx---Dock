@@ -1008,3 +1008,28 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 .sb-status.charging .sb-batt i { background: #30d158; }
 .sb-status.low .sb-batt i { background: #ff453a; }
 .sb-status.low { color: rgba(255, 120, 110, .8); }
+
+/* the call screen */
+.callui { position: fixed; inset: 0; z-index: 90; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: max(36px, env(safe-area-inset-top)) 24px max(40px, env(safe-area-inset-bottom)); color: #fff; animation: callin .35s var(--ease); }
+.callui[hidden] { display: none; }
+@keyframes callin { from { opacity: 0; transform: scale(1.02); } }
+.call-top .cap { color: rgba(255, 255, 255, .55); }
+.call-mid { display: flex; flex-direction: column; align-items: center; gap: 22px; max-width: min(560px, 90vw); text-align: center; }
+.orb { position: relative; width: 132px; height: 132px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff 0%, #cfd2d6 38%, #7d8187 100%); box-shadow: 0 0 60px rgba(255, 255, 255, .18); transition: transform .5s var(--ease), box-shadow .5s, filter .5s; }
+.orb i { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .35); opacity: 0; }
+.orb.listen { animation: orbl 2.4s ease-in-out infinite; box-shadow: 0 0 80px rgba(255, 255, 255, .28); }
+.orb.listen i { animation: ring 2.4s ease-out infinite; } .orb.listen i:nth-child(2) { animation-delay: .8s; } .orb.listen i:nth-child(3) { animation-delay: 1.6s; }
+.orb.speak { animation: orbs .9s ease-in-out infinite; }
+.orb.think { filter: brightness(.7); animation: orbt 1.4s ease-in-out infinite; }
+@keyframes orbl { 50% { transform: scale(1.06); } }
+@keyframes orbs { 0%, 100% { transform: scale(1); } 30% { transform: scale(1.12); } 60% { transform: scale(.97); } }
+@keyframes orbt { 50% { transform: scale(.94); } }
+@keyframes ring { from { transform: scale(1); opacity: .6; } to { transform: scale(1.9); opacity: 0; } }
+.call-state { font-size: 15px; font-weight: 500; letter-spacing: .02em; color: rgba(255, 255, 255, .75); }
+.call-cap { margin: 0; min-height: 4.5em; font-size: 19px; line-height: 1.5; color: rgba(255, 255, 255, .92); }
+.call-end { width: 68px; height: 68px; border-radius: 50%; border: 0; background: #ff453a; color: #fff; font-size: 28px; display: grid; place-items: center; cursor: pointer; transition: transform .15s; }
+.call-end:active { transform: scale(.92); }
+@media (prefers-reduced-motion: reduce) { .orb, .orb i { animation: none !important; } }
+/* tablets: wider reading column for the assistant and Setup */
+body.tablet .ai { max-width: 860px; margin-inline: auto; width: 100%; }
+body.tablet .callui .call-cap { font-size: 22px; }

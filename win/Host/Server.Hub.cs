@@ -68,18 +68,48 @@ public static partial class Server
     }
 
     /// <summary>Saves an uploaded body into Downloads\AbxDock under a safe, unused name and puts it on the Tray.</summary>
+    static string PartPath(string id) => Path.Combine(Paths.Data, "parts", new string(id.Where(char.IsLetterOrDigit).Take(40).ToArray()) + ".part");
+    /// <summary>How many bytes of a resumable upload have arrived (0 when none).</summary>
+    static long PartLength(string id) { try { var f = PartPath(id); return File.Exists(f) ? new FileInfo(f).Length : 0; } catch { return 0; } }
+
+    /// <summary>
+    /// A file from the phone. With an upload id it is resumable: the bytes land in a part file, "offset" says where this
+    /// request continues from, and the file is finished only when "total" bytes are there. A break in the connection keeps
+    /// what arrived, and the phone asks how much that was and carries on.
+    /// </summary>
     static async Task<string> SaveUpload(HttpContext ctx)
     {
         ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
+        var uid = ctx.Request.Query["id"].ToString();
+        if (uid != "" && long.TryParse(ctx.Request.Query["total"], out var want) && long.TryParse(ctx.Request.Query["offset"], out var off))
+        {
+            Directory.CreateDirectory(Path.Combine(Paths.Data, "parts"));
+            var part = PartPath(uid);
+            var have = PartLength(uid);
+            if (off != have) { ctx.Response.StatusCode = 409; ctx.Response.Headers["x-have"] = have.ToString(); return null; }
+            try { await using var fs = new FileStream(part, FileMode.Append, FileAccess.Write, FileShare.Read); await ctx.Request.Body.CopyToAsync(fs); }
+            catch { }
+            if (PartLength(uid) < want) { ctx.Response.StatusCode = 202; ctx.Response.Headers["x-have"] = PartLength(uid).ToString(); return null; }
+            var fin = UniquePath(ctx.Request.Query["name"].ToString());
+            File.Move(part, fin, true);
+            Shelf.Add(new[] { fin });
+            return fin;
+        }
         var q = ctx.Request.Query["name"].ToString();
+        var path = UniquePath(q);
+        await using (var fs = File.Create(path)) await ctx.Request.Body.CopyToAsync(fs);
+        Shelf.Add(new[] { path });
+        return path;
+    }
+
+    static string UniquePath(string q)
+    {
         var name = new string((q.Length > 0 ? q : "file").Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c).ToArray()).Trim().TrimStart('.');
         if (name == "") name = "file";
         var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "AbxDock");
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, name);
         for (int n = 2; File.Exists(path); n++) path = Path.Combine(dir, Path.GetFileNameWithoutExtension(name) + $" ({n})" + Path.GetExtension(name));
-        await using (var fs = File.Create(path)) await ctx.Request.Body.CopyToAsync(fs);
-        Shelf.Add(new[] { path });
         return path;
     }
 
@@ -210,19 +240,71 @@ public static partial class Server
                     var b = await Body(ctx);
                     Store.Update(d =>
                     {
-                        if (S(b, "mode") is "local" or "cloud") d.pc.aiMode = S(b, "mode");
-                        if (b.TryGetProperty("key", out var kv) && kv.ValueKind == JsonValueKind.String) d.pc.aiKey = Secret.Lock(kv.GetString().Trim());
                         if (b.TryGetProperty("stop", out var sv) && sv.ValueKind is JsonValueKind.True or JsonValueKind.False) d.pc.aiStop = sv.GetBoolean();
                         if (b.TryGetProperty("idle", out var iv) && iv.ValueKind == JsonValueKind.Number) d.pc.aiIdleMin = Math.Clamp(iv.GetInt32(), 1, 60);
                     });
+                    if (b.TryGetProperty("setup", out var su) && su.ValueKind == JsonValueKind.True) AiRuntime.StartSetup();
                     if (b.TryGetProperty("stopNow", out var sn) && sn.ValueKind == JsonValueKind.True) AiRuntime.Stop();
                 }
                 {
                     var pc = Store.D.pc;
                     var (up, models) = await Ai.Status();
-                    await Reply(ctx, 200, new { mode = pc.aiMode, hasKey = pc.aiKey != "", stop = pc.aiStop, idle = pc.aiIdleMin, installed = AiRuntime.Exe() != "", running = up || AiRuntime.Running, models });
+                    await Reply(ctx, 200, new { ready = AiRuntime.Exe() != "" && AiRuntime.HasModels(), setup = AiRuntime.SetupBusy, step = AiRuntime.SetupStep, pct = AiRuntime.SetupPct, error = AiRuntime.SetupError, stop = pc.aiStop, idle = pc.aiIdleMin, installed = AiRuntime.Exe() != "", running = up || AiRuntime.Running, models });
                 }
                 return;
+
+            // ring a phone (or every phone) so it can be found; name = which device
+            case "/api/hub/find" when post:
+                {
+                    var b = await Body(ctx);
+                    var dev = S(b, "dev") ?? "";
+                    PhoneHub.BroadcastTo(dev, S(b, "a") == "stop" ? new { a = "find-stop" } : new { a = "find" });
+                    await Reply(ctx, 200, new { });
+                    return;
+                }
+            case "/api/hub/callme" when post:
+                {
+                    var b = await Body(ctx);
+                    PhoneHub.BroadcastTo(S(b, "dev") ?? "", new { a = "call-me", text = string.IsNullOrWhiteSpace(S(b, "text")) ? "Hi, this is your AbxDock assistant. Just checking that calls work." : S(b, "text") });
+                    await Reply(ctx, 200, new { });
+                    return;
+                }
+            case "/api/hub/nick" when post:
+                {
+                    var b = await Body(ctx);
+                    var dev = S(b, "dev") ?? ""; var nick = (S(b, "name") ?? "").Trim();
+                    if (dev != "") Store.Update(d => { if (nick == "" || nick == dev) d.pc.nicks.Remove(dev); else d.pc.nicks[dev] = nick.Length > 30 ? nick[..30] : nick; });
+                    await Reply(ctx, 200, new { });
+                    return;
+                }
+            case "/api/hub/automations":
+                if (post)
+                {
+                    var b = await Body(ctx);
+                    var id = S(b, "id") ?? "";
+                    switch (S(b, "a"))
+                    {
+                        case "save": Automations.Save(id, S(b, "name"), S(b, "when"), S(b, "whenValue"), S(b, "days"), S(b, "act"), S(b, "actValue")); break;
+                        case "toggle": Automations.Toggle(id, b.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True); break;
+                        case "delete": Automations.Delete(id); break;
+                        case "test": { var a = Store.D.automations.FirstOrDefault(x => x.id == id); if (a != null) { await Reply(ctx, 200, new { msg = await Automations.Run(a, "test") }); return; } break; }
+                    }
+                }
+                await Reply(ctx, 200, Automations.Snapshot());
+                return;
+            case "/api/hub/wol":
+                {
+                    if (post) { var msg = await Wol.Arm(); var w = Wol.Info(); await Reply(ctx, 200, new { w.mac, armed = await Wol.Armed(), msg }); return; }
+                    var i = Wol.Info();
+                    await Reply(ctx, 200, new { i.mac, i.bcast, i.wifi, armed = await Wol.Armed() });
+                    return;
+                }
+            case "/api/hub/adbpair" when post:
+                {
+                    var b = await Body(ctx);
+                    await Reply(ctx, 200, new { msg = await AdbLink.Pair(S(b, "pair"), S(b, "code"), S(b, "connect")) });
+                    return;
+                }
 
             case "/api/hub/cast":
                 if (post)
@@ -266,7 +348,7 @@ public static partial class Server
         return new
         {
             music = n.music, calendar = n.calendar, mirror = n.mirror, stats = n.stats, hud = n.hud, notify = n.notify, fullscreen = n.fullscreen, todo = n.todo, size = n.size,
-            island = Store.D.island, lockAway = pc.lockAway, clipboard = pc.clipboard, clipHistory = pc.clipHistory,
+            island = Store.D.island, lockAway = pc.lockAway, callOnAlarm = pc.callOnAlarm, clipboard = pc.clipboard, clipHistory = pc.clipHistory,
             autostart = AbxDock.Tray.AutoStartOn, calendars = n.calendars.Count,
         };
     }
@@ -275,9 +357,13 @@ public static partial class Server
     {
         var (present, level, plugged) = Battery.Read();
         var pb = PhoneHub.PhoneBattery;
+        var devs = PhoneHub.Devices();
+        string Nick(string n) => Store.D.pc.nicks.TryGetValue(n, out var v) && v != "" ? v : n;
         var phones = Links.Values.Where(l => l.phone).OrderBy(l => l.since).Select(l => new
         {
-            l.name, ver = l.ver, route = RouteOf(l.ip), ip = l.ip, since = new DateTimeOffset(l.since).ToUnixTimeMilliseconds(), outdated = l.ver != "" && string.CompareOrdinal(l.ver, AppVersion) < 0,
+            name = Nick(l.name), dev = l.name, tablet = devs.FirstOrDefault(x => x.name == l.name)?.tablet ?? false,
+            battery = devs.FirstOrDefault(x => x.name == l.name) is { level: >= 0 } dv ? new { dv.level, dv.charging } : null,
+            ver = l.ver, route = RouteOf(l.ip), ip = l.ip, since = new DateTimeOffset(l.since).ToUnixTimeMilliseconds(), outdated = l.ver != "" && string.CompareOrdinal(l.ver, AppVersion) < 0,
         }).ToList();
         return new
         {

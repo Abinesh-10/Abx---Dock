@@ -135,6 +135,8 @@ public static class Reminders
                 var age = DateTime.UtcNow - v.started;
                 bool again = DateTime.UtcNow - v.lastRing > TimeSpan.FromSeconds(7) && age < TimeSpan.FromSeconds(90) && Game.Name == "";
                 if (v.rings == 0 || again) { Chime.Play(); Active[id] = (v.info, v.started, DateTime.UtcNow, v.rings + 1); }
+                if (Store.D.pc.callOnAlarm && age > TimeSpan.FromSeconds(45) && Called.Add(id))
+                    PhoneHub.Broadcast(new { a = "call-me", text = "Reminder: " + v.info.text, id });
             }
         }
     }
@@ -173,8 +175,11 @@ public static class Reminders
         x.due = new DateTimeOffset(d).ToUnixTimeMilliseconds(); x.fired = 0; x.snooze = 0; x.armed = x.due - 30 * 60_000;
     }
 
+    static readonly HashSet<string> Called = new();
+
     static void Clear(string id)
     {
+        Called.Remove(id);
         bool was;
         lock (Gate) was = Active.Remove(id);
         if (was)

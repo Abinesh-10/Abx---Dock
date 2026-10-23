@@ -141,6 +141,10 @@ class LinkService : Service() {
             "clip" -> copyText(a.optString("text"))
             "clipimg" -> thread(name = "abx-clipimg") { receiveClipImage(a.optString("id")) }
             "file" -> thread(name = "abx-file") { receiveFile(a.optString("id"), a.optString("name")) }
+            "find" -> FindPhone.start(this)
+            "find-stop" -> FindPhone.stop(this)
+            "say" -> showSay(a)
+            "call-me" -> showCall(a.optString("text"))
             "cast-start" -> askCast()
             "cast-stop" -> ui.post { CastService.live?.shutdown() }
             "cast-key" -> CastService.live?.syncFrame()
@@ -154,7 +158,7 @@ class LinkService : Service() {
     private fun receiveFile(id: String, name: String) {
         val pc = PcLink.pc(this) ?: return
         val url = PcLink.fileUrl(this, id) ?: return
-        val saved = Downloads.save(this, url, name, pc.fp) ?: return
+        val saved = Downloads.save(this, url, name, pc.fp) { Reach.refresh(this); PcLink.fileUrl(this, id) } ?: return
         Received.add(this, saved.first, saved.second, name)
     }
 
@@ -179,7 +183,7 @@ class LinkService : Service() {
     private fun sendBattery() {
         if (batPct < 0) return
         batSentAt = SystemClock.elapsedRealtime()
-        PcLink.call(this, "POST", "api/phone/status", JSONObject().put("bat", batPct).put("charging", batCharging))
+        PcLink.call(this, "POST", "api/phone/status", PcLink.who(this).put("bat", batPct).put("charging", batCharging))
     }
 
     // ---- earbuds connected to this phone, and their charge (what Android hears from them over Bluetooth) ----
@@ -206,11 +210,13 @@ class LinkService : Service() {
         val now = SystemClock.elapsedRealtime()
         if (!force && sig == budsSig && now - budsAt < 120_000) return
         budsSig = sig; budsAt = now
-        PcLink.call(this, "POST", "api/phone/status", JSONObject().put("buds", arr))
+        PcLink.call(this, "POST", "api/phone/status", PcLink.who(this).put("buds", arr))
     }
 
+    private var wakeAt = 0L
     private fun statusLoop() {
         while (running) {
+            if (SystemClock.elapsedRealtime() - wakeAt > 3_600_000L || !Wake.known(this)) { wakeAt = SystemClock.elapsedRealtime(); out.execute { Wake.refresh(this) } }
             ui.post { watchScreenshots() }
             if (SystemClock.elapsedRealtime() - batSentAt > 60_000) out.execute { sendBattery() }       // a heartbeat: the PC shows it only while it keeps arriving
             if (SystemClock.elapsedRealtime() - budsAt > 60_000) out.execute { sendBuds() }
@@ -438,6 +444,56 @@ class LinkService : Service() {
             .addAction(act("done", "Done", 0, 1)).addAction(act("snooze", "Snooze 10 min", 10, 2))
         nm.cancel(id.hashCode() + 7)                                                    // the heads-up gives way to the alarm
         nm.notify(id.hashCode(), b.build())
+    }
+
+    // ---- the PC says something: a plain notification ----
+    private fun showSay(a: JSONObject) {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("pc-says") == null)
+            nm.createNotificationChannel(NotificationChannel("pc-says", "From your PC", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "pc-says") else @Suppress("DEPRECATION") Notification.Builder(this)
+        b.setSmallIcon(R.drawable.ic_stat).setContentTitle(a.optString("title").ifBlank { "AbxDock" }).setContentText(a.optString("text"))
+            .setStyle(Notification.BigTextStyle().bigText(a.optString("text"))).setContentIntent(open).setAutoCancel(true)
+        nm.notify(("say" + a.optString("text")).hashCode(), b.build())
+    }
+
+    // ---- the assistant calls: rings like an incoming call; answering opens the call screen, which speaks the message ----
+    @Volatile private var callText: String? = null
+    fun callHandled() {
+        callText = null
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(90)
+    }
+
+    private fun showCall(text: String) {
+        callText = text
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("calls") == null)
+            nm.createNotificationChannel(NotificationChannel("calls", "Assistant calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Your assistant calling to tell you something"
+                enableVibration(true); vibrationPattern = longArrayOf(0, 800, 600, 800, 600)
+                setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+                    android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
+            })
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val screen = PendingIntent.getActivity(this, 90, Intent(this, IncomingCallActivity::class.java).putExtra("text", text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+        val answer = PendingIntent.getActivity(this, 92, Intent(this, MainActivity::class.java).setAction("com.abxdock.CALL").putExtra("callText", text).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
+        val decline = PendingIntent.getBroadcast(this, 93, Intent(this, ActionReceiver::class.java).setAction("decline-call"), flags)
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "calls") else @Suppress("DEPRECATION") Notification.Builder(this)
+        b.setSmallIcon(R.drawable.ic_stat).setContentTitle("Your assistant is calling").setContentText("AbxDock").setCategory(Notification.CATEGORY_CALL)
+            .setOngoing(true).setContentIntent(screen).setFullScreenIntent(screen, true).setTimeoutAfter(45_000)
+            .addAction(Notification.Action.Builder(null, "Decline", decline).build()).addAction(Notification.Action.Builder(null, "Answer", answer).build())
+        val n = b.build(); n.flags = n.flags or Notification.FLAG_INSISTENT
+        nm.notify(90, n)
+        ui.postDelayed({
+            if (callText == text) {                                                  // nobody picked up: leave the message where it can be read
+                callText = null
+                if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("pc-says") == null) nm.createNotificationChannel(NotificationChannel("pc-says", "From your PC", NotificationManager.IMPORTANCE_DEFAULT))
+                val miss = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "pc-says") else @Suppress("DEPRECATION") Notification.Builder(this)
+                miss.setSmallIcon(R.drawable.ic_stat).setContentTitle("Missed call from your assistant").setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).setContentIntent(answer)
+                nm.notify(94, miss.build())
+            }
+        }, 46_000)
     }
 
     // a heads-up before the time: silent while there is time, one mild tone for the last one before the alarm

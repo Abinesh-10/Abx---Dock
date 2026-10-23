@@ -29,6 +29,9 @@ const PATHS = {
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   snooze: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4.2l2.8 1.8"/>',
+  auto: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
+  find: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
+  call: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
 };
 const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
 
@@ -62,8 +65,8 @@ const clock = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric'
 const ROUTE = { wifi: 'Wi-Fi', tailscale: 'Tailscale', usb: 'USB cable' };
 
 // ------------------------------------------------------------------ state
-const S = { st: null, clip: [], files: [], todos: [], phone: null, conn: null, ai: null, cals: [], fail: 0 };
-const view = { clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
+const S = { st: null, clip: [], files: [], todos: [], phone: null, conn: null, ai: null, cals: [], auto: null, wol: null, fail: 0 };
+const view = { rename: '', pair: { open: false, addr: '', code: '', connect: '', msg: '' }, auto: { when: 'phone-in', whenValue: '', days: 'daily', act: 'notify', actValue: '', name: '' }, clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
 
 // ------------------------------------------------------------------ pages
 const pg = $('#pg');
@@ -73,6 +76,7 @@ const PAGES = {
   files: { icon: 'files', title: 'Files', sub: () => S.files.length ? `${S.files.length} waiting in your Tray` : 'Your Tray is empty', load: loadFiles, render: renderFiles, actions: filesActions },
   phone: { icon: 'phone', title: 'Phone', sub: () => 'Mirror its screen, or open its apps on this PC', load: loadPhone, render: renderPhone },
   reminders: { icon: 'reminders', title: 'Reminders', sub: () => S.todos.length ? `${S.todos.length} to do` : 'Nothing to do', load: loadTodos, render: renderTodos },
+  automations: { icon: 'auto', title: 'Automations', sub: () => { const n = (S.auto?.list || []).filter((a) => a.on).length; return n ? `${n} running` : 'When something happens, do something'; }, load: loadAuto, render: renderAuto },
   settings: { icon: 'settings', title: 'Settings', sub: () => 'The island, your phone link, the assistant and this app', load: loadSettings, render: renderSettings, last: true },
 };
 // sidebar
@@ -134,7 +138,7 @@ function badges() {
 }
 
 // ------------------------------------------------------------------ Devices
-async function loadDevices() { S.conn = await api('hub/connect'); }
+async function loadDevices() { S.conn = await api('hub/connect'); if (!S.wol) { S.wol = {}; api('hub/wol').then((w) => { S.wol = w; paint(true); }).catch(() => { S.wol = null; }); } }
 
 const ring = (lvl) => {
   const c = 2 * Math.PI * 19, off = c * (1 - Math.max(0, Math.min(100, lvl)) / 100);
@@ -149,30 +153,44 @@ function renderDevices() {
     ${pc.present ? meter(pc.level, pc.plugged) : '<div class="meter"><div class="m"><b>Plugged in</b><span>No battery</span></div></div>'}
     <div class="dev-chips"><span class="chip">AbxDock ${esc(st.version)}</span>${st.game ? `<span class="chip warn"><i></i>Gaming: ${esc(st.game)}</span>` : ''}</div></article>`;
 
-  const phoneCard = (name, sub, p, first) => `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4f1')}</div><div class="dev-n"><b>${esc(name)}</b><span>${esc(sub)}</span></div><span class="chip ok"><i></i>Online</span></div>
-    <div class="dev-chips">${p ? `<span class="chip">${ROUTE[p.route] || 'Linked'}</span>` : ''}${p?.outdated ? '<span class="chip warn"><i></i>Update available</span>' : ''}${st.linked ? '<span class="chip ok"><i></i>Background link on</span>' : '<span class="chip">Background link off</span>'}</div>
-    ${first && st.battery ? meter(st.battery.level, st.battery.charging) : ''}
+  const phoneCard = (name, sub, p, first) => {
+    const dev = p?.dev || '', bat = p?.battery || (first ? st.battery : null);
+    const nm = view.rename && view.rename === dev
+      ? `<input class="field keep" id="nick" value="${esc(name)}" maxlength="30" aria-label="Device name" style="height:30px;width:100%">`
+      : `<b>${esc(name)}</b>`;
+    return `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo(p?.tablet ? '1f4f1' : '1f4f1')}</div><div class="dev-n">${nm}<span>${esc(sub)}</span></div><span class="chip ok"><i></i>Online</span></div>
+    <div class="dev-chips">${p ? `<span class="chip">${ROUTE[p.route] || 'Linked'}</span>` : ''}${p?.tablet ? '<span class="chip">Tablet</span>' : ''}${p?.outdated ? '<span class="chip warn"><i></i>Update available</span>' : ''}${st.linked ? '<span class="chip ok"><i></i>Background link on</span>' : '<span class="chip">Background link off</span>'}</div>
+    ${bat ? meter(bat.level, bat.charging) : ''}
     ${first ? (st.buds || []).slice(0, 3).map((b) => `<div class="bud">${emo('1f3a7')}<span>${esc(b.name)}</span><b>${b.level}%</b></div>`).join('') : ''}
-    <div class="dev-acts"><button class="btn sm" data-act="mirror-air">${ic('cast')}Mirror screen</button></div></article>`;
+    <div class="dev-acts"><button class="btn sm" data-act="mirror-air">${ic('cast')}Mirror</button><button class="btn sm" data-act="find" data-dev="${esc(dev)}">${ic('find')}Find</button><button class="btn sm" data-act="callme" data-dev="${esc(dev)}">${ic('call')}Call</button>${dev ? `<button class="btn sm ghost" data-act="rename" data-dev="${esc(dev)}">${view.rename === dev ? 'Save' : 'Rename'}</button>` : ''}</div></article>`;
+  };
   let phones = st.phones.map((p, i) => phoneCard(p.name, p.ver ? 'AbxDock ' + p.ver : 'Browser', p, i === 0)).join('');
   if (!phones && st.linked) phones = phoneCard('Your phone', 'Linked in the background', null, true);
   if (!phones) phones = `<article class="card dev"><div class="empty" style="padding:24px 8px">${emo('1f4f1')}<b>No phone connected</b><span>Open AbxDock on your phone, or add it with the PIN on the right.</span></div></article>`;
 
   const hl = (cls, t, d, btn = '') => `<div class="hl"><span class="dotc ${cls}">${ic(cls === 'ok' ? 'check' : cls === 'warn' ? 'plus' : 'x')}</span><div class="tx"><b>${t}</b><span>${d}</span></div>${btn}</div>`;
+  const wl = S.wol && S.wol.mac ? (S.wol.armed ? hl('ok', 'Your phone can wake this PC', 'Wake-on-LAN is allowed here. In the phone’s Setup, press “Wake my PC”. It also has to be on in the BIOS, and the PC on Ethernet or sleeping on Wi-Fi.') : hl('warn', 'Wake-on-LAN is off', 'Allow it to wake this PC from your phone when it’s asleep or off.', '<button class="btn sm" data-act="wol-arm">Allow</button>')) : '';
   const rows = cn ? [
     cn.firewall ? hl('ok', 'Reachable on this network', 'Phones on your Wi-Fi and Tailscale can connect.') : hl('warn', 'Windows may be blocking phones', 'Allow AbxDock through the firewall so phones on other networks can reach it.', '<button class="btn sm" data-act="firewall">Fix</button>'),
     cn.tailnet.length ? hl('ok', 'Tailscale is on', `Your phone can reach this PC from any network at ${esc(cn.tailnet[0])}.`) : hl('warn', 'Tailscale isn’t on this PC', 'Install it on both devices to connect from anywhere, not only the same Wi-Fi.'),
     st.phones.some((p) => p.outdated) ? hl('warn', 'The phone app is out of date', 'On the phone: Setup, then Update.') : hl('ok', 'Everything is up to date', `AbxDock ${esc(st.version)} on this PC${st.phones[0]?.ver ? ` and ${esc(st.phones[0].ver)} on the phone` : ''}.`),
+    wl,
     st.linked ? hl('ok', 'The phone’s background link is running', 'Alarms, files and the clipboard reach the phone even with the app closed.') : hl('warn', 'The phone’s background link isn’t reaching this PC', 'On the phone: Setup, Phone &amp; PC, Works in the background.'),
   ].join('') : '';
 
+  const pr = view.pair;
+  const pairCard = `<div class="sec"><h2>Connect without a cable</h2><div class="card pairc">${pr.open ? `
+    <ol class="steps"><li>On the phone: Settings → Developer options → <b>Wireless debugging</b> → on.</li><li>Tap <b>Pair device with pairing code</b>. It shows an address and a 6-digit code.</li><li>Type them here.</li></ol>
+    <div class="pair-f keep"><input class="field keep" id="pAddr" placeholder="Pairing address, like 192.168.1.5:37123" value="${esc(pr.addr)}" autocomplete="off" spellcheck="false"><input class="field keep" id="pCode" placeholder="6-digit code" value="${esc(pr.code)}" maxlength="6" inputmode="numeric" autocomplete="off"><input class="field keep" id="pConn" placeholder="Connect address, only if asked" value="${esc(pr.connect)}" autocomplete="off" spellcheck="false"></div>
+    <div class="dev-acts"><button class="btn primary sm" data-act="pair-go">Pair and set up</button><button class="btn ghost sm" data-act="pair-close">Cancel</button></div>${pr.msg ? `<p class="pmsg">${esc(pr.msg)}</p>` : ''}`
+    : `<p>No USB cable needed. Android’s Wireless debugging pairs this PC with your phone once; AbxDock then sets the phone up for the background.</p><button class="btn sm" data-act="pair-open">Set up wirelessly</button>`}</div></div>`;
   const rail = cn ? `<aside class="rail"><div class="card"><h2>Add a device</h2><div class="pin" aria-label="Pairing PIN">${cn.pin.split('').map((d) => `<span>${esc(d)}</span>`).join('')}</div>
     <p>Install AbxDock from one of these addresses, open it, and enter the PIN.</p>
     <div class="addr">${cn.addrs.map((a) => `<button data-copy="${esc(a + '/app')}" title="Copy the install link"><span>${esc(a.replace('http://', ''))}/app</span><small>Copy</small></button>`).join('') || '<p>No network found.</p>'}</div>
     <button class="btn" data-act="newpin">New PIN</button></div></aside>` : '';
 
   return `<div class="cols"><div><div class="sec"><h2>Your devices</h2><div class="devs">${pcCard}${phones}</div></div>
-    <div class="sec"><h2>Connection health</h2><div class="card health">${rows}</div></div></div>${rail}</div>`;
+    <div class="sec"><h2>Connection health</h2><div class="card health">${rows}</div></div>${pairCard}</div>${rail}</div>`;
 }
 
 // ------------------------------------------------------------------ Clipboard (list + detail)
@@ -259,18 +277,50 @@ function renderTodos() {
     <div class="seg days" id="cdays">${['Today', 'Tomorrow', 'Daily', 'Weekdays'].map((d) => `<button type="button" data-d="${d}" class="${view.day === d ? 'on' : ''}">${d}</button>`).join('')}</div>${body}</div>`;
 }
 
+// ------------------------------------------------------------------ Automations
+async function loadAuto() { S.auto = await api('hub/automations'); }
+const opt = (list, cur) => list.map((o) => `<option value="${esc(o.id)}" ${o.id === cur ? 'selected' : ''}>${esc(o.label ?? o.name)}</option>`).join('');
+function valueField(kind, role, v, A) {
+  const key = role === 'when' ? 'whenValue' : 'actValue';
+  const t = (role === 'when' ? A.triggers : A.actions).find((x) => x.id === kind)?.value;
+  if (t === 'percent') return `<input class="field keep" data-av="${key}" type="number" min="0" max="100" placeholder="%" value="${esc(v)}" style="width:86px">`;
+  if (t === 'time') return `<input class="field keep" data-av="${key}" type="time" value="${esc(v)}" style="width:120px">${`<select class="field keep" data-av="days"><option value="daily" ${view.auto.days === 'daily' ? 'selected' : ''}>Every day</option><option value="weekdays" ${view.auto.days === 'weekdays' ? 'selected' : ''}>Weekdays</option></select>`}`;
+  if (t === 'text') return `<input class="field keep grow" data-av="${key}" type="text" placeholder="${kind === 'call' ? 'What should it say?' : 'Message'}" value="${esc(v)}" maxlength="160">`;
+  if (t === 'power') return `<select class="field keep" data-av="${key}">${['balanced', 'power_saver', 'high_performance'].map((m) => `<option value="${m}" ${v === m ? 'selected' : ''}>${{ balanced: 'Balanced', power_saver: 'Power saver', high_performance: 'High performance' }[m]}</option>`).join('')}</select>`;
+  if (t === 'routine') return A.routines.length ? `<select class="field keep" data-av="${key}"><option value="">Choose…</option>${opt(A.routines, v)}</select>` : '<span class="hint">No routines yet</span>';
+  if (t === 'app') return `<select class="field keep" data-av="${key}"><option value="">Choose…</option>${opt(A.apps, v)}</select>`;
+  return '';
+}
+function renderAuto() {
+  const A = S.auto; if (!A) return '<div class="skel"></div>';
+  const v = view.auto;
+  const tl = (id) => A.triggers.find((x) => x.id === id)?.label || id, al = (id) => A.actions.find((x) => x.id === id)?.label || id;
+  const detail = (a) => {
+    let w = tl(a.when).toLowerCase(); if (a.when === 'time') w = `it’s ${a.whenValue}${a.days === 'weekdays' ? ' on weekdays' : ''}`; else if (/low$/.test(a.when)) w += ` ${a.whenValue}%`;
+    let d = al(a.act).toLowerCase(); const x = a.actValue;
+    if (a.act === 'routine') d += ` “${A.routines.find((r) => r.id === x)?.name || '?'}”`; else if (a.act === 'app') d += ` ${A.apps.find((r) => r.id === x)?.name || ''}`; else if (a.act === 'volume') d += ` ${x}`; else if (a.act === 'power') d += ` ${x.replace('_', ' ')}`; else if (x) d += ` “${x}”`;
+    return `When ${w}, ${d}`;
+  };
+  const rows = A.list.map((a) => `<div class="row static arule" data-id="${esc(a.id)}"><div class="rt"><b>${esc(a.name)}</b><small>${esc(detail(a))}${a.last ? ` · last ${ago(a.last)}` : ''}</small></div><button class="btn ghost sm" data-act="auto-test" data-id="${esc(a.id)}">Try</button><button class="ib red" data-act="auto-del" data-id="${esc(a.id)}" title="Delete" aria-label="Delete">${ic('trash')}</button><button class="sw" role="switch" aria-checked="${a.on}" aria-label="On"></button></div>`).join('');
+  const empty = `<div class="empty">${emo('26a1')}<b>Nothing automated yet</b><span>Pick what should trigger it and what to do, like “when my phone starts charging, switch to dark mode”.</span></div>`;
+  return `<div class="wrap"><div class="card group"><h2>New automation</h2>
+    <div class="pad-row keep"><div class="arow"><span class="al">When</span><select class="field keep" data-av="when">${opt(A.triggers, v.when)}</select>${valueField(v.when, 'when', v.whenValue, A)}</div>
+    <div class="arow"><span class="al">Then</span><select class="field keep" data-av="act">${opt(A.actions, v.act)}</select>${valueField(v.act, 'act', v.actValue, A)}</div>
+    <div class="line"><input class="field keep" data-av="name" placeholder="Name it (optional)" value="${esc(v.name)}" maxlength="40"><button class="btn primary" data-act="auto-add">Add</button></div></div></div>
+    ${A.list.length ? `<div class="card group" style="margin-top:18px"><h2>Your automations</h2>${rows}</div>` : empty}</div>`;
+}
+
 // ------------------------------------------------------------------ Settings
 async function loadSettings() { [S.ai, S.cals] = await Promise.all([api('hub/ai'), api('hub/calendars').then((r) => r.list)]); }
 const sw = (k, title, desc) => `<div class="row" data-k="${k}"><div class="rt"><b>${title}</b>${desc ? `<small>${desc}</small>` : ''}</div><button class="sw" role="switch" aria-checked="${!!S.st.prefs[k]}" aria-label="${title}"></button></div>`;
 function renderSettings() {
   const st = S.st, ai = S.ai; if (!st || !ai) return '<div class="skel"></div>';
   const P = st.prefs;
-  const local = ai.mode === 'local';
-  const aiBody = local
-    ? `<div class="row static"><div class="rt"><b>Ollama on this PC</b><small>${ai.installed ? (ai.running ? 'Running now' : 'Stopped, starts when you ask') : 'Not installed'}</small></div>${ai.running ? '<button class="btn sm" data-act="ai-stop">Stop now</button>' : ''}</div>
+  const aiBody = !ai.ready || ai.setup
+    ? `<div class="row static"><div class="rt"><b>${ai.setup ? esc(ai.step || 'Working') + (ai.pct ? ' · ' + ai.pct + '%' : '') : 'Not set up yet'}</b><small>${ai.error ? esc(ai.error) : ai.setup ? 'This can take a few minutes. You can keep using AbxDock.' : 'One click installs it and downloads a small model. Free, private, no account and no key.'}</small></div>${ai.setup ? '' : '<button class="btn primary sm" data-act="ai-setup">Set up</button>'}</div>`
+    : `<div class="row static"><div class="rt"><b>Ready</b><small>${ai.running ? 'Running now' : 'Stopped, starts when you ask'}</small></div>${ai.running ? '<button class="btn sm" data-act="ai-stop">Stop now</button>' : ''}</div>
        <div class="row" data-ai="stop"><div class="rt"><b>Stop it when idle</b><small>Frees memory for games and heavy apps</small></div><button class="sw" role="switch" aria-checked="${ai.stop}" aria-label="Stop when idle"></button></div>
-       ${ai.stop ? `<div class="row static"><div class="rt"><b>Idle for</b></div><div class="seg" id="aiIdle">${[2, 5, 10, 30].map((m) => `<button data-m="${m}" class="${ai.idle === m ? 'on' : ''}">${m} min</button>`).join('')}</div></div>` : ''}`
-    : `<div class="pad-row keep"><div class="line"><input class="field keep" id="aiKey" type="password" placeholder="${ai.hasKey ? 'Key saved. Paste a new one to replace it' : 'Paste your Claude API key'}" autocomplete="off" spellcheck="false"><button class="btn" data-act="ai-key">Save</button></div><small>Nothing runs on this PC in this mode. The key is stored encrypted for your Windows account. Replies cost a fraction of a cent each.</small></div>`;
+       ${ai.stop ? `<div class="row static"><div class="rt"><b>Idle for</b></div><div class="seg" id="aiIdle">${[2, 5, 10, 30].map((m) => `<button data-m="${m}" class="${ai.idle === m ? 'on' : ''}">${m} min</button>`).join('')}</div></div>` : ''}`;
   const cals = S.cals.map((c) => `<div class="cal"><span>${esc(c.host)}</span><button class="btn ghost sm" data-act="cal-del" data-i="${c.i}">Remove</button></div>`).join('');
   return `<div class="grid2"><div class="stack">
     <section class="card group"><h2>Dynamic Island</h2>
@@ -279,8 +329,8 @@ function renderSettings() {
       <div class="row static"><div class="rt"><b>Size</b></div><div class="seg" id="size">${['s', 'm', 'l'].map((k) => `<button data-v="${k}" class="${P.size === k ? 'on' : ''}">${{ s: 'Small', m: 'Medium', l: 'Large' }[k]}</button>`).join('')}</div></div></section>
     <section class="card group"><h2>Calendars</h2>${cals}<div class="pad-row keep"><div class="line"><input class="field keep" id="calUrl" placeholder="Paste a Google or Outlook iCal link" autocomplete="off" spellcheck="false"><button class="btn" data-act="cal-add">Add</button></div><small>Google Calendar: settings, your calendar, “Secret address in iCal format”. Outlook: publish calendar, ICS link.</small></div></section>
   </div><div class="stack">
-    <section class="card group"><h2>Phone link</h2>${sw('clipboard', 'Clipboard sync', 'Copy on one device, paste on the other')}${sw('clipHistory', 'Clipboard history', 'Keeps the last things you copied, in memory only')}${sw('lockAway', 'Lock when I leave', 'Locks the PC about two minutes after your phone goes out of reach')}</section>
-    <section class="card group"><h2>Assistant</h2><div class="row static"><div class="rt"><b>Where it runs</b><small>${local ? 'Starts on this PC only when you ask, then stops' : 'In the cloud: nothing runs on this PC'}</small></div><div class="seg" id="aiMode"><button data-v="local" class="${local ? 'on' : ''}">This PC</button><button data-v="cloud" class="${local ? '' : 'on'}">Cloud</button></div></div>${aiBody}</section>
+    <section class="card group"><h2>Phone link</h2>${sw('clipboard', 'Clipboard sync', 'Copy on one device, paste on the other')}${sw('clipHistory', 'Clipboard history', 'Keeps the last things you copied, in memory only')}${sw('callOnAlarm', 'Call me for a missed reminder', 'If a reminder rings and nobody answers for a minute, the assistant calls your phone')}${sw('lockAway', 'Lock when I leave', 'Locks the PC about two minutes after your phone goes out of reach')}</section>
+    <section class="card group"><h2>Assistant</h2>${aiBody}</section>
     <section class="card group"><h2>This app</h2>${sw('autostart', 'Start with Windows', 'AbxDock opens quietly in the tray at sign-in')}
       <div class="row" data-act="downloads"><div class="rt"><b>Received files</b><small>Downloads\\AbxDock</small></div><button class="btn sm">Open</button></div>
       <div class="row" data-act="captures"><div class="rt"><b>Captures</b><small>Screenshots, recordings and lyric cards</small></div><button class="btn sm">Open</button></div></section>
@@ -320,8 +370,8 @@ document.addEventListener('click', async (e) => {
     try { await api('todo/act', { id, a: tb, min: 10 }); } catch { toast('Couldn’t do that'); }
     await loadTodos(); paint(true); if (tb === 'snooze') toast('Snoozed for 10 minutes'); return;
   }
+  const ar = t.closest('.arule .sw'); if (ar) { const id = ar.closest('.arule').dataset.id; S.auto = await api('hub/automations', { a: 'toggle', id, on: ar.getAttribute('aria-checked') !== 'true' }); return paint(true); }
   const sz = t.closest('#size button'); if (sz) return setPref('size', sz.dataset.v);
-  const am = t.closest('#aiMode button'); if (am) { S.ai = await api('hub/ai', { mode: am.dataset.v }); return paint(true); }
   const ai = t.closest('#aiIdle button'); if (ai) { S.ai = await api('hub/ai', { idle: +ai.dataset.m }); return paint(true); }
   const aiRow = t.closest('.row[data-ai]'); if (aiRow) { S.ai = await api('hub/ai', { stop: !S.ai.stop }); return paint(true); }
   const row = t.closest('.row[data-k]'); if (row) return setPref(row.dataset.k, row.querySelector('.sw').getAttribute('aria-checked') !== 'true');
@@ -354,17 +404,47 @@ async function action(a, el) {
     else if (a === 'filesclear') { await api('hub/files', { a: 'clear' }); await loadFiles(); paint(true); toast('Tray cleared'); }
     else if (a === 'mirror') { toast('Opening your phone…', 6000); const r = await api('hub/phone', { a: 'mirror' }); toast(r.msg || 'Opened'); }
     else if (a === 'mirror-air') { await api('hub/cast', { a: 'start' }); toast('Tap the notification on your phone to allow it', 5000); }
+    else if (a === 'find') { await api('hub/find', { a: 'ring', dev: el.dataset.dev }); toast('Ringing your phone. Open AbxDock or tap Stop on it to silence', 4000); }
+    else if (a === 'callme') { await api('hub/callme', { dev: el.dataset.dev }); toast('Calling your phone…'); }
+    else if (a === 'rename') {
+      const dev = el.dataset.dev;
+      if (view.rename === dev) { const v = $('#nick')?.value.trim() ?? ''; await api('hub/nick', { dev, name: v }); view.rename = ''; await refresh(true); }
+      else { view.rename = dev; paint(true); $('#nick')?.focus(); $('#nick')?.select(); }
+    }
+    else if (a === 'wol-arm') { toast('Allow the Windows prompt if it appears…', 6000); const r = await api('hub/wol', {}); S.wol = { ...S.wol, armed: r.armed }; toast(r.msg, 5000); paint(true); }
+    else if (a === 'pair-open') { view.pair.open = true; paint(true); }
+    else if (a === 'pair-close') { view.pair.open = false; view.pair.msg = ''; paint(true); }
+    else if (a === 'pair-go') {
+      const p = view.pair; p.addr = $('#pAddr').value.trim(); p.code = $('#pCode').value.trim(); p.connect = $('#pConn').value.trim();
+      p.msg = 'Working on it…'; paint(true);
+      const r = await api('hub/adbpair', { pair: p.addr, code: p.code, connect: p.connect }); p.msg = r.msg; if (/connected over Wi-Fi/.test(r.msg)) { p.open = false; toast(r.msg, 5000); } paint(true);
+    }
+    else if (a === 'auto-add') {
+      const v = view.auto; if (!v.actValue && /^(notify|call|volume|routine|app)$/.test(v.act) && !(v.act === 'volume' && v.actValue === '0')) return toast('Fill in what it should do');
+      if (/^(time|phone-low|pc-low)$/.test(v.when) && !v.whenValue) return toast('Fill in the time or level');
+      S.auto = await api('hub/automations', { a: 'save', name: v.name, when: v.when, whenValue: v.whenValue, days: v.days, act: v.act, actValue: v.actValue });
+      view.auto = { when: 'phone-in', whenValue: '', days: 'daily', act: 'notify', actValue: '', name: '' }; toast('Automation is on'); paint(true);
+    }
+    else if (a === 'auto-test') { const r = await api('hub/automations', { a: 'test', id: el.dataset.id }); toast(r?.msg || 'Done'); }
+    else if (a === 'auto-del') { S.auto = await api('hub/automations', { a: 'delete', id: el.dataset.id }); paint(true); }
     else if (a === 'cast-open') await api('hub/cast', { a: 'open' });
     else if (a === 'cast-stop') { await api('hub/cast', { a: 'stop' }); toast('Stopping…'); }
     else if (a === 'ai-stop') { S.ai = await api('hub/ai', { stopNow: true }); toast('Ollama stopped'); paint(true); }
-    else if (a === 'ai-key') { const v = $('#aiKey').value.trim(); if (!v) return toast('Paste your key first'); S.ai = await api('hub/ai', { key: v }); $('#aiKey').value = ''; toast('Key saved'); paint(true); }
+    else if (a === 'ai-setup') { S.ai = await api('hub/ai', { setup: true }); paint(true); const w = setInterval(async () => { S.ai = await api('hub/ai'); paint(true); if (!S.ai.setup) { clearInterval(w); toast(S.ai.error || 'Assistant is ready'); } }, 1500); }
     else if (a === 'cal-add') { const v = $('#calUrl').value.trim(); if (!v) return toast('Paste the calendar link first'); try { const r = await api('hub/calendars', { a: 'add', url: v }); S.cals = r.list; toast(r.msg); $('#calUrl').value = ''; paint(true); } catch (e) { toast(e.data?.msg || 'Couldn’t add it'); } }
     else if (a === 'cal-del') { const r = await api('hub/calendars', { a: 'remove', i: +el.dataset.i }); S.cals = r.list; toast(r.msg); paint(true); }
   } catch { toast('Couldn’t do that. Is AbxDock still running?'); }
 }
 
 // typing: search boxes
+document.addEventListener('change', (e) => {
+  const k = e.target.dataset?.av; if (!k) return;
+  view.auto[k] = e.target.value;
+  if (k === 'when' || k === 'act') { view.auto[k === 'when' ? 'whenValue' : 'actValue'] = ''; last[page] = null; paint(true); }
+});
 document.addEventListener('input', (e) => {
+  const k = e.target.dataset?.av; if (k && !/^(when|act)$/.test(k)) view.auto[k] = e.target.value;
+  if (e.target.id === 'nick' || /^p(Addr|Code|Conn)$/.test(e.target.id || '')) return;
   if (e.target.id === 'clipQ') { view.clipQ = e.target.value; refilter('#clipQ'); }
   if (e.target.id === 'phoneQ') { view.phoneQ = e.target.value; refilter('#phoneQ'); }
 });
@@ -394,8 +474,8 @@ document.addEventListener('submit', async (e) => {
   toast(due ? 'Added. It will warn you as the time gets close' : 'Added');
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && e.target.id === 'aiKey') { e.preventDefault(); action('ai-key'); }
   if (e.key === 'Enter' && e.target.id === 'calUrl') { e.preventDefault(); action('cal-add'); }
+  if (e.key === 'Enter' && e.target.id === 'nick') { e.preventDefault(); action('rename', { dataset: { dev: view.rename } }); }
 });
 
 // ---- files in by drag and drop, or the picker
@@ -421,7 +501,7 @@ document.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === '/' && !typing) { const i = $('#clipQ') || $('#phoneQ'); if (i) { e.preventDefault(); i.focus(); } }
   if (e.key === 'Escape' && typing) { const i = document.activeElement; if (i.id === 'clipQ' || i.id === 'phoneQ') { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); } i.blur(); }
-  if ((e.ctrlKey || e.metaKey) && /^[1-6]$/.test(e.key)) { e.preventDefault(); go(Object.keys(PAGES)[+e.key - 1]); }
+  if ((e.ctrlKey || e.metaKey) && /^[1-7]$/.test(e.key)) { e.preventDefault(); go(Object.keys(PAGES)[+e.key - 1]); }
   if (page === 'clipboard' && !typing && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
     const ids = $$('.clip').map((c) => c.dataset.id), i = ids.indexOf(view.clipSel);
     const n = ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];

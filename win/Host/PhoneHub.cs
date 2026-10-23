@@ -22,6 +22,11 @@ public static class PhoneHub
     {
         public readonly ConcurrentQueue<object> Actions = new();
         public readonly SemaphoreSlim Ready = new(0);
+        public string Name = "";
+        public bool Tablet;
+        public int Level = -1;
+        public bool Charging;
+        public DateTime At = DateTime.MinValue;
     }
     static readonly ConcurrentDictionary<string, Phone> Phones = new();               // by pairing token
     static readonly ConcurrentDictionary<string, string> Owner = new();               // notification key → token
@@ -44,9 +49,22 @@ public static class PhoneHub
         foreach (var p in Phones.Values) { p.Actions.Enqueue(action); p.Ready.Release(); }
     }
 
+    /// <summary>What the PC knows about one linked device: its name, kind and last battery (null level = not reported lately).</summary>
+    public sealed record Dev(string name, bool tablet, int level, bool charging);
+    public static List<Dev> Devices() => Phones.Values.Where(p => p.Name != "")
+        .Select(p => new Dev(p.Name, p.Tablet, DateTime.UtcNow - p.At < TimeSpan.FromMinutes(3) ? p.Level : -1, p.Charging)).ToList();
+
+    /// <summary>Sends an instruction to one device by its name, or to all when no name is given.</summary>
+    public static void BroadcastTo(string name, object action)
+    {
+        foreach (var p in Phones.Values.Where(p => string.IsNullOrEmpty(name) || p.Name == name)) { p.Actions.Enqueue(action); p.Ready.Release(); }
+    }
+
     public static void Status(string token, JsonElement b)
     {
-        Phones.GetOrAdd(token, _ => new Phone());
+        var me = Phones.GetOrAdd(token, _ => new Phone());
+        if (b.TryGetProperty("dev", out var dv) && dv.ValueKind == JsonValueKind.String) me.Name = Trim(dv.GetString(), 40);
+        if (b.TryGetProperty("tablet", out var tb) && tb.ValueKind is JsonValueKind.True or JsonValueKind.False) me.Tablet = tb.GetBoolean();
         // earbuds connected to the phone: [{ name, level }]
         if (b.TryGetProperty("buds", out var bl) && bl.ValueKind == JsonValueKind.Array)
             Buds.FromPhone(bl.EnumerateArray()
@@ -56,6 +74,7 @@ public static class PhoneHub
         {
             int level = Math.Clamp(l.GetInt32(), 0, 100); bool ch = b.TryGetProperty("charging", out var c) && c.ValueKind == JsonValueKind.True;
             battery = (level, ch, DateTime.UtcNow);
+            me.Level = level; me.Charging = ch; me.At = DateTime.UtcNow;
             Battery?.Invoke(level, ch);
         }
     }

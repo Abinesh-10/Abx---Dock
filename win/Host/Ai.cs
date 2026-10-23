@@ -34,6 +34,28 @@ public static class Ai
         catch { return (false, Array.Empty<string>()); }
     }
 
+    /// <summary>Downloads a model, reporting percent; returns an error text, or null on success.</summary>
+    public static async Task<string> Pull(string name, Action<int> progress)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, Ollama + "/api/pull") { Content = new StringContent(new JsonObject { ["name"] = name, ["stream"] = true }.ToJsonString(), Encoding.UTF8, "application/json") };
+            using var res = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+            if (!res.IsSuccessStatusCode) return "The model download was refused (" + (int)res.StatusCode + ").";
+            using var rd = new StreamReader(await res.Content.ReadAsStreamAsync());
+            string line, last = null;
+            while ((line = await rd.ReadLineAsync()) != null)
+            {
+                var j = JsonNode.Parse(line);
+                if (j?["error"] != null) return j["error"].ToString();
+                last = j?["status"]?.ToString();
+                if (j?["total"] != null && j["completed"] != null) { var t = j["total"].GetValue<long>(); if (t > 0) progress((int)(j["completed"].GetValue<long>() * 100 / t)); }
+            }
+            return last == "success" ? null : "The model download stopped early. Press Set up to resume.";
+        }
+        catch { return "Couldn't download the model. Check the internet connection and press Set up again."; }
+    }
+
     static string Pick(string[] models, string wanted)
     {
         if (!string.IsNullOrEmpty(wanted) && models.Contains(wanted)) return wanted;
@@ -63,6 +85,8 @@ public static class Ai
       {"type":"function","function":{"name":"open_website","description":"Open a web address in the PC's browser.","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}}},
       {"type":"function","function":{"name":"list_windows","description":"List the windows open on the PC.","parameters":{"type":"object","properties":{}}}},
       {"type":"function","function":{"name":"close_window","description":"Close an open window whose title or app name contains the given text.","parameters":{"type":"object","properties":{"match":{"type":"string"}},"required":["match"]}}},
+      {"type":"function","function":{"name":"find_phone","description":"Make the user's phone ring loudly so they can find it.","parameters":{"type":"object","properties":{}}}},
+      {"type":"function","function":{"name":"call_me","description":"Call the user's phone and say a short message out loud.","parameters":{"type":"object","properties":{"message":{"type":"string"}},"required":["message"]}}},
       {"type":"function","function":{"name":"lock_pc","description":"Lock the PC.","parameters":{"type":"object","properties":{}}}},
       {"type":"function","function":{"name":"now_playing","description":"What song is playing on the PC.","parameters":{"type":"object","properties":{}}}},
       {"type":"function","function":{"name":"create_routine","description":"Save a routine: a set of apps (and optional websites) the user can open with one tap, optionally every day at a time. Use for requests like 'get my laptop ready for a hackathon' or 'every morning open mail and calendar'.","parameters":{"type":"object","properties":{"name":{"type":"string"},"apps":{"type":"array","items":{"type":"string"}},"websites":{"type":"array","items":{"type":"string"}},"time":{"type":"string","description":"HH:mm, 24-hour, only if the user wants it daily"},"run_now":{"type":"boolean"}},"required":["name","apps"]}}},
@@ -70,13 +94,14 @@ public static class Ai
     ]
     """)!.AsArray();
 
-    static string Prompt() => $"""
+    static string Prompt(bool voice = false) => $"""
         You are AbxDock, a helpful assistant running locally on the user's Windows PC ("{Environment.MachineName}"), chatting from their phone.
         Be brief and friendly. Today is {DateTime.Now:dddd d MMMM yyyy}, {DateTime.Now:h:mm tt}.
         When the user asks you to do something on the PC, use a tool; then say in a few words what you did. Never invent results.
         You really can change this PC's settings yourself (display refresh rate and resolution, brightness, dark mode, power mode, volume, windows, apps, to-dos) —
         never tell the user to do it by hand, and never say you can't. If a tool reports a problem, say what it said.
         Right now: {PcControl.SystemInfo()}
+        {(voice ? "This is a live phone call: your words are read aloud. Answer in one or two short spoken sentences, plain words only, no lists, markdown, emoji or symbols." : "")}
         """;
 
     /// <summary>Streams NDJSON lines to the phone: {"t":"text","s":"…"} as words arrive, {"t":"act","s":"…"} for each PC action, {"t":"done"}.</summary>
@@ -84,7 +109,6 @@ public static class Ai
     {
         async Task Emit(object o) { var b = JsonSerializer.SerializeToUtf8Bytes(o); await outp.WriteAsync(b, ct); await outp.WriteAsync(new[] { (byte)'\n' }, ct); await outp.FlushAsync(ct); }
 
-        if (Store.D.pc.aiMode == "cloud") { await ChatCloud(body, Emit, ct); return; }
         AiRuntime.Busy(true);
         try { await ChatLocal(body, Emit, ct); }
         finally { AiRuntime.Busy(false); }
@@ -95,16 +119,16 @@ public static class Ai
         var (up, models) = await Status();
         if (!up)
         {
-            if (AiRuntime.Exe() == "") { await Emit(new { t = "error", s = "Ollama isn't installed on this PC. Open AbxHub → Settings → AI to use the cloud assistant instead." }); return; }
+            if (AiRuntime.Exe() == "") { await Emit(new { t = "error", s = "The assistant isn't set up yet. Open AbxHub → Settings → Assistant and press Set up. It's one click, free, and needs no account or key." }); return; }
             await Emit(new { t = "note", s = "Starting the local model…" });
             if (!await AiRuntime.Ensure(ct)) { await Emit(new { t = "error", s = "Couldn't start Ollama on the PC." }); return; }
             (up, models) = await Status();
         }
         var model = Pick(models, body.TryGetProperty("model", out var mm) ? mm.GetString() : null);
-        if (model == null) { await Emit(new { t = "error", s = "No model is installed in Ollama yet." }); return; }
+        if (model == null) { await Emit(new { t = "error", s = "The assistant has no model yet. Open AbxHub → Settings → Assistant and press Set up." }); return; }
         await Emit(new { t = "model", s = model });
 
-        var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = Prompt() } };
+        var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = Prompt(body.TryGetProperty("voice", out var vv) && vv.ValueKind == System.Text.Json.JsonValueKind.True) } };
         if (body.TryGetProperty("messages", out var hist) && hist.ValueKind == JsonValueKind.Array)
             foreach (var m in hist.EnumerateArray().TakeLast(20))
             {
@@ -147,71 +171,8 @@ public static class Ai
         await Emit(new { t = "done" });
     }
 
-    // ---------------------------------------------------------------- the cloud assistant (Claude API): nothing runs on this PC
-    const string CloudModel = "claude-haiku-5-5";
-    static readonly HttpClient Cloud = new() { Timeout = TimeSpan.FromSeconds(90) };
-
-    static async Task ChatCloud(JsonElement body, Func<object, Task> Emit, CancellationToken ct)
-    {
-        var key = Secret.Open(Store.D.pc.aiKey);
-        if (key == "") { await Emit(new { t = "error", s = "Add your Claude API key in AbxHub → Settings → AI first." }); return; }
-        await Emit(new { t = "model", s = "Claude" });
-        var tools = new JsonArray();
-        foreach (var t in Tools)
-        {
-            var f = t!["function"]!;
-            tools.Add(new JsonObject { ["name"] = f["name"]!.GetValue<string>(), ["description"] = f["description"]!.GetValue<string>(), ["input_schema"] = f["parameters"]!.DeepClone() });
-        }
-        var messages = new JsonArray();
-        if (body.TryGetProperty("messages", out var hist) && hist.ValueKind == JsonValueKind.Array)
-            foreach (var m in hist.EnumerateArray().TakeLast(20))
-            {
-                var role = m.TryGetProperty("role", out var r) ? r.GetString() : "user";
-                var text = m.TryGetProperty("content", out var c) ? c.GetString() : "";
-                if (role is not ("user" or "assistant") || string.IsNullOrWhiteSpace(text)) continue;
-                messages.Add(new JsonObject { ["role"] = role, ["content"] = text });
-            }
-        for (int round = 0; round < 5; round++)
-        {
-            var req = new JsonObject { ["model"] = CloudModel, ["max_tokens"] = 1024, ["system"] = Prompt(), ["messages"] = messages.DeepClone(), ["tools"] = tools.DeepClone() };
-            using var msg = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages") { Content = new StringContent(req.ToJsonString(), Encoding.UTF8, "application/json") };
-            msg.Headers.Add("x-api-key", key);
-            msg.Headers.Add("anthropic-version", "2023-06-01");
-            HttpResponseMessage res;
-            try { res = await Cloud.SendAsync(msg, ct); }
-            catch { await Emit(new { t = "error", s = "Couldn't reach the cloud assistant. Check the internet connection." }); return; }
-            var raw = await res.Content.ReadAsStringAsync(ct);
-            if (!res.IsSuccessStatusCode)
-            {
-                string why = "";
-                try { why = JsonNode.Parse(raw)?["error"]?["message"]?.GetValue<string>() ?? ""; } catch { }
-                await Emit(new { t = "error", s = (int)res.StatusCode is 401 or 403 ? "The API key was refused. Check it in AbxHub → Settings → AI." : "Cloud assistant: " + (why != "" ? why : ((int)res.StatusCode).ToString()) });
-                return;
-            }
-            var j = JsonNode.Parse(raw)!;
-            var content = j["content"]?.AsArray() ?? new JsonArray();
-            var results = new JsonArray();
-            foreach (var block in content)
-            {
-                var type = block?["type"]?.GetValue<string>();
-                if (type == "text") { var piece = block!["text"]!.GetValue<string>(); if (piece != "") await Emit(new { t = "text", s = piece }); }
-                else if (type == "tool_use")
-                {
-                    var name = block!["name"]!.GetValue<string>();
-                    var (result, said) = await Run(name, block["input"] as JsonObject ?? new JsonObject());
-                    if (said != null) await Emit(new { t = "act", s = said });
-                    results.Add(new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = block["id"]!.GetValue<string>(), ["content"] = result });
-                }
-            }
-            if (results.Count == 0) { await Emit(new { t = "done" }); return; }
-            messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = content.DeepClone() });
-            messages.Add(new JsonObject { ["role"] = "user", ["content"] = results });
-        }
-        await Emit(new { t = "done" });
-    }
-
     // ---------------------------------------------------------------- the tools
-    static async Task<(string result, string said)> Run(string name, JsonObject a)
+    public static async Task<(string result, string said)> Run(string name, JsonObject a)
     {
         string S(string k) => a[k]?.ToString() ?? "";
         try
@@ -292,6 +253,8 @@ public static class Ai
                 case "type_text": Native.Text(S("text")); return ("Typed it.", "Typed text");
                 case "open_settings": { var r = PcControl.OpenSettings(S("page")); return (r, r.StartsWith("Opened") ? r : null); }
                 case "add_todo": { var r = PcControl.AddTodo(S("text"), S("when")); return (r, r); }
+                case "find_phone": PhoneHub.Broadcast(new { a = "find" }); return ("Ringing the phone.", "Ringing your phone");
+                case "call_me": PhoneHub.Broadcast(new { a = "call-me", text = S("message") }); return ("Calling the phone.", "Calling your phone");
                 case "lock_pc":
                     Native.Lock();
                     return ("Locked.", "Locked the PC");

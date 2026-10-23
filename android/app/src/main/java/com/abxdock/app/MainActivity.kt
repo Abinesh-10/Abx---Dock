@@ -70,8 +70,21 @@ class MainActivity : Activity() {
         if (saved != null) { launch(saved); LinkService.start(this) } else showFinder()
     }
 
+    // ---- the assistant's call: answering it from the ringing screen or the notification lands here with the message ----
+    @Volatile var pendingCall: String? = null
+    private fun takeCallFrom(i: android.content.Intent?) {
+        if (i?.action != "com.abxdock.CALL") return
+        pendingCall = i.getStringExtra("callText") ?: ""
+        i.action = null
+        if (android.os.Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
+        js("window.onCall && window.onCall()")
+    }
+    override fun onNewIntent(intent: android.content.Intent?) { super.onNewIntent(intent); setIntent(intent); takeCallFrom(intent) }
+
     override fun onResume() {
         super.onResume()
+        FindPhone.stop(this)                                    // opening the app is "found it"
+        takeCallFrom(intent)
         if (current != null) reroute()          // back from elsewhere: maybe on another network, maybe the PC's UI changed
     }
 
@@ -279,7 +292,31 @@ class MainActivity : Activity() {
         else speech(JSONObject().put("error", "Microphone permission is needed for voice"))
     }
 
-    override fun onDestroy() { recognizer?.destroy(); if (live === this) live = null; super.onDestroy() }
+    // ---- the assistant's voice (for calls): Android's own speech, sentence by sentence; tells the page when it has finished ----
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ttsReady = false
+    private val ttsWait = ArrayList<String>()
+    private var spoken = 0
+    private fun say(t: String) { spoken++; tts?.speak(t, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "u" + System.nanoTime()) }
+    fun speak(text: String) = runOnUiThread {
+        if (tts == null) {
+            tts = android.speech.tts.TextToSpeech(this) { st ->
+                ttsReady = st == android.speech.tts.TextToSpeech.SUCCESS
+                if (!ttsReady) { js("window.onSpokenDone && window.onSpokenDone()"); return@TextToSpeech }
+                tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    private fun one() = runOnUiThread { if (spoken > 0 && --spoken == 0) js("window.onSpokenDone && window.onSpokenDone()") }
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) = one()
+                    @Deprecated("Deprecated in Java") override fun onError(id: String?) = one()
+                })
+                val w = ArrayList(ttsWait); ttsWait.clear(); w.forEach { say(it) }
+            }
+        }
+        if (ttsReady) say(text) else ttsWait.add(text)
+    }
+    fun stopSpeak() = runOnUiThread { ttsWait.clear(); spoken = 0; tts?.stop() }
+
+    override fun onDestroy() { recognizer?.destroy(); tts?.shutdown(); if (live === this) live = null; super.onDestroy() }
 
     fun appVersion(): String = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "0"
     private fun deviceName(): String =
@@ -366,6 +403,15 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun openFile(id: Int) {
         a.runOnUiThread { if (!Received.open(a, id)) android.widget.Toast.makeText(a, "No app on this phone opens that file", android.widget.Toast.LENGTH_SHORT).show() }
     }
+
+    /** The assistant's voice: speak(text) queues it; window.onSpokenDone() when everything queued has been said. */
+    @JavascriptInterface fun speak(text: String) = a.speak(text)
+    @JavascriptInterface fun stopSpeak() = a.stopSpeak()
+    /** The message of a call the assistant just made to this phone (answered from the ringing screen), once; null when there is none. */
+    @JavascriptInterface fun takeCall(): String? { val t = a.pendingCall; a.pendingCall = null; return t }
+    /** Wake-on-LAN: whether the PC's address is known, and sending the wake-up packet. */
+    @JavascriptInterface fun wolKnown(): Boolean = Wake.known(a)
+    @JavascriptInterface fun wakePc(): Boolean = Wake.send(a)
 
     /** Voice for the AI view; results come back through window.onSpeech({partial} | {text} | {error}). */
     @JavascriptInterface fun listen() = a.runOnUiThread { a.listen() }

@@ -256,3 +256,17 @@ h1, h2, h3, p { margin: 0; }
 .clip .cthumb { display: block; max-width: 100%; max-height: 96px; border-radius: 8px; object-fit: contain; background: rgba(255, 255, 255, .04); }
 .detail .db.pic { display: grid; place-items: center; background: rgba(255, 255, 255, .02); }
 .detail .db.pic img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 10px; }
+
+/* automations, pairing, device actions */
+.arow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.arow .al { width: 44px; font-size: 12.5px; font-weight: 600; color: var(--dim); }
+.arow select.field { padding-right: 8px; color-scheme: dark; min-width: 190px; }
+.arow .grow { flex: 1; min-width: 200px; }
+.arow .hint { font-size: 12.5px; color: var(--dim); }
+.arule .rt { flex: 1; min-width: 0; } .arule small { display: block; color: var(--dim); font-size: 12.5px; }
+.pairc { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.pairc p { margin: 0; font-size: 13px; color: var(--dim); line-height: 1.5; }
+.pairc .steps { margin: 0; padding-left: 18px; font-size: 13px; color: var(--dim); line-height: 1.7; } .pairc .steps b { color: var(--ink); font-weight: 600; }
+.pair-f { display: flex; flex-direction: column; gap: 8px; }
+.pairc .pmsg { color: var(--ink); }
+.dev-acts { flex-wrap: wrap; }

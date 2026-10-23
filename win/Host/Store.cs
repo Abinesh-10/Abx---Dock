@@ -42,6 +42,7 @@ public sealed class StoreData
     public PcPrefs pc { get; set; } = new();
     public List<Routine> routines { get; set; } = new();
     public List<Todo> todos { get; set; } = new();
+    public List<Automation> automations { get; set; } = new();
 }
 
 /// <summary>A to-do written in the notch.</summary>
@@ -64,10 +65,10 @@ public sealed class PcPrefs
     public bool lockAway { get; set; }               // lock the PC when the phone has been out of reach for two minutes
     public bool clipboard { get; set; } = true;      // text copied on one side is copied on the other
     public bool clipHistory { get; set; } = true;    // AbxHub keeps the last things copied on this PC (in memory only)
-    public string aiMode { get; set; } = "local";    // "local" (Ollama, started only when asked) or "cloud" (a Claude API key)
-    public string aiKey { get; set; } = "";          // the cloud key, encrypted for this Windows user (see Secret)
     public bool aiStop { get; set; } = true;         // stop Ollama after it has been idle
     public int aiIdleMin { get; set; } = 3;          // ... for this many minutes
+    public Dictionary<string, string> nicks { get; set; } = new();   // the name the user gave a device, by the name it calls itself
+    public bool callOnAlarm { get; set; }            // call the phone when a reminder rings and nobody has answered it
     public string adbIp { get; set; } = "";           // where the phone's Wi-Fi adb is (learned when it is plugged in)
 }
 
@@ -99,7 +100,7 @@ public static class Store
         StoreData d;
         try { d = JsonSerializer.Deserialize<StoreData>(File.ReadAllText(Paths.Config)) ?? new(); }
         catch { d = new(); }
-        d.usage ??= new(); d.tokens ??= new(); d.layout ??= new(); d.notch ??= new(); d.pc ??= new(); d.notch.calendars ??= new(); d.routines ??= new(); d.todos ??= new();
+        d.usage ??= new(); d.tokens ??= new(); d.layout ??= new(); d.notch ??= new(); d.pc ??= new(); d.notch.calendars ??= new(); d.routines ??= new(); d.todos ??= new(); d.automations ??= new(); d.pc.nicks ??= new();
         // The pairing PIN stays the same across restarts; "New PIN" in the tray makes a fresh one.
         if (string.IsNullOrEmpty(d.pin)) { d.pin = NewPin(); Save(d); }
         return d;

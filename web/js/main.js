@@ -345,6 +345,17 @@ $('#shotBtn').onclick = () => { if (!native.photosAllowed()) native.askPhotos();
 document.addEventListener('visibilitychange', () => { if (!document.hidden) syncShots(); });
 setInterval(() => { if (!$('#settings').hidden) syncShots(); }, 1500);
 syncShots();
+// Wake-on-LAN: the PC's address is learned while it's awake; then a tap sends the wake-up packet.
+if (native?.wakePc) {
+  const wakeShow = () => { $('#wakeRow').hidden = !native.wolKnown?.(); };
+  wakeShow(); setInterval(() => { if (!$('#settings').hidden) wakeShow(); }, 3000);
+  $('#wakeBtn').onclick = () => {
+    buzz(14);
+    const ok = native.wakePc();
+    $('#wakeSub').textContent = ok ? 'Wake-up signal sent. Give it a few seconds. If nothing happens, allow Wake-on-LAN in AbxHub and the BIOS' : 'Couldn’t send it. Connect to the PC once while it is on';
+    toast(ok ? 'Waking your PC…' : 'Couldn’t send the wake-up signal');
+  };
+}
 // Mirror this phone's screen to the PC (Android asks to allow it each time).
 if (native?.startCast) {
   $('#castRow').hidden = false;

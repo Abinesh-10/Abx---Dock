@@ -66,6 +66,8 @@ public static class AdbLink
             $"shell appops set {Package} SYSTEM_ALERT_WINDOW allow",
             $"shell dumpsys deviceidle whitelist +{Package}",
             $"shell cmd notification allow_listener {Package}/{Package}.NotifService",
+            $"shell pm grant {Package} android.permission.RECORD_AUDIO",
+            $"shell appops set {Package} USE_FULL_SCREEN_INTENT allow",
         }) await Run(adb, S(cmd), 6000);
         // where is the phone on the network? then let adb listen on Wi-Fi too
         var route = await Run(adb, S("shell ip -f inet addr show wlan0"), 6000);
@@ -78,6 +80,30 @@ public static class AdbLink
             await Run(adb, $"connect {m.Groups[1].Value}:5555", 6000);
         }
         Activity.Raise("phone", "Phone set up for the background");
+    }
+
+    /// <summary>Pairs with a phone through Android's Wireless debugging (no cable), connects, and sets it up like a plugged-in phone.</summary>
+    public static async Task<string> Pair(string pair, string code, string connect)
+    {
+        var adb = Adb();
+        if (adb == "" || !File.Exists(adb)) return "adb isn't on this PC yet. Install Android platform-tools or scrcpy.";
+        pair = (pair ?? "").Trim(); code = (code ?? "").Trim(); connect = (connect ?? "").Trim();
+        if (!Regex.IsMatch(pair, @"^\d+\.\d+\.\d+\.\d+:\d+$") || !Regex.IsMatch(code, @"^\d{6}$")) return "Enter the pairing address and the 6-digit code exactly as the phone shows them.";
+        var o = await Run(adb, $"pair {pair} {code}", 20000);
+        if (!o.Contains("Successfully")) return "Pairing didn't work: " + (o.Trim().Length > 0 ? o.Trim().Split('\n')[0] : "no answer from the phone") + ". The code changes each time you open the pairing screen.";
+        var ip = pair.Split(':')[0];
+        string target = Regex.IsMatch(connect, @"^\d+\.\d+\.\d+\.\d+:\d+$") ? connect : null;
+        for (int i = 0; i < 6 && target == null; i++)
+        {
+            var m = Regex.Match(await Run(adb, "mdns services", 6000), @"_adb-tls-connect\._tcp\.?\s+(" + Regex.Escape(ip) + @":\d+)");
+            if (m.Success) target = m.Groups[1].Value; else await Task.Delay(1000);
+        }
+        if (target == null) return "Paired. Now type the address shown at the top of the Wireless debugging screen (IP address & port) and press Connect again.";
+        var c = await Run(adb, $"connect {target}", 12000);
+        if (!c.Contains("connected")) return "Paired, but couldn't connect: " + c.Trim();
+        Done.Add(target);
+        await SetUp(adb, target);
+        return "Phone connected over Wi-Fi and set up. You can unplug nothing, because there was no cable.";
     }
 
     static (DateTime at, object value) statusCache;

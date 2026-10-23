@@ -256,7 +256,7 @@
     <!-- AI: a model running on the PC (Ollama) -->
     <section class="view" id="v-ai" hidden>
       <div class="ai">
-        <header class="ai-head"><span class="cap">Assistant</span><span class="mono faint" id="aiState">Checking…</span><button class="key ai-clear" id="aiClear" hidden aria-label="Clear chat"><i class="ph ph-broom"></i>Clear chat</button></header>
+        <header class="ai-head"><span class="cap">Assistant</span><span class="mono faint" id="aiState">Checking…</span><button class="key ai-clear" id="aiCall" hidden aria-label="Talk to the assistant"><i class="ph ph-phone-call"></i>Talk</button><button class="key ai-clear" id="aiClear" hidden aria-label="Clear chat"><i class="ph ph-broom"></i>Clear chat</button></header>
         <div class="ai-thread" id="aiThread"></div>
         <form class="ai-form" id="aiForm" autocomplete="off">
           <button type="button" class="key sq" id="aiMic" hidden aria-label="Speak"><i class="ph ph-microphone"></i></button>
@@ -300,6 +300,13 @@
 </aside>
 
 <!-- ============ SETUP ============ -->
+<!-- The call screen: talk to the assistant out loud (or answer it when it calls) -->
+<div id="callUi" class="callui" hidden role="dialog" aria-label="Call with the assistant">
+  <div class="call-top"><span class="cap">AbxDock · assistant</span></div>
+  <div class="call-mid"><div class="orb" id="callOrb"><i></i><i></i><i></i></div><div class="call-state" id="callState">Connecting</div><p class="call-cap" id="callCap"></p></div>
+  <div class="call-bot"><button class="call-end" id="callEnd" aria-label="End call"><i class="ph ph-phone-disconnect"></i></button></div>
+</div>
+
 <aside id="settings" class="overlay side" hidden>
   <div class="panel setup">
     <header class="phead"><div class="ptitle"><h2>Setup</h2></div><button class="key sq" id="setClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
@@ -353,6 +360,7 @@
           <div class="row"><span>Lock when I leave<small class="row-sub">Locks the PC about two minutes after this phone goes out of reach</small></span><button class="switch" id="lockAway" role="switch" aria-label="Lock when I leave"></button></div>
           <div class="row"><span>Clipboard<small class="row-sub">Copy on one, paste on the other</small></span><button class="switch" id="clipSync" role="switch" aria-label="Clipboard sync"></button></div>
           <div class="row" id="shotRow" hidden><span>Screenshots to PC<small class="row-sub" id="shotSub">A screenshot you take is on your PC’s clipboard a moment later</small></span><button class="key" id="shotBtn">Allow</button></div>
+          <div class="row" id="wakeRow" hidden><span>Wake my PC<small class="row-sub" id="wakeSub">Turn your PC on from here when it’s asleep or off, on this network</small></span><button class="key" id="wakeBtn">Wake</button></div>
           <div class="row" id="castRow" hidden><span>Mirror to PC<small class="row-sub">Show this screen on your PC over Wi-Fi, no cable</small></span><button class="key" id="castBtn">Start</button></div>
           <div class="row" id="bgRow" hidden><span>Works in the background<small class="row-sub" id="bgSub">Alarms, battery, earbuds and clipboard keep working when another app is open</small></span><button class="key" id="bgBtn">Allow</button></div>
           <div class="row" id="budsRow" hidden><span>Earbuds on this phone<small class="row-sub" id="budsSub">Show their charge on the PC and here</small></span><button class="key" id="budsBtn">Allow</button></div>

@@ -36,7 +36,7 @@ class ShareActivity : Activity() {
                 if (r?.first == 204 || r?.first == 200) ok = 1
             } else for (u in uris) {
                 val (name, size) = describe(u)
-                val r = runCatching { contentResolver.openInputStream(u)?.use { PcLink.upload(this, "api/phone/file", name, it, size) } }.getOrNull()
+                val r = runCatching { PcLink.uploadResumable(this, "api/phone/file", name, { contentResolver.openInputStream(u) }, size) }.getOrNull()
                 if (r == 200 || r == 204) ok++
             }
             val msg = when {

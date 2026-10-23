@@ -31,7 +31,10 @@ const GRID = { land: { 4: [4, 1], 6: [3, 2], 8: [4, 2], 12: [6, 2] }, port: { 4:
 function geometry() {
   const [cols, rows] = GRID[innerWidth > innerHeight ? 'land' : 'port'][S.perPage] || [4, 2];
   const w = pages.clientWidth / cols, h = pages.clientHeight / rows;
-  const ic = Math.max(40, Math.min(112, w * 0.5, (h - (prefs.labels ? 44 : 18)) * 0.78));
+  // a tablet's bigger tiles get bigger icons
+  const tablet = Math.min(screen.width, screen.height) >= 600;
+  document.body.classList.toggle('tablet', tablet);
+  const ic = Math.max(40, Math.min(tablet ? 150 : 112, w * 0.5, (h - (prefs.labels ? 44 : 18)) * 0.78));
   track.style.setProperty('--cols', cols);
   track.style.setProperty('--rows', rows);
   track.style.setProperty('--ic', ic + 'px');

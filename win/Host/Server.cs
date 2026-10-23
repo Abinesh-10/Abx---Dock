@@ -34,7 +34,7 @@ public static partial class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.9.2";
+    public const string AppVersion = "0.9.3";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -95,7 +95,7 @@ public static partial class Server
     /// (Wi-Fi/Ethernet first, then Tailscale) and the version of its web UI.
     /// </summary>
     static object Hello() => new { app = "abxdock", host = Host, http = HttpPort, https = HttpsPort, fp = Tls.Fingerprint,
-        addrs = Addresses().Concat(TailnetAddresses()).Distinct().ToList(), ts = TailnetAddresses(), webv = WebPack.Version, appv = AppVersion };
+        addrs = Addresses().Concat(TailnetAddresses()).Distinct().ToList(), ts = TailnetAddresses(), webv = WebPack.Version, appv = AppVersion, mac = Wol.Info().mac, bcast = Wol.Info().bcast };
 
     public static async Task Start()
     {
@@ -509,7 +509,7 @@ public static partial class Server
             case "/api/ai":
                 {
                     var (up, models) = await Ai.Status();
-                    await Reply(ctx, 200, new { up, models, mode = Store.D.pc.aiMode, cloud = Store.D.pc.aiKey != "", installed = AiRuntime.Exe() != "" });
+                    await Reply(ctx, 200, new { up, models, installed = AiRuntime.Exe() != "", ready = AiRuntime.Exe() != "" && AiRuntime.HasModels(), setup = AiRuntime.SetupBusy });
                     return;
                 }
             case "/api/ai/chat" when post:
@@ -546,10 +546,14 @@ public static partial class Server
                     return;
                 }
             // a file sent from the phone's share sheet: saved in Downloads\AbxDock and put on the notch's Tray
+            case "/api/phone/file/status":
+                await Reply(ctx, 200, new { have = PartLength(ctx.Request.Query["id"].ToString()) });
+                return;
             case "/api/phone/file" when post:
                 {
                     Presence.Heard(ctx.Connection.RemoteIpAddress);
                     var path = await SaveUpload(ctx);
+                    if (path == null) { await Reply(ctx, ctx.Response.StatusCode); return; }          // a resumable upload that isn't finished yet
                     Activity.Raise("phone", "Received " + Path.GetFileName(path));
                     await Reply(ctx, 204);
                     return;
@@ -763,11 +767,21 @@ public static partial class Server
             if (it == null || !File.Exists(it.path)) { await Reply(ctx, 404, new { }); return; }
             Fetched[it.id] = DateTime.UtcNow;
             ctx.Response.Headers.ContentDisposition = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(it.name)}";
-            ctx.Response.StatusCode = 200;
             ctx.Response.ContentType = "application/octet-stream";
-            ctx.Response.ContentLength = new FileInfo(it.path).Length;
+            ctx.Response.Headers.AcceptRanges = "bytes";
             await using var fs = File.OpenRead(it.path);
-            long total = fs.Length, sent = 0, lastTick = 0;
+            // a download that broke off resumes from where it got to ("Range: bytes=N-")
+            long start = 0;
+            var rg = System.Text.RegularExpressions.Regex.Match(ctx.Request.Headers.Range.ToString(), @"^bytes=(\d+)-");
+            if (rg.Success && long.TryParse(rg.Groups[1].Value, out var from) && from > 0 && from < fs.Length)
+            {
+                start = from; fs.Seek(start, SeekOrigin.Begin);
+                ctx.Response.StatusCode = 206;
+                ctx.Response.Headers.ContentRange = $"bytes {start}-{fs.Length - 1}/{fs.Length}";
+            }
+            else ctx.Response.StatusCode = 200;
+            ctx.Response.ContentLength = fs.Length - start;
+            long total = fs.Length, sent = start, lastTick = 0;
             var chunk = new byte[256 * 1024];
             try
             {

@@ -12,8 +12,8 @@ namespace AbxDock.Host;
 /// <summary>
 /// Keeps Ollama from running when nobody is using it. The assistant starts it the moment a chat needs it, lets the model
 /// leave memory a minute or two after the last answer, and stops Ollama entirely (including its tray app) once it has been
-/// idle for a few minutes, so it costs nothing while you game or render. Or the assistant can use a cloud model instead,
-/// which needs nothing running here at all.
+/// idle for a few minutes, so it costs nothing while you game or render. No account and no API key: the model
+/// lives on this PC.
 /// </summary>
 public static class AiRuntime
 {
@@ -30,6 +30,52 @@ public static class AiRuntime
         if (File.Exists(local)) return local;
         var pf = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Ollama", "ollama.exe");
         return File.Exists(pf) ? pf : "";
+    }
+
+    /// <summary>True when at least one model is downloaded (readable even while Ollama is stopped).</summary>
+    public static bool HasModels()
+    {
+        try { var d = Path.Combine(Environment.GetEnvironmentVariable("OLLAMA_MODELS") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ollama", "models"), "manifests"); return Directory.Exists(d) && Directory.EnumerateFiles(d, "*", SearchOption.AllDirectories).Any(); }
+        catch { return false; }
+    }
+
+    // ---- one-click setup: install Ollama (winget) and download a small model that can use tools ----
+    const string DefaultModel = "qwen2.5:3b";
+    public static volatile bool SetupBusy;
+    public static volatile string SetupStep = "";
+    public static volatile int SetupPct;
+    public static volatile string SetupError = "";
+
+    public static void StartSetup()
+    {
+        if (SetupBusy) return;
+        SetupBusy = true; SetupError = ""; SetupPct = 0; SetupStep = "Getting ready";
+        Task.Run(async () =>
+        {
+            Busy(true);
+            try
+            {
+                if (Exe() == "")
+                {
+                    SetupStep = "Installing Ollama";
+                    var psi = new ProcessStartInfo("winget", "install -e --id Ollama.Ollama --silent --accept-package-agreements --accept-source-agreements") { UseShellExecute = false, CreateNoWindow = true };
+                    using var p = Process.Start(psi);
+                    await p.WaitForExitAsync();
+                    if (Exe() == "") { SetupError = "Couldn't install Ollama automatically. Install it from ollama.com, then press Set up again."; return; }
+                }
+                SetupStep = "Starting";
+                if (!await Ensure(CancellationToken.None)) { SetupError = "Ollama didn't start."; return; }
+                if (!(await Ai.Status()).models.Any())
+                {
+                    SetupStep = "Downloading the model";
+                    var err = await Ai.Pull(DefaultModel, pct => SetupPct = pct);
+                    if (err != null) { SetupError = err; return; }
+                }
+                SetupStep = "";
+            }
+            catch (Exception e) { SetupError = e.Message; }
+            finally { SetupBusy = false; Busy(false); }
+        });
     }
 
     public static bool Running => Process.GetProcessesByName("ollama").Length > 0;
@@ -90,36 +136,5 @@ public static class AiRuntime
             foreach (var pr in Process.GetProcessesByName(name))
                 try { pr.Kill(true); } catch { }
         started = null;
-    }
-}
-
-/// <summary>Keeps a secret (the cloud assistant's key) in config.json encrypted for this Windows user (DPAPI), never as plain text.</summary>
-public static class Secret
-{
-    [StructLayout(LayoutKind.Sequential)] struct Blob { public int cb; public IntPtr pb; }
-    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CryptProtectData(ref Blob i, string d, IntPtr e, IntPtr r, IntPtr p, int f, out Blob o);
-    [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CryptUnprotectData(ref Blob i, IntPtr d, IntPtr e, IntPtr r, IntPtr p, int f, out Blob o);
-    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr h);
-
-    static byte[] Run(byte[] data, bool protect)
-    {
-        var inp = new Blob { cb = data.Length, pb = Marshal.AllocHGlobal(data.Length) };
-        try
-        {
-            Marshal.Copy(data, 0, inp.pb, data.Length);
-            if (!(protect ? CryptProtectData(ref inp, "AbxDock", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, out var o) : CryptUnprotectData(ref inp, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0, out o))) return null;
-            var res = new byte[o.cb];
-            Marshal.Copy(o.pb, res, 0, o.cb);
-            LocalFree(o.pb);
-            return res;
-        }
-        finally { Marshal.FreeHGlobal(inp.pb); }
-    }
-
-    public static string Lock(string plain) => string.IsNullOrEmpty(plain) ? "" : Convert.ToBase64String(Run(Encoding.UTF8.GetBytes(plain), true) ?? Array.Empty<byte>());
-    public static string Open(string sealedText)
-    {
-        if (string.IsNullOrEmpty(sealedText)) return "";
-        try { var b = Run(Convert.FromBase64String(sealedText), false); return b == null ? "" : Encoding.UTF8.GetString(b); } catch { return ""; }
     }
 }

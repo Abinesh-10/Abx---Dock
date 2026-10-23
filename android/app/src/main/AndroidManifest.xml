@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- AbxDock updates itself from the paired PC (and adds "Notifications on PC" that way, see Installer.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- a notification for each file the PC sends (Android 13+ asks the user once) -->
@@ -119,6 +120,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- The assistant calling (shown over the lock screen) and the buttons on Find my phone / a call. -->
+        <activity android:name=".IncomingCallActivity" android:exported="false" android:theme="@android:style/Theme.NoTitleBar.Fullscreen" android:excludeFromRecents="true" android:taskAffinity="" android:showWhenLocked="true" android:turnScreenOn="true" android:launchMode="singleTask" />
+        <receiver android:name=".ActionReceiver" android:exported="false" />
 
         <!-- Done / Snooze on a reminder's notification (see ReminderReceiver.kt). -->
         <receiver android:name=".ReminderReceiver" android:exported="false" />

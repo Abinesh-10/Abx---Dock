@@ -34,6 +34,7 @@ public partial class App : Application
             await Media.Start();
             await Server.Start();
             Routines.Start();
+            Automations.Start();
         }
         catch (Exception ex)
         {
@@ -71,6 +72,7 @@ public partial class App : Application
                 case "island": ShowIsland(B()); return true;
                 case "autostart": Tray.SetAutoStartOn(B()); return true;
                 case "lockAway": Store.Update(d => d.pc.lockAway = B()); return true;
+                case "callOnAlarm": Store.Update(d => d.pc.callOnAlarm = B()); return true;
                 case "clipboard": Store.Update(d => d.pc.clipboard = B()); return true;
                 case "clipHistory": Store.Update(d => d.pc.clipHistory = B()); if (!B()) Clip.Clear(); return true;
                 case "music": case "calendar": case "mirror": case "stats": case "hud": case "notify": case "fullscreen": case "todo": case "size":
