@@ -66,7 +66,7 @@ const ROUTE = { wifi: 'Wi-Fi', tailscale: 'Tailscale', usb: 'USB cable' };
 
 // ------------------------------------------------------------------ state
 const S = { st: null, clip: [], files: [], todos: [], phone: null, conn: null, ai: null, cals: [], auto: null, wol: null, fail: 0 };
-const view = { rename: '', pair: { open: false, addr: '', code: '', connect: '', msg: '' }, auto: { when: 'phone-in', whenValue: '', days: 'daily', act: 'notify', actValue: '', name: '' }, clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
+const view = { dd: '', rename: '', pair: { open: false, addr: '', code: '', connect: '', msg: '' }, auto: { when: 'phone-in', whenValue: '', days: 'daily', act: 'notify', actValue: '', name: '' }, clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
 
 // ------------------------------------------------------------------ pages
 const pg = $('#pg');
@@ -279,16 +279,23 @@ function renderTodos() {
 
 // ------------------------------------------------------------------ Automations
 async function loadAuto() { S.auto = await api('hub/automations'); }
+const POWER = [{ id: 'balanced', label: 'Balanced' }, { id: 'power_saver', label: 'Power saver' }, { id: 'high_performance', label: 'High performance' }];
+const DAYS = [{ id: 'daily', label: 'Every day' }, { id: 'weekdays', label: 'Weekdays' }];
+function dd(key, list, cur, ph = 'Choose…') {
+  const item = list.find((o) => o.id === cur), open = view.dd === key;
+  return `<div class="dd keep ${open ? 'open' : ''}"><button type="button" class="field dd-b keep" data-dd="${key}" aria-haspopup="listbox" aria-expanded="${open}"><span class="${item ? '' : 'ph'}">${esc(item ? (item.label ?? item.name) : ph)}</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 4.5 3.5 3.5 3.5-3.5"/></svg></button>
+    ${open ? `<div class="dd-m" role="listbox">${list.map((o) => `<button type="button" role="option" class="dd-i ${o.id === cur ? 'sel' : ''}" data-ddk="${key}" data-ddv="${esc(o.id)}">${esc(o.label ?? o.name)}${o.id === cur ? ic('check') : ''}</button>`).join('')}</div>` : ''}</div>`;
+}
 const opt = (list, cur) => list.map((o) => `<option value="${esc(o.id)}" ${o.id === cur ? 'selected' : ''}>${esc(o.label ?? o.name)}</option>`).join('');
 function valueField(kind, role, v, A) {
   const key = role === 'when' ? 'whenValue' : 'actValue';
   const t = (role === 'when' ? A.triggers : A.actions).find((x) => x.id === kind)?.value;
   if (t === 'percent') return `<input class="field keep" data-av="${key}" type="number" min="0" max="100" placeholder="%" value="${esc(v)}" style="width:86px">`;
-  if (t === 'time') return `<input class="field keep" data-av="${key}" type="time" value="${esc(v)}" style="width:120px">${`<select class="field keep" data-av="days"><option value="daily" ${view.auto.days === 'daily' ? 'selected' : ''}>Every day</option><option value="weekdays" ${view.auto.days === 'weekdays' ? 'selected' : ''}>Weekdays</option></select>`}`;
+  if (t === 'time') return `<input class="field keep" data-av="${key}" type="time" value="${esc(v)}" style="width:120px">${dd('days', DAYS, view.auto.days)}`;
   if (t === 'text') return `<input class="field keep grow" data-av="${key}" type="text" placeholder="${kind === 'call' ? 'What should it say?' : 'Message'}" value="${esc(v)}" maxlength="160">`;
-  if (t === 'power') return `<select class="field keep" data-av="${key}">${['balanced', 'power_saver', 'high_performance'].map((m) => `<option value="${m}" ${v === m ? 'selected' : ''}>${{ balanced: 'Balanced', power_saver: 'Power saver', high_performance: 'High performance' }[m]}</option>`).join('')}</select>`;
-  if (t === 'routine') return A.routines.length ? `<select class="field keep" data-av="${key}"><option value="">Choose…</option>${opt(A.routines, v)}</select>` : '<span class="hint">No routines yet</span>';
-  if (t === 'app') return `<select class="field keep" data-av="${key}"><option value="">Choose…</option>${opt(A.apps, v)}</select>`;
+  if (t === 'power') return dd(key, POWER, v || 'balanced');
+  if (t === 'routine') return A.routines.length ? dd(key, A.routines, v, 'Choose a routine') : '<span class="hint">No routines yet</span>';
+  if (t === 'app') return dd(key, A.apps, v, 'Choose an app');
   return '';
 }
 function renderAuto() {
@@ -303,9 +310,9 @@ function renderAuto() {
   };
   const rows = A.list.map((a) => `<div class="row static arule" data-id="${esc(a.id)}"><div class="rt"><b>${esc(a.name)}</b><small>${esc(detail(a))}${a.last ? ` · last ${ago(a.last)}` : ''}</small></div><button class="btn ghost sm" data-act="auto-test" data-id="${esc(a.id)}">Try</button><button class="ib red" data-act="auto-del" data-id="${esc(a.id)}" title="Delete" aria-label="Delete">${ic('trash')}</button><button class="sw" role="switch" aria-checked="${a.on}" aria-label="On"></button></div>`).join('');
   const empty = `<div class="empty">${emo('26a1')}<b>Nothing automated yet</b><span>Pick what should trigger it and what to do, like “when my phone starts charging, switch to dark mode”.</span></div>`;
-  return `<div class="wrap"><div class="card group"><h2>New automation</h2>
-    <div class="pad-row keep"><div class="arow"><span class="al">When</span><select class="field keep" data-av="when">${opt(A.triggers, v.when)}</select>${valueField(v.when, 'when', v.whenValue, A)}</div>
-    <div class="arow"><span class="al">Then</span><select class="field keep" data-av="act">${opt(A.actions, v.act)}</select>${valueField(v.act, 'act', v.actValue, A)}</div>
+  return `<div class="wrap"><div class="card group vis"><h2>New automation</h2>
+    <div class="pad-row keep"><div class="arow"><span class="al">When</span>${dd('when', A.triggers, v.when)}${valueField(v.when, 'when', v.whenValue, A)}</div>
+    <div class="arow"><span class="al">Then</span>${dd('act', A.actions, v.act)}${valueField(v.act, 'act', v.actValue, A)}</div>
     <div class="line"><input class="field keep" data-av="name" placeholder="Name it (optional)" value="${esc(v.name)}" maxlength="40"><button class="btn primary" data-act="auto-add">Add</button></div></div></div>
     ${A.list.length ? `<div class="card group" style="margin-top:18px"><h2>Your automations</h2>${rows}</div>` : empty}</div>`;
 }
@@ -370,6 +377,15 @@ document.addEventListener('click', async (e) => {
     try { await api('todo/act', { id, a: tb, min: 10 }); } catch { toast('Couldn’t do that'); }
     await loadTodos(); paint(true); if (tb === 'snooze') toast('Snoozed for 10 minutes'); return;
   }
+  const ddi = t.closest('.dd-i');
+  if (ddi) {
+    const k = ddi.dataset.ddk, v = ddi.dataset.ddv; view.dd = ''; view.auto[k] = v;
+    if (k === 'when') view.auto.whenValue = ''; if (k === 'act') view.auto.actValue = '';
+    return paint(true);
+  }
+  const ddb = t.closest('.dd-b');
+  if (ddb) { view.dd = view.dd === ddb.dataset.dd ? '' : ddb.dataset.dd; return paint(true); }
+  if (view.dd && !t.closest('.dd')) { view.dd = ''; paint(true); }
   const ar = t.closest('.arule .sw'); if (ar) { const id = ar.closest('.arule').dataset.id; S.auto = await api('hub/automations', { a: 'toggle', id, on: ar.getAttribute('aria-checked') !== 'true' }); return paint(true); }
   const sz = t.closest('#size button'); if (sz) return setPref('size', sz.dataset.v);
   const ai = t.closest('#aiIdle button'); if (ai) { S.ai = await api('hub/ai', { idle: +ai.dataset.m }); return paint(true); }
@@ -474,6 +490,7 @@ document.addEventListener('submit', async (e) => {
   toast(due ? 'Added. It will warn you as the time gets close' : 'Added');
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && view.dd) { view.dd = ''; paint(true); }
   if (e.key === 'Enter' && e.target.id === 'calUrl') { e.preventDefault(); action('cal-add'); }
   if (e.key === 'Enter' && e.target.id === 'nick') { e.preventDefault(); action('rename', { dataset: { dev: view.rename } }); }
 });
