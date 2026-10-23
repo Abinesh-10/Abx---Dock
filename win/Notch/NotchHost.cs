@@ -50,7 +50,8 @@ public sealed class NotchHost : IDisposable
         CreateWindow();
         poll = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(16) };
         int n = 0;
-        poll.Tick += (_, _) => { UpdateClickThrough(); if (++n % 60 == 0) { FullscreenCheck(); KeepOnTop(); } };
+        poll.Tick += (_, _) => { UpdateClickThrough(); if (++n % 60 == 0) { FullscreenCheck(); KeepOnTop(); }
+            if (n % 3750 == 0) _ = web?.ExecuteScriptAsync("window.__heal && window.__heal(true)"); };
         _ = InitAsync();
     }
 
@@ -73,7 +74,10 @@ public sealed class NotchHost : IDisposable
         SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
         Place();
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => ui.InvokeAsync(() => { Place(); Resize(); });
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => ui.InvokeAsync(() => { Place(); Resize(); Heal(); });
+        // after unlocking or waking, the GPU may have dropped the island's picture: put the window back and make the page repaint
+        Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) => { if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock or Microsoft.Win32.SessionSwitchReason.ConsoleConnect or Microsoft.Win32.SessionSwitchReason.RemoteConnect) ui.InvokeAsync(async () => { await System.Threading.Tasks.Task.Delay(800); Place(); Resize(); Heal(); }); };
+        Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == Microsoft.Win32.PowerModes.Resume) ui.InvokeAsync(async () => { await System.Threading.Tasks.Task.Delay(1500); Place(); Resize(); Heal(); }); };
     }
 
     /// <summary>Top-centre of the primary monitor, flush with its top edge.</summary>
@@ -88,6 +92,13 @@ public sealed class NotchHost : IDisposable
         left = mi.rcMonitor.L + (mi.rcMonitor.R - mi.rcMonitor.L - widthPx) / 2;
         top = mi.rcMonitor.T;
         SetWindowPos(hwnd, HWND_TOPMOST, left, top, widthPx, heightPx, SWP_NOACTIVATE);
+    }
+
+    /// <summary>Makes the page reset its scroll and repaint (and re-shows the surface), curing a blank or shifted island.</summary>
+    void Heal()
+    {
+        if (ctl == null || web == null) return;
+        try { ctl.IsVisible = false; ctl.IsVisible = true; _ = web.ExecuteScriptAsync("window.__heal && window.__heal()"); } catch { }
     }
 
     void Resize()
@@ -152,6 +163,8 @@ public sealed class NotchHost : IDisposable
             }
             catch { }
         };
+        // if the browser process dies or the renderer hangs, the island comes back by itself
+        web.ProcessFailed += (_, e) => ui.InvokeAsync(() => { try { web.Reload(); } catch { } });
         web.Navigate("https://abx.local/island/index.html");
         // Drag-and-drop needs OLE on this thread (not just COM); without it Windows refuses the drop target.
         OleInitialize(IntPtr.Zero);

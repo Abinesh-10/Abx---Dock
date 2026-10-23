@@ -6,6 +6,21 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const post = (m) => window.chrome?.webview?.postMessage(m);
 const root = document.documentElement, notch = $('#notch');
 const SURFACE_W = 860, EAR = 7;
+
+// The page must never be scrolled: focusing a field or dropping a file can nudge an overflow:hidden box, which pushes the whole
+// island up out of its window. Anything that scrolls by itself is put back at once, and the host can ask for a repaint after
+// the screen locks, sleeps or changes (the GPU can drop the island's text and emoji then).
+const NO_SCROLL = 'html, body, #notch, #notch .body, .v';
+document.addEventListener('scroll', (e) => {
+  const t = e.target === document ? document.scrollingElement : e.target;
+  if (t && t.matches?.(NO_SCROLL) && (t.scrollTop || t.scrollLeft)) { t.scrollTop = 0; t.scrollLeft = 0; }
+}, true);
+window.__heal = (quiet) => {
+  for (const el of document.querySelectorAll(NO_SCROLL)) { el.scrollTop = 0; el.scrollLeft = 0; }
+  const n = document.getElementById('notch');
+  if (n && !quiet) { n.style.display = 'none'; void n.offsetHeight; n.style.display = ''; }
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) window.__heal(); });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // ------------------------------------------------------------------ state
@@ -768,7 +783,7 @@ function startReply(id) {
   $('.v-toast').classList.add('replying');
   refresh();
   post({ t: 'kbd', on: true });
-  setTimeout(() => $('.t-in').focus(), 60);
+  setTimeout(() => $('.t-in').focus({ preventScroll: true }), 60);
 }
 function endReply() {
   if (!replying) return;
@@ -813,7 +828,7 @@ $('.ib-list').addEventListener('click', (e) => {
     $('.ib-to').textContent = n.title;
     $('.ib-form').hidden = false;
     post({ t: 'kbd', on: true });
-    setTimeout(() => $('.ib-in').focus(), 60);
+    setTimeout(() => $('.ib-in').focus({ preventScroll: true }), 60);
   }
 });
 function closeIbReply() { if (ibTarget == null) return; ibTarget = null; $('.ib-form').hidden = true; $('.ib-in').value = ''; post({ t: 'kbd', on: false }); }
@@ -1197,7 +1212,7 @@ tdList.addEventListener('dblclick', (e) => {
   ed.className = 'td-e'; ed.value = t.text; ed.maxLength = 200;
   $('.td-t', row).replaceWith(ed);
   post({ t: 'kbd', on: true });
-  setTimeout(() => { ed.focus(); ed.select(); }, 60);
+  setTimeout(() => { ed.focus({ preventScroll: true }); ed.select(); }, 60);
   const done = (save) => {
     if (save && ed.value.trim()) { t.text = ed.value.trim().slice(0, 200); saveTodos(); }
     renderTodos();
