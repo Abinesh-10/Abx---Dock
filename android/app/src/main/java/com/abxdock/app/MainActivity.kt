@@ -281,7 +281,9 @@ class MainActivity : Activity() {
         })
         r.startListening(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)            // answer soon after you stop talking
+            .putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L))
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
@@ -302,7 +304,14 @@ class MainActivity : Activity() {
         if (tts == null) {
             tts = android.speech.tts.TextToSpeech(this) { st ->
                 ttsReady = st == android.speech.tts.TextToSpeech.SUCCESS
-                if (!ttsReady) { js("window.onSpokenDone && window.onSpokenDone()"); return@TextToSpeech }
+                if (ttsReady) {
+                    val t = tts!!
+                    var r = t.setLanguage(java.util.Locale.getDefault())
+                    if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) r = t.setLanguage(java.util.Locale.US)
+                    if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) ttsReady = false
+                    t.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                }
+                if (!ttsReady) { tts = null; js("window.onVoiceError && window.onVoiceError('This phone has no speech voice. Install or enable Speech Services by Google in Settings, then try again.')"); return@TextToSpeech }
                 tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                     private fun one() = runOnUiThread { if (spoken > 0 && --spoken == 0) js("window.onSpokenDone && window.onSpokenDone()") }
                     override fun onStart(id: String?) {}
@@ -313,6 +322,12 @@ class MainActivity : Activity() {
             }
         }
         if (ttsReady) say(text) else ttsWait.add(text)
+    }
+    /** A call you can't hear is worse than none: make sure the media volume is at least half. */
+    fun audible() {
+        val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        if (am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) < max / 2) runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, max / 2, 0) }
     }
     fun stopSpeak() = runOnUiThread { ttsWait.clear(); spoken = 0; tts?.stop() }
 
@@ -405,7 +420,7 @@ class Bridge(private val a: MainActivity) {
     }
 
     /** The assistant's voice: speak(text) queues it; window.onSpokenDone() when everything queued has been said. */
-    @JavascriptInterface fun speak(text: String) = a.speak(text)
+    @JavascriptInterface fun speak(text: String) { a.audible(); a.speak(text) }
     @JavascriptInterface fun stopSpeak() = a.stopSpeak()
     /** The message of a call the assistant just made to this phone (answered from the ringing screen), once; null when there is none. */
     @JavascriptInterface fun takeCall(): String? { val t = a.pendingCall; a.pendingCall = null; return t }

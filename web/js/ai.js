@@ -118,6 +118,7 @@ function listenNow() { if (!calling) return; mood('Listening', 'listen'); native
 export function startCall(opening) {
   if (calling || !native?.speak || !native?.listen) return;
   calling = true; cHist = []; cDeaf = 0; cStream = false; cDone = false;
+  api('ai/warm', {}).catch(() => {});                      // load the model now, so the first answer isn't a cold start
   callUi.hidden = false; document.body.classList.add('in-call'); callCap.textContent = '';
   const first = opening || 'Hi, I’m here. What do you need?';
   cHist.push({ role: 'assistant', content: first });
@@ -125,15 +126,16 @@ export function startCall(opening) {
   if (!say(first)) listenNow();
 }
 
-export function endCall(note) {
+export function endCall(note, hold) {
   if (!calling) return;
   calling = false;
   try { native.stopSpeak(); } catch {}
   if (cCtl) cCtl.abort();
   mood(note || 'Call ended', '');
-  setTimeout(() => { if (!calling) { callUi.hidden = true; document.body.classList.remove('in-call'); } }, note ? 1400 : 500);
+  setTimeout(() => { if (!calling) { callUi.hidden = true; document.body.classList.remove('in-call'); } }, hold || (note ? 1400 : 500));
 }
 
+window.onVoiceError = (msg) => { if (calling) { callCap.textContent = msg; endCall('No voice on this phone', 6000); } };
 window.onSpokenDone = () => { cDone = true; if (calling && !cStream) listenNow(); };
 
 function heard(r) {

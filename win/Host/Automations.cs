@@ -126,7 +126,7 @@ public static class Automations
             switch (a.act)
             {
                 case "notify": PhoneHub.Broadcast(new { a = "say", title = string.IsNullOrWhiteSpace(a.name) ? "AbxDock" : a.name, text = v == "" ? a.name : v }); msg = "Sent to your phone"; break;
-                case "call": PhoneHub.Broadcast(new { a = "call-me", text = v == "" ? a.name : v }); msg = "Calling your phone"; break;
+                case "call": _ = Ai.Warm(); PhoneHub.Broadcast(new { a = "call-me", text = v == "" ? a.name : v }); msg = "Calling your phone"; break;
                 case "ring": PhoneHub.Broadcast(new { a = "find" }); msg = "Ringing your phone"; break;
                 case "lock": Native.Lock(); msg = "Locked"; break;
                 case "dark": msg = PcControl.SetDarkMode(true); break;

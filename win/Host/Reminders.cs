@@ -136,7 +136,7 @@ public static class Reminders
                 bool again = DateTime.UtcNow - v.lastRing > TimeSpan.FromSeconds(7) && age < TimeSpan.FromSeconds(90) && Game.Name == "";
                 if (v.rings == 0 || again) { Chime.Play(); Active[id] = (v.info, v.started, DateTime.UtcNow, v.rings + 1); }
                 if (Store.D.pc.callOnAlarm && age > TimeSpan.FromSeconds(45) && Called.Add(id))
-                    PhoneHub.Broadcast(new { a = "call-me", text = "Reminder: " + v.info.text, id });
+                { _ = Ai.Warm(); PhoneHub.Broadcast(new { a = "call-me", text = "Reminder: " + v.info.text, id }); }
             }
         }
     }

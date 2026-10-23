@@ -265,6 +265,7 @@ public static partial class Server
             case "/api/hub/callme" when post:
                 {
                     var b = await Body(ctx);
+                    _ = Ai.Warm();
                     PhoneHub.BroadcastTo(S(b, "dev") ?? "", new { a = "call-me", text = string.IsNullOrWhiteSpace(S(b, "text")) ? "Hi, this is your AbxDock assistant. Just checking that calls work." : S(b, "text") });
                     await Reply(ctx, 200, new { });
                     return;

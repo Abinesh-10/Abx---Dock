@@ -34,6 +34,23 @@ public static class Ai
         catch { return (false, Array.Empty<string>()); }
     }
 
+    /// <summary>Starts Ollama if needed and loads the model into memory, so the first spoken answer isn't a cold start (about 9 s versus 1.5 s).</summary>
+    public static async Task Warm()
+    {
+        AiRuntime.Busy(true);
+        try
+        {
+            var (up, models) = await Status();
+            if (!up) { if (AiRuntime.Exe() == "" || !await AiRuntime.Ensure(CancellationToken.None)) return; (up, models) = await Status(); }
+            var model = Pick(models, null);
+            if (model == null) return;
+            using var req = new HttpRequestMessage(HttpMethod.Post, Ollama + "/api/generate") { Content = new StringContent(new JsonObject { ["model"] = model, ["keep_alive"] = "10m" }.ToJsonString(), Encoding.UTF8, "application/json") };
+            using var res = await Http.SendAsync(req);
+        }
+        catch { }
+        finally { AiRuntime.Busy(false); }
+    }
+
     /// <summary>Downloads a model, reporting percent; returns an error text, or null on success.</summary>
     public static async Task<string> Pull(string name, Action<int> progress)
     {
@@ -128,7 +145,8 @@ public static class Ai
         if (model == null) { await Emit(new { t = "error", s = "The assistant has no model yet. Open AbxHub → Settings → Assistant and press Set up." }); return; }
         await Emit(new { t = "model", s = model });
 
-        var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = Prompt(body.TryGetProperty("voice", out var vv) && vv.ValueKind == System.Text.Json.JsonValueKind.True) } };
+        bool voice = body.TryGetProperty("voice", out var vv) && vv.ValueKind == System.Text.Json.JsonValueKind.True;
+        var messages = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = Prompt(voice) } };
         if (body.TryGetProperty("messages", out var hist) && hist.ValueKind == JsonValueKind.Array)
             foreach (var m in hist.EnumerateArray().TakeLast(20))
             {
@@ -139,7 +157,8 @@ public static class Ai
 
         for (int round = 0; round < 4; round++)                       // a few tool rounds, then a final answer
         {
-            var req = new JsonObject { ["model"] = model, ["messages"] = messages.DeepClone(), ["tools"] = Tools.DeepClone(), ["stream"] = true, ["keep_alive"] = "2m" };
+            var req = new JsonObject { ["model"] = model, ["messages"] = messages.DeepClone(), ["tools"] = Tools.DeepClone(), ["stream"] = true, ["keep_alive"] = voice ? "10m" : "2m" };
+            if (voice) req["options"] = new JsonObject { ["num_predict"] = 160 };                     // a spoken answer is short
             using var msg = new HttpRequestMessage(HttpMethod.Post, Ollama + "/api/chat") { Content = new StringContent(req.ToJsonString(), Encoding.UTF8, "application/json") };
             using var res = await Http.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!res.IsSuccessStatusCode) { await Emit(new { t = "error", s = $"Ollama: {(int)res.StatusCode}" }); return; }
@@ -254,7 +273,7 @@ public static class Ai
                 case "open_settings": { var r = PcControl.OpenSettings(S("page")); return (r, r.StartsWith("Opened") ? r : null); }
                 case "add_todo": { var r = PcControl.AddTodo(S("text"), S("when")); return (r, r); }
                 case "find_phone": PhoneHub.Broadcast(new { a = "find" }); return ("Ringing the phone.", "Ringing your phone");
-                case "call_me": PhoneHub.Broadcast(new { a = "call-me", text = S("message") }); return ("Calling the phone.", "Calling your phone");
+                case "call_me": _ = Warm(); PhoneHub.Broadcast(new { a = "call-me", text = S("message") }); return ("Calling the phone.", "Calling your phone");
                 case "lock_pc":
                     Native.Lock();
                     return ("Locked.", "Locked the PC");

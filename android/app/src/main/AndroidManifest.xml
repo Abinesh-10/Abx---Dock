@@ -31,6 +31,8 @@
     <!-- Android 11+: lets the app see the phone's speech recogniser (for voice in the AI view). -->
     <queries>
         <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <!-- ... and the phone's text-to-speech voice (the assistant's spoken replies). Without this Android says there is none. -->
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <!-- the phone's apps, so the PC can list and open them -->
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
     </queries>

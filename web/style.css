@@ -1033,3 +1033,28 @@ input[type="range"] { width: 170px; accent-color: var(--accent); }
 /* tablets: wider reading column for the assistant and Setup */
 body.tablet .ai { max-width: 860px; margin-inline: auto; width: 100%; }
 body.tablet .callui .call-cap { font-size: 22px; }
+
+/* Standby upright: everything is sized to the width, stacked and centred (the landscape rules above are sized to the height) */
+@media (max-aspect-ratio: 1/1) {
+  .sb-widgets.cal { flex-direction: column; align-items: center; justify-content: center; gap: 8vh; padding: 9vh 9vw; }
+  .sb-widgets.cal .sb-clockcard { flex: none; width: 100%; align-items: center; text-align: center; }
+  .sb-widgets.cal .sb-time.sm { font-size: min(30vw, 18vh); }
+  .sb-widgets.cal .sb-clockcard .sb-date { margin-top: 1.6vh; text-align: center; font-size: clamp(10px, 3vw, 16px); }
+  #standby .sb-widgets.cal .sb-widget { width: 100%; max-width: 520px; }
+  .sb-quote { padding-left: 5.5vw; }
+  .q-mark { left: 5.5vw; top: -3.2vh; font-size: clamp(40px, 15vw, 80px); }
+  .sb-quote blockquote { padding-top: 5.4vh; font-size: clamp(20px, 6.6vw, 34px); }
+  .sb-quote figcaption { margin-top: 2.6vh; font-size: clamp(10px, 2.8vw, 13px); }
+  .sb-widgets.song { gap: 4vh; padding: 8vh 7vw; }
+  .sb-widgets.song .sb-time.sm { font-size: min(32vw, 20vh); }
+  .sb-widgets.song .sb-widget { width: 86vw; }
+  .np-t { font-size: clamp(18px, 6vw, 30px); } .np-a { font-size: clamp(13px, 3.8vw, 18px); }
+  .sb-widgets.lyrics { padding: 14vh 6vw 8vh; }
+  .sb-widgets.lyrics .sb-clockcard { top: 5vh; left: 6vw; }
+  .sb-widgets.lyrics .sb-time.sm { font-size: clamp(26px, 11vw, 52px); }
+  .sb-widgets.lyrics .sb-widget, #standby.minl .sb-widgets.lyrics .sb-widget { width: 88vw; }
+  .lyr { font-size: clamp(20px, 7vw, 40px); height: 9.4em; }
+  #standby.minl .lyr { font-size: clamp(22px, 8.4vw, 46px); }
+  .lyr-song { margin-top: 4vh; } .lyr-song b { max-width: 55%; } .lyr-song span { max-width: 40%; }
+  .lyr-prog .bar { width: 38vw; }
+}
