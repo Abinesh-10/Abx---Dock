@@ -399,26 +399,27 @@ img { -webkit-user-drag: none; }
 .p-inbox.has .ib-empty { display: none; }
 
 /* settings: a grid of glowing tiles (tap to switch), and three quiet cards beside it */
-.p-settings { display: grid; grid-template-columns: 328px 1fr; gap: 22px; align-content: start; }
+.p-settings { display: grid; grid-template-columns: 1fr 236px; gap: 26px; align-content: start; }
+.set-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.p-settings h4 { margin: 0 0 6px; font-size: 10px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: rgba(235, 235, 245, .36); }
 .tiles-set { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.stile { position: relative; height: 78px; border-radius: 18px; padding: 12px 0 11px 13px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; overflow: hidden;
-  background: rgba(255, 255, 255, .06); transition: background .25s, transform .25s var(--spring); }
-.stile img { width: 24px; height: 24px; flex: none; filter: grayscale(1); opacity: .5; transition: opacity .25s, filter .25s; }
-.stile .tl { display: flex; flex-direction: column; align-items: flex-start; align-self: flex-start; line-height: 1.1; min-width: 0; max-width: 100%; }
-.stile b { font-size: 11.5px; font-weight: 650; color: rgba(235, 235, 245, .62); transition: color .25s; white-space: nowrap; }
-.stile em { display: none; }
-.stile:hover:not(.on) { background: rgba(255, 255, 255, .09); }
+.stile { position: relative; height: 62px; border-radius: 14px; padding: 10px 0 9px 11px; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; text-align: left; overflow: hidden;
+  background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); transition: background .25s, box-shadow .25s, transform .25s var(--spring); }
+.stile img { width: 22px; height: 22px; flex: none; filter: grayscale(1); opacity: .45; transition: opacity .25s, filter .25s; }
+.stile b { font-size: 11.5px; font-weight: 600; line-height: 1; color: rgba(235, 235, 245, .55); white-space: nowrap; transition: color .25s; }
+.stile .dot { position: absolute; top: 10px; right: 10px; width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, .14); transition: background .25s, box-shadow .25s; }
+.stile:hover:not(.on) { background: rgba(255, 255, 255, .08); }
 .stile:active { transform: scale(.96); }
-.stile.on { background: #f2f2f7; }
+.stile.on { background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
 .stile.on img { filter: none; opacity: 1; }
-.stile.on b { color: #000; }
-.set-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.side-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 16px; background: rgba(255, 255, 255, .06); }
-.side-l { margin-right: auto; font-size: 12.5px; font-weight: 650; }
+.stile.on b { color: #fff; }
+.stile.on .dot { background: #30d158; box-shadow: 0 0 8px rgba(48, 209, 88, .7); }
+.set-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.side-row { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 12px; border-radius: 12px; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); }
+.side-l { margin-right: auto; font-size: 12px; font-weight: 600; }
 .side-t { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.2; }
-.side-t b { font-size: 12.5px; font-weight: 650; }
-.side-t small { font-size: 10.5px; font-weight: 500; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.side-row img { width: 24px; height: 24px; flex: none; }
+.side-t b { font-size: 12px; font-weight: 600; }
+.side-t small { font-size: 10px; font-weight: 500; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side-row .link { flex: none; font-size: 11.5px; }
 .side-row .link[hidden] { display: none; }
 .side-note { font-size: 10.5px; color: #ff9f0a; padding-left: 4px; }

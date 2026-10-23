@@ -170,20 +170,25 @@
       </div>
 
       <div class="pane p-settings">
-        <div class="tiles-set">
-        <button class="stile" data-k="music" style="--c:#ff375f"><img src="emoji/1f3b5.png" alt="" draggable="false"><span class="tl"><b>Music</b><em>Off</em></span></button>
-        <button class="stile" data-k="calendar" style="--c:#ff9f0a"><img src="emoji/1f5d3.png" alt="" draggable="false"><span class="tl"><b>Calendar</b><em>Off</em></span></button>
-        <button class="stile" data-k="mirror" style="--c:#64d2ff"><img src="emoji/1fa9e.png" alt="" draggable="false"><span class="tl"><b>Mirror</b><em>Off</em></span></button>
-        <button class="stile" data-k="stats" style="--c:#30d158"><img src="emoji/1f4ca.png" alt="" draggable="false"><span class="tl"><b>Stats</b><em>Off</em></span></button>
-        <button class="stile" data-k="hud" style="--c:#0a84ff"><img src="emoji/1f50a.png" alt="" draggable="false"><span class="tl"><b>Volume</b><em>Off</em></span></button>
-        <button class="stile" data-k="notify" style="--c:#ffd60a"><img src="emoji/1f514.png" alt="" draggable="false"><span class="tl"><b>Alerts</b><em>Off</em></span></button>
-        <button class="stile" data-k="fullscreen" style="--c:#bf5af2"><img src="emoji/1f3ae.png" alt="" draggable="false"><span class="tl"><b>Fullscreen</b><em>Off</em></span></button>
-        <button class="stile" data-k="todo" style="--c:#ff6961"><img src="emoji/23f0.png" alt="" draggable="false"><span class="tl"><b>Reminders</b><em>Off</em></span></button>
+        <div class="set-main">
+          <div class="tgroup"><h4>Show on the island</h4><div class="tiles-set">
+            <button class="stile" data-k="music"><img src="emoji/1f3b5.png" alt="" draggable="false"><b>Music</b><i class="dot"></i></button>
+            <button class="stile" data-k="calendar"><img src="emoji/1f5d3.png" alt="" draggable="false"><b>Calendar</b><i class="dot"></i></button>
+            <button class="stile" data-k="mirror"><img src="emoji/1fa9e.png" alt="" draggable="false"><b>Mirror</b><i class="dot"></i></button>
+            <button class="stile" data-k="stats"><img src="emoji/1f4ca.png" alt="" draggable="false"><b>Stats</b><i class="dot"></i></button>
+          </div></div>
+          <div class="tgroup"><h4>Behaviour</h4><div class="tiles-set">
+            <button class="stile" data-k="hud"><img src="emoji/1f50a.png" alt="" draggable="false"><b>Volume</b><i class="dot"></i></button>
+            <button class="stile" data-k="notify"><img src="emoji/1f514.png" alt="" draggable="false"><b>Alerts</b><i class="dot"></i></button>
+            <button class="stile" data-k="fullscreen"><img src="emoji/1f3ae.png" alt="" draggable="false"><b>Fullscreen</b><i class="dot"></i></button>
+            <button class="stile" data-k="todo"><img src="emoji/23f0.png" alt="" draggable="false"><b>Reminders</b><i class="dot"></i></button>
+          </div></div>
         </div>
         <div class="set-side">
+          <h4>Options</h4>
           <div class="side-row"><span class="side-l">Size</span><span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span></div>
           <div class="side-row"><span class="side-t"><b>Calendar</b><small id="calState">Google or Outlook iCal link</small></span><button class="link" id="calPaste">Paste link</button><button class="link" id="calClear" hidden>Unlink</button></div>
-          <div class="side-row phone"><img src="emoji/1f4f1.png" alt="" draggable="false"><span class="side-t"><b>Phone</b><small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
+          <div class="side-row phone"><span class="side-t"><b>Phone</b><small id="phoneState">Not connected</small></span><button class="pill" id="pair">Pair</button></div>
           <small class="side-note" id="notifState"></small>
         </div>
       </div>

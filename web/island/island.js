@@ -142,6 +142,7 @@ notch.addEventListener('pointerenter', (e) => {
 });
 notch.addEventListener('pointerleave', () => {
   inside = false; clearTimeout(enterT); clearTimeout(fullT); expandToast(false);
+  if (replying) { watchReply(); return; }          // an open, empty reply field closes by itself once the pointer has gone
   if (toast && toast.until === Infinity && !toast.call) { toast.until = Date.now() + 1800; return; }
   if (notice && notice.until === Infinity) { notice.until = Date.now() + 2500; return; }
   leaveT = setTimeout(() => { if (!dragging && !scrubbing && !hudDrag && ibTarget == null && !todoTyping()) setOpen(false); }, 240);
@@ -750,7 +751,16 @@ swipeable($('.ib-list'), '.ib', (r) => foldRow(r, () => { const n = byId(r.datas
 swipeable($('.v-toast'), '.v-toast', () => { if (toast?.call) { toast = null; refresh(); return; } if (toast) { dismiss(toast.id); endReply(); toast = null; refresh(); } });
 
 // ---- replying: the notch takes the keyboard only while the field is open, then gives it straight back ----
-let replying = null;
+let replying = null, replyT = 0;
+// Left alone with nothing typed (the pointer away, or the field clicked out of), the reply closes and the banner goes.
+function watchReply() {
+  clearTimeout(replyT);
+  replyT = setTimeout(() => {
+    if (!replying || inside || $('.t-in').value.trim()) return;
+    endReply(); toast = null; refresh();
+  }, 2200);
+}
+$('.t-in').addEventListener('blur', () => setTimeout(() => { if (replying && !inside) watchReply(); }, 250));
 function startReply(id) {
   expandToast(false);
   replying = id;
@@ -897,7 +907,7 @@ function onPrefs(p) {
   S.prefs = { ...S.prefs, ...p };
   const P = S.prefs;
   $$('#size button').forEach((b) => b.classList.toggle('on', b.dataset.s === P.size));
-  $$('.stile').forEach((b) => { const on = !!P[b.dataset.k]; b.classList.toggle('on', on); $('em', b).textContent = on ? 'On' : 'Off'; });
+  $$('.stile').forEach((b) => { const on = !!P[b.dataset.k]; b.classList.toggle('on', on); });
   $('.p-nook').classList.toggle('no-music', !P.music);
   $('.p-nook').classList.toggle('no-cal', !P.calendar);
   $('.p-nook').classList.toggle('no-mirror', !P.mirror);
