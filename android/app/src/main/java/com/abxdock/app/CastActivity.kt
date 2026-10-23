@@ -16,7 +16,9 @@ class CastActivity : Activity() {
         if (PcLink.pc(this) == null) { Toast.makeText(this, "Pair with your PC first", Toast.LENGTH_SHORT).show(); finish(); return }
         if (CastService.live != null) { CastService.live?.shutdown(); Toast.makeText(this, "Stopped mirroring", Toast.LENGTH_SHORT).show(); finish(); return }
         val mpm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        @Suppress("DEPRECATION") startActivityForResult(mpm.createScreenCaptureIntent(), 77)
+        // Android 14+ would otherwise default to "share one app"; a mirror of the whole screen is what the PC shows
+        val ask = if (android.os.Build.VERSION.SDK_INT >= 34) mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) else mpm.createScreenCaptureIntent()
+        @Suppress("DEPRECATION") startActivityForResult(ask, 77)
     }
 
     @Deprecated("Deprecated in Java")
