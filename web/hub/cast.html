@@ -28,14 +28,17 @@
   .bar .t { flex: 1; min-width: 0; font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bar .t small { color: #8e8d88; font-weight: 450; margin-left: 8px; font-variant-numeric: tabular-nums; }
   .bar .btn { height: 30px; padding: 0 13px; font-size: 12.5px; background: rgba(255, 255, 255, .14); }
-  body:not(.show) { cursor: none; }
+  body:not(.show):not(.ctl) { cursor: none; }
+  .nav { display: none; gap: 6px; } body.ctl .nav { display: flex; }
+  .btn.on { background: #f2f1ec !important; color: #0b0b0a; }
+  body.ctl canvas { cursor: pointer; touch-action: none; }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
 <div id="stage"><canvas id="v"></canvas></div>
 <div class="wait idle" id="wait"><div class="ring"></div><b id="wt">Waiting for your phone</b><span id="ws">On the phone, pull down the shade and tap “Mirror to PC”, or tap the notification AbxDock shows there.</span><button class="btn primary" id="ask">Ask my phone</button></div>
-<div class="bar"><div class="t" id="title">Phone<small id="info"></small></div><button class="btn" id="fs">Full screen</button><button class="btn" id="stop">Stop</button></div>
+<div class="bar"><div class="t" id="title">Phone<small id="info"></small></div><span class="nav" id="nav"><button class="btn" data-key="4" title="Back">Back</button><button class="btn" data-key="3" title="Home">Home</button><button class="btn" data-key="187" title="Recent apps">Recents</button></span><button class="btn" id="ctl" title="Click and drag to use the phone from here">Control</button><button class="btn" id="fs">Full screen</button><button class="btn" id="stop">Stop</button></div>
 <script>
 'use strict';
 const TOKEN = window.ABX?.token || '';
@@ -107,7 +110,33 @@ $('#ask').onclick = () => { api('start'); say('Waiting for your phone', 'Tap the
 $('#stop').onclick = () => { api('stop'); };
 $('#fs').onclick = () => { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); };
 document.addEventListener('fullscreenchange', () => { $('#fs').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
-document.addEventListener('dblclick', () => $('#fs').click());
+document.addEventListener('dblclick', () => { if (!document.body.classList.contains('ctl')) $('#fs').click(); });
+
+// ---- using the phone from here: a click is a tap, a drag is a swipe, the wheel scrolls (sent over adb; see PhoneInput.cs) ----
+const send = (o) => fetch('/api/hub/phoneinput', { method: 'POST', headers: { 'x-token': TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ ...o, land: cv.width > cv.height }) })
+  .then((r) => { if (r.status === 409) { $('#info').textContent = ' · plug the phone in once, or pair it wirelessly, to control it'; } }).catch(() => {});
+const norm = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
+let down = null;
+cv.addEventListener('pointerdown', (e) => { if (!document.body.classList.contains('ctl')) return; cv.setPointerCapture(e.pointerId); down = { at: performance.now(), p: norm(e), px: [e.clientX, e.clientY] }; });
+cv.addEventListener('pointerup', (e) => {
+  if (!down) return;
+  const [x, y] = down.p, [x2, y2] = norm(e), ms = Math.round(performance.now() - down.at);
+  const moved = Math.hypot(e.clientX - down.px[0], e.clientY - down.px[1]);
+  down = null;
+  if (moved < 8) send(ms > 450 ? { k: 'swipe', x, y, x2: x, y2: y, ms: 700 } : { k: 'tap', x, y });         // a long press holds in place
+  else send({ k: 'swipe', x, y, x2, y2, ms: Math.min(900, Math.max(80, ms)) });
+});
+cv.addEventListener('pointercancel', () => { down = null; });
+let wheelAt = 0;
+cv.addEventListener('wheel', (e) => {
+  if (!document.body.classList.contains('ctl')) return;
+  e.preventDefault();
+  if (Date.now() - wheelAt < 260) return; wheelAt = Date.now();
+  const [x, y] = norm(e), d = Math.sign(e.deltaY) * 0.22;                                                   // scrolling down drags the content up
+  send({ k: 'swipe', x, y, x2: x, y2: Math.min(0.98, Math.max(0.02, y - d)), ms: 220 });
+}, { passive: false });
+$('#ctl').onclick = () => { const on = document.body.classList.toggle('ctl'); $('#ctl').classList.toggle('on', on); if (on) wake(); };
+$('#nav').onclick = (e) => { const b = e.target.closest('[data-key]'); if (b) send({ k: 'key', code: +b.dataset.key }); };
 const wake = () => { document.body.classList.add('show'); lastMove = Date.now(); };
 addEventListener('pointermove', wake); addEventListener('pointerdown', wake);
 setInterval(() => { if (Date.now() - lastMove > 2600) document.body.classList.remove('show'); fps = frames; frames = 0; if (shown) $('#info').textContent = `${cv.width}×${cv.height} · ${fps} fps`; }, 1000);

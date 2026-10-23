@@ -72,6 +72,7 @@ class MainActivity : Activity() {
 
     // ---- the assistant's call: answering it from the ringing screen or the notification lands here with the message ----
     @Volatile var pendingCall: String? = null
+    @Volatile var inCall = false
     private fun takeCallFrom(i: android.content.Intent?) {
         if (i?.action != "com.abxdock.CALL") return
         pendingCall = i.getStringExtra("callText") ?: ""
@@ -99,7 +100,8 @@ class MainActivity : Activity() {
             val found = Reach.find(pc) ?: return@thread
             val changed = WebBundle.sync(this, found)
             runOnUiThread {
-                if (shown.compareAndSet(false, true) || changed || moved(found)) open(found)
+                if (inCall) { shown.set(true); adopt(found) }                        // never reload the page under a call
+                else if (shown.compareAndSet(false, true) || changed || moved(found)) open(found)
                 else adopt(found)
             }
         }
@@ -119,6 +121,7 @@ class MainActivity : Activity() {
                 when {
                     current == null -> {}                       // the finder is showing: it does its own looking
                     found == null -> js("window.onRoute && window.onRoute(false)")
+                    inCall -> adopt(found)
                     changed || moved(found) -> open(found)
                     else -> { adopt(found); js("window.onRoute && window.onRoute(true)") }
                 }
@@ -271,7 +274,7 @@ class MainActivity : Activity() {
             override fun onResults(b: Bundle) {
                 speech(JSONObject().put("text", b.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""))
             }
-            override fun onError(error: Int) { speech(JSONObject().put("error", "Didn't catch that")) }
+            override fun onError(error: Int) { speech(JSONObject().put("error", if (error == 9) "Microphone permission is needed for voice" else "Didn't catch that").put("code", error)) }
             override fun onReadyForSpeech(p: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(v: Float) {}
@@ -327,6 +330,7 @@ class MainActivity : Activity() {
     fun audible() {
         val am = getSystemService(AUDIO_SERVICE) as android.media.AudioManager
         val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        runCatching { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0) }
         if (am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) < max / 2) runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, max / 2, 0) }
     }
     fun stopSpeak() = runOnUiThread { ttsWait.clear(); spoken = 0; tts?.stop() }
@@ -423,7 +427,10 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun speak(text: String) { a.audible(); a.speak(text) }
     @JavascriptInterface fun stopSpeak() = a.stopSpeak()
     /** The message of a call the assistant just made to this phone (answered from the ringing screen), once; null when there is none. */
-    @JavascriptInterface fun takeCall(): String? { val t = a.pendingCall; a.pendingCall = null; return t }
+    @JavascriptInterface fun takeCall(): String? = a.pendingCall
+    /** The page began a call (clears the pending message, and stops the page being reloaded under it) / the call ended. */
+    @JavascriptInterface fun callAccepted() { a.pendingCall = null; a.inCall = true }
+    @JavascriptInterface fun callEnded() { a.inCall = false }
     /** Wake-on-LAN: whether the PC's address is known, and sending the wake-up packet. */
     @JavascriptInterface fun wolKnown(): Boolean = Wake.known(a)
     @JavascriptInterface fun wakePc(): Boolean = Wake.send(a)

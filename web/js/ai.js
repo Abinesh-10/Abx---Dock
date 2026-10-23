@@ -105,19 +105,21 @@ const callUi = $('#callUi'), callState = $('#callState'), callCap = $('#callCap'
 const callBtn = $('#aiCall');
 let calling = false, cHist = [], cStream = false, cDone = false, cDeaf = 0, cCtl = null;
 
+const t0 = { at: 0 };
+const dg = (m) => api('diag', { call: m, ms: t0.at ? Math.round(performance.now() - t0.at) : 0 }).catch(() => {});   // a trail on the PC, so a bad call can be read afterwards
 const clean = (t) => t.replace(/\p{Extended_Pictographic}/gu, '').replace(/[*_`#>~]/g, '').replace(/\s+/g, ' ').trim();
 const mood = (label, cls) => { callState.textContent = label; callOrb.className = 'orb ' + cls; };
 
 function say(text) {
   const t = clean(text);
   if (!t) return false;
-  cDone = false; native.speak(t); return true;
+  cDone = false; dg('speak: ' + t.slice(0, 40)); native.speak(t); return true;
 }
-function listenNow() { if (!calling) return; mood('Listening', 'listen'); native.listen(); }
+function listenNow() { if (!calling) return; mood('Listening', 'listen'); t0.at = performance.now(); dg('listen'); native.listen(); }
 
 export function startCall(opening) {
   if (calling || !native?.speak || !native?.listen) return;
-  calling = true; cHist = []; cDeaf = 0; cStream = false; cDone = false;
+  calling = true; cHist = []; cDeaf = 0; cStream = false; cDone = false; dg('call start'); native.callAccepted?.();
   api('ai/warm', {}).catch(() => {});                      // load the model now, so the first answer isn't a cold start
   callUi.hidden = false; document.body.classList.add('in-call'); callCap.textContent = '';
   const first = opening || 'Hi, I’m here. What do you need?';
@@ -128,17 +130,18 @@ export function startCall(opening) {
 
 export function endCall(note, hold) {
   if (!calling) return;
-  calling = false;
+  calling = false; native.callEnded?.();
   try { native.stopSpeak(); } catch {}
   if (cCtl) cCtl.abort();
   mood(note || 'Call ended', '');
   setTimeout(() => { if (!calling) { callUi.hidden = true; document.body.classList.remove('in-call'); } }, hold || (note ? 1400 : 500));
 }
 
-window.onVoiceError = (msg) => { if (calling) { callCap.textContent = msg; endCall('No voice on this phone', 6000); } };
-window.onSpokenDone = () => { cDone = true; if (calling && !cStream) listenNow(); };
+window.onVoiceError = (msg) => { dg('voice-error: ' + msg); if (calling) { callCap.textContent = msg; endCall('No voice on this phone', 6000); } };
+window.onSpokenDone = () => { dg('spoken-done'); cDone = true; if (calling && !cStream) listenNow(); };
 
 function heard(r) {
+  if (r.partial == null) dg('heard: ' + (r.text ?? ('error ' + r.code + ' ' + r.error)));
   if (r.partial != null) { callCap.textContent = r.partial; return; }
   if (r.error && /permission/i.test(r.error)) return endCall(r.error);
   const text = (r.text || '').trim();
@@ -175,7 +178,7 @@ async function reply(text) {
         const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
         if (!line) continue;
         const m = JSON.parse(line);
-        if (m.t === 'text') { said += m.s; pending += m.s; flush(false); callCap.textContent = said.trim(); }
+        if (m.t === 'text') { if (!said) dg('first-token'); said += m.s; pending += m.s; flush(false); callCap.textContent = said.trim(); }
         if (m.t === 'act') buzz(12);
         if (m.t === 'error') { said = m.s; pending = m.s; callCap.textContent = m.s; }
       }
@@ -199,7 +202,7 @@ if (native?.speak) {
   const typed = window.onSpeech;
   window.onSpeech = (r) => { if (calling) heard(r); else typed?.(r); };
   // the assistant called and was answered: the app holds the message it has to say
-  const takeCall = () => { const t = native.takeCall?.(); if (t != null && t !== undefined) startCall(t); };
+  const takeCall = () => { const t = native.takeCall?.(); if (t != null && !calling) startCall(t); };
   window.onCall = takeCall;
   setTimeout(takeCall, 700);
 }

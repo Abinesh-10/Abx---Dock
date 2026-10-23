@@ -41,12 +41,13 @@ public static class AiRuntime
 
     // ---- one-click setup: install Ollama (winget) and download a small model that can use tools ----
     const string DefaultModel = "qwen2.5:3b";
+    public const string FastModel = DefaultModel;
     public static volatile bool SetupBusy;
     public static volatile string SetupStep = "";
     public static volatile int SetupPct;
     public static volatile string SetupError = "";
 
-    public static void StartSetup()
+    public static void StartSetup(string model = null)
     {
         if (SetupBusy) return;
         SetupBusy = true; SetupError = ""; SetupPct = 0; SetupStep = "Getting ready";
@@ -65,10 +66,10 @@ public static class AiRuntime
                 }
                 SetupStep = "Starting";
                 if (!await Ensure(CancellationToken.None)) { SetupError = "Ollama didn't start."; return; }
-                if (!(await Ai.Status()).models.Any())
+                if (model != null || !(await Ai.Status()).models.Any())
                 {
                     SetupStep = "Downloading the model";
-                    var err = await Ai.Pull(DefaultModel, pct => SetupPct = pct);
+                    var err = await Ai.Pull(model ?? DefaultModel, pct => SetupPct = pct);
                     if (err != null) { SetupError = err; return; }
                 }
                 SetupStep = "";

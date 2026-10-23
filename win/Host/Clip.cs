@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 
@@ -20,13 +21,49 @@ public sealed record ClipItem(string id, string text, long at, string from, bool
 /// </summary>
 public static class Clip
 {
-    // The last things copied (here or on the phone), for AbxHub. Kept in memory only: nothing about them is written to disk.
+    // The last things copied (here or on the phone), for AbxHub. In memory only, unless the user turns on "Keep history after
+    // restart": then the text items (never pictures) are saved encrypted for this Windows account (DPAPI).
     static readonly List<ClipItem> history = new();
     static readonly Dictionary<string, byte[]> images = new();           // picture id -> PNG bytes
     static readonly List<string> imageOrder = new();
     public static List<ClipItem> History { get { lock (history) return history.ToList(); } }
     public static ClipItem Find(string id) { lock (history) return history.FirstOrDefault(c => c.id == id); }
     public static byte[] Image(string id) { lock (history) return images.TryGetValue(id, out var b) ? b : null; }
+
+    static readonly string KeepFile = Path.Combine(Paths.Data, "clip.dat");
+    static int saving;
+
+    /// <summary>Reads back the kept history at start (only when the user opted in).</summary>
+    public static void LoadKept()
+    {
+        if (!Store.D.pc.clipKeep) return;
+        try
+        {
+            var raw = System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(KeepFile), null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
+            var items = JsonSerializer.Deserialize<List<ClipItem>>(raw) ?? new();
+            lock (history) { history.Clear(); history.AddRange(items.Where(i => i.kind == "text").Take(200)); }
+        }
+        catch { }
+    }
+
+    /// <summary>Saves (a moment after the last change) or, when the option is off, removes the file.</summary>
+    public static void Persist()
+    {
+        if (!Store.D.pc.clipKeep) { try { File.Delete(KeepFile); } catch { } return; }
+        if (System.Threading.Interlocked.Exchange(ref saving, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(1500);
+            System.Threading.Interlocked.Exchange(ref saving, 0);
+            try
+            {
+                List<ClipItem> items; lock (history) items = history.Where(i => i.kind == "text").ToList();
+                var enc = System.Security.Cryptography.ProtectedData.Protect(JsonSerializer.SerializeToUtf8Bytes(items), null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
+                File.WriteAllBytes(KeepFile, enc);
+            }
+            catch { }
+        });
+    }
 
     static void Add(string text, string from)
     {
@@ -38,6 +75,7 @@ public static class Clip
             history.Insert(0, new ClipItem(Guid.NewGuid().ToString("N")[..8], text, DateTimeOffset.Now.ToUnixTimeMilliseconds(), from, false));
             Trim();
         }
+        Persist();
     }
 
     static string AddImage(byte[] png, string from, int w, int h)
@@ -65,8 +103,8 @@ public static class Clip
         foreach (var id in images.Keys.Where(k => !keep.Contains(k)).ToList()) { images.Remove(id); imageOrder.Remove(id); }
     }
 
-    public static void Delete(string id) { lock (history) history.RemoveAll(c => c.id == id); }
-    public static void Clear() { lock (history) history.RemoveAll(c => !c.pinned); }
+    public static void Delete(string id) { lock (history) history.RemoveAll(c => c.id == id); Persist(); }
+    public static void Clear() { lock (history) history.RemoveAll(c => !c.pinned); Persist(); }
     public static void Pin(string id)
     {
         lock (history)
@@ -74,6 +112,7 @@ public static class Clip
             var i = history.FindIndex(c => c.id == id);
             if (i >= 0) history[i] = history[i] with { pinned = !history[i].pinned };
         }
+        Persist();
     }
 
     /// <summary>Puts a past copy back on the PC's clipboard (without it being sent anywhere).</summary>

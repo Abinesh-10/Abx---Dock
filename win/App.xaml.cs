@@ -35,6 +35,7 @@ public partial class App : Application
             await Server.Start();
             Routines.Start();
             Automations.Start();
+            Clip.LoadKept();
         }
         catch (Exception ex)
         {
@@ -72,6 +73,7 @@ public partial class App : Application
                 case "island": ShowIsland(B()); return true;
                 case "autostart": Tray.SetAutoStartOn(B()); return true;
                 case "lockAway": Store.Update(d => d.pc.lockAway = B()); return true;
+                case "clipKeep": Store.Update(d => d.pc.clipKeep = B()); Clip.Persist(); return true;
                 case "callOnAlarm": Store.Update(d => d.pc.callOnAlarm = B()); return true;
                 case "clipboard": Store.Update(d => d.pc.clipboard = B()); return true;
                 case "clipHistory": Store.Update(d => d.pc.clipHistory = B()); if (!B()) Clip.Clear(); return true;

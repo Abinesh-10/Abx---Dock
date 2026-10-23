@@ -22,6 +22,33 @@ public static class Ai
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     static readonly string[] Preferred = { "qwen3", "qwen2.5", "llama3.2", "llama3.1", "mistral", "gemma3", "phi4" };   // good at tools first
 
+    /// <summary>Sizes (bytes) of the installed models, or empty when Ollama isn't running.</summary>
+    public static async Task<List<long>> ModelSizes()
+    {
+        try
+        {
+            if (!(await Status()).up && !await AiRuntime.Ensure(CancellationToken.None)) return new();
+            var j = JsonNode.Parse(await Http.GetStringAsync(Ollama + "/api/tags"));
+            return j?["models"]?.AsArray().Select(m => m?["size"]?.GetValue<long>() ?? 0).Where(x => x > 0).ToList() ?? new();
+        }
+        catch { return new(); }
+    }
+
+    /// <summary>For a call, the quickest capable model that is installed (small ones answer in about a second).</summary>
+    static async Task<string> PickFast(string[] models)
+    {
+        try
+        {
+            var j = JsonNode.Parse(await Http.GetStringAsync(Ollama + "/api/tags"));
+            var small = j?["models"]?.AsArray().Select(m => (name: m?["name"]?.GetValue<string>(), size: m?["size"]?.GetValue<long>() ?? long.MaxValue))
+                .Where(m => m.name != null && m.size < 3_000_000_000L && Preferred.Any(p => m.name.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(m => Array.FindIndex(Preferred, p => m.name.StartsWith(p, StringComparison.OrdinalIgnoreCase))).FirstOrDefault();
+            if (small is { name: not null }) return small.Value.name;
+        }
+        catch { }
+        return null;
+    }
+
     public static async Task<(bool up, string[] models)> Status()
     {
         try
@@ -42,7 +69,7 @@ public static class Ai
         {
             var (up, models) = await Status();
             if (!up) { if (AiRuntime.Exe() == "" || !await AiRuntime.Ensure(CancellationToken.None)) return; (up, models) = await Status(); }
-            var model = Pick(models, null);
+            var model = await PickFast(models) ?? Pick(models, null);
             if (model == null) return;
             using var req = new HttpRequestMessage(HttpMethod.Post, Ollama + "/api/generate") { Content = new StringContent(new JsonObject { ["model"] = model, ["keep_alive"] = "10m" }.ToJsonString(), Encoding.UTF8, "application/json") };
             using var res = await Http.SendAsync(req);
@@ -141,7 +168,8 @@ public static class Ai
             if (!await AiRuntime.Ensure(ct)) { await Emit(new { t = "error", s = "Couldn't start Ollama on the PC." }); return; }
             (up, models) = await Status();
         }
-        var model = Pick(models, body.TryGetProperty("model", out var mm) ? mm.GetString() : null);
+        bool callMode = body.TryGetProperty("voice", out var cv) && cv.ValueKind == System.Text.Json.JsonValueKind.True;
+        var model = (callMode ? await PickFast(models) : null) ?? Pick(models, body.TryGetProperty("model", out var mm) ? mm.GetString() : null);
         if (model == null) { await Emit(new { t = "error", s = "The assistant has no model yet. Open AbxHub → Settings → Assistant and press Set up." }); return; }
         await Emit(new { t = "model", s = model });
 

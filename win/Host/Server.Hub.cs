@@ -40,7 +40,8 @@ public static partial class Server
         ip is "127.0.0.1" or "::1" ? "usb" : TailnetAddresses().Count > 0 && System.Net.IPAddress.TryParse(ip, out var a) && IsTailnet(a) ? "tailscale" : "wifi";
 
     static bool fwOk = true; static DateTime fwAt = DateTime.MinValue;
-    static bool Firewalled()
+    public static string PhoneVersion() => Links.Values.Where(l => l.phone && l.ver != "").Select(l => l.ver).FirstOrDefault() ?? "";
+    public static bool Firewalled()
     {
         if (DateTime.UtcNow - fwAt > TimeSpan.FromSeconds(90)) { fwAt = DateTime.UtcNow; _ = Task.Run(() => { try { fwOk = Firewall.Ready(); } catch { } }); }
         return fwOk;
@@ -307,13 +308,17 @@ public static partial class Server
                     return;
                 }
 
+            // a click, drag or key from the mirror window, performed on the phone
+            case "/api/hub/phoneinput" when post:
+                await Reply(ctx, await PhoneInput.Handle(await Body(ctx)) ? 204 : 409);
+                return;
             case "/api/hub/cast":
                 if (post)
                 {
                     switch (S(await Body(ctx), "a"))
                     {
                         case "start": Cast.AskStart(); await Ui.Run(() => AbxDock.Hub.CastWindow.Open()); break;
-                        case "stop": Cast.Stop(); break;
+                        case "stop": Cast.Stop(); PhoneInput.Stop(); break;
                         case "open": await Ui.Run(() => AbxDock.Hub.CastWindow.Open()); break;
                     }
                 }
@@ -330,6 +335,16 @@ public static partial class Server
                 await Reply(ctx, 200, new { pin = Store.D.pin });
                 return;
 
+            // the check-up: runs every test (a few seconds, the phone's side is read over adb) / repairs one finding
+            case "/api/hub/health":
+                {
+                    var checks = await Health.Run();
+                    await Reply(ctx, 200, new { at = DateTimeOffset.Now.ToUnixTimeMilliseconds(), checks });
+                    return;
+                }
+            case "/api/hub/healthfix" when post:
+                await Reply(ctx, 200, new { msg = await Health.Fix(S(await Body(ctx), "id") ?? "") });
+                return;
             case "/api/hub/firewall" when post:
                 {
                     var ok = await Task.Run(Firewall.Allow);
@@ -349,7 +364,7 @@ public static partial class Server
         return new
         {
             music = n.music, calendar = n.calendar, mirror = n.mirror, stats = n.stats, hud = n.hud, notify = n.notify, fullscreen = n.fullscreen, todo = n.todo, size = n.size,
-            island = Store.D.island, lockAway = pc.lockAway, callOnAlarm = pc.callOnAlarm, clipboard = pc.clipboard, clipHistory = pc.clipHistory,
+            island = Store.D.island, lockAway = pc.lockAway, callOnAlarm = pc.callOnAlarm, clipKeep = pc.clipKeep, clipboard = pc.clipboard, clipHistory = pc.clipHistory,
             autostart = AbxDock.Tray.AutoStartOn, calendars = n.calendars.Count,
         };
     }

@@ -168,6 +168,17 @@ public static class Automations
         list = Store.D.automations.Select(a => new { a.id, a.name, a.on, a.when, a.whenValue, a.days, a.act, a.actValue, a.last }).ToList(),
         triggers = Triggers.Select(t => new { t.id, t.label, t.value }).ToList(),
         actions = Actions.Select(t => new { t.id, t.label, t.value }).ToList(),
+        templates = new object[]
+        {
+            new { name = "Lock when I walk away", when = "phone-out", whenValue = "", days = "daily", act = "lock", actValue = "" },
+            new { name = "Pause music when I leave", when = "phone-out", whenValue = "", days = "daily", act = "pause", actValue = "" },
+            new { name = "Phone battery heads-up", when = "phone-low", whenValue = "20", days = "daily", act = "notify", actValue = "Your phone is at 20 percent" },
+            new { name = "Call me if the PC battery is low", when = "pc-low", whenValue = "15", days = "daily", act = "call", actValue = "Your PC battery is at fifteen percent. Plug it in." },
+            new { name = "Dark mode at night", when = "time", whenValue = "20:00", days = "daily", act = "dark", actValue = "" },
+            new { name = "Full speed when a game starts", when = "game-on", whenValue = "", days = "daily", act = "power", actValue = "high_performance" },
+            new { name = "Back to balanced after a game", when = "game-off", whenValue = "", days = "daily", act = "power", actValue = "balanced" },
+            new { name = "Ring my phone when I need it", when = "phone-out", whenValue = "", days = "daily", act = "ring", actValue = "" },
+        },
         routines = Store.D.routines.Select(r => new { r.id, r.name }).ToList(),
         apps = Apps.All.Where(a => a.cat is "apps" or "games").OrderBy(a => a.name).Take(300).Select(a => new { a.id, a.name }).ToList(),
     };

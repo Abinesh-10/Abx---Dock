@@ -53,7 +53,7 @@ public static class AdbLink
             await Run(adb, $"connect {ip}:5555", 5000);
     }
 
-    static async Task SetUp(string adb, string serial)
+    public static async Task SetUp(string adb, string serial, bool quiet = false)
     {
         string S(string args) => $"-s {serial} {args}";
         foreach (var cmd in new[]
@@ -79,7 +79,7 @@ public static class AdbLink
             await Task.Delay(1500);
             await Run(adb, $"connect {m.Groups[1].Value}:5555", 6000);
         }
-        Activity.Raise("phone", "Phone set up for the background");
+        if (!quiet) Activity.Raise("phone", "Phone set up for the background");
     }
 
     /// <summary>Pairs with a phone through Android's Wireless debugging (no cable), connects, and sets it up like a plugged-in phone.</summary>

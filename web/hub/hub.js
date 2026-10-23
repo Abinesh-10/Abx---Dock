@@ -29,6 +29,7 @@ const PATHS = {
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   snooze: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4.2l2.8 1.8"/>',
+  checkup: '<path d="M12 21s-7-4.4-7-10a4.2 4.2 0 0 1 7-3.1A4.2 4.2 0 0 1 19 11c0 5.6-7 10-7 10z"/><path d="M8 12h2.2l1.3-2.3 1.7 4.4 1.2-2.1H16"/>',
   auto: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
   find: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
   call: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
@@ -65,7 +66,7 @@ const clock = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric'
 const ROUTE = { wifi: 'Wi-Fi', tailscale: 'Tailscale', usb: 'USB cable' };
 
 // ------------------------------------------------------------------ state
-const S = { st: null, clip: [], files: [], todos: [], phone: null, conn: null, ai: null, cals: [], auto: null, wol: null, fail: 0 };
+const S = { health: null, st: null, clip: [], files: [], todos: [], phone: null, conn: null, ai: null, cals: [], auto: null, wol: null, fail: 0 };
 const view = { dd: '', rename: '', pair: { open: false, addr: '', code: '', connect: '', msg: '' }, auto: { when: 'phone-in', whenValue: '', days: 'daily', act: 'notify', actValue: '', name: '' }, clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
 
 // ------------------------------------------------------------------ pages
@@ -77,6 +78,7 @@ const PAGES = {
   phone: { icon: 'phone', title: 'Phone', sub: () => 'Mirror its screen, or open its apps on this PC', load: loadPhone, render: renderPhone },
   reminders: { icon: 'reminders', title: 'Reminders', sub: () => S.todos.length ? `${S.todos.length} to do` : 'Nothing to do', load: loadTodos, render: renderTodos },
   automations: { icon: 'auto', title: 'Automations', sub: () => { const n = (S.auto?.list || []).filter((a) => a.on).length; return n ? `${n} running` : 'When something happens, do something'; }, load: loadAuto, render: renderAuto },
+  checkup: { icon: 'checkup', title: 'Check-up', sub: () => { const c = S.health?.checks; if (!c) return 'Testing every link…'; const n = c.filter((x) => x.state === 'bad' || x.state === 'warn').length; return n ? `${n} thing${n > 1 ? 's' : ''} to look at` : 'Everything works'; }, load: loadHealth, render: renderHealth, actions: () => '<button class="btn sm" data-act="hrun">Run again</button>' },
   settings: { icon: 'settings', title: 'Settings', sub: () => 'The island, your phone link, the assistant and this app', load: loadSettings, render: renderSettings, last: true },
 };
 // sidebar
@@ -277,6 +279,20 @@ function renderTodos() {
     <div class="seg days" id="cdays">${['Today', 'Tomorrow', 'Daily', 'Weekdays'].map((d) => `<button type="button" data-d="${d}" class="${view.day === d ? 'on' : ''}">${d}</button>`).join('')}</div>${body}</div>`;
 }
 
+// ------------------------------------------------------------------ Check-up
+async function loadHealth() {
+  if (view.hlBusy || S.health) return;
+  view.hlBusy = true;
+  try { S.health = await api('hub/health'); } catch { S.health = { checks: [] }; }
+  view.hlBusy = false; paint(true);
+}
+function renderHealth() {
+  const H = S.health; if (!H) return '<div class="empty"><b>Checking…</b><span>Testing the assistant, the network and your phone. This takes a few seconds.</span></div>';
+  const groups = [...new Set(H.checks.map((c) => c.group))];
+  const dot = (s) => `<span class="dotc ${s === 'ok' ? 'ok' : s === 'bad' ? 'bad' : s === 'warn' ? 'warn' : ''}">${ic(s === 'ok' ? 'check' : s === 'info' ? 'plus' : s === 'bad' ? 'x' : 'plus')}</span>`;
+  return `<div class="wrap">${groups.map((g) => `<div class="sec"><h2>${esc(g)}</h2><div class="card health">${H.checks.filter((c) => c.group === g).map((c) => `<div class="hl">${dot(c.state)}<div class="tx"><b>${esc(c.title)}</b><span>${esc(c.detail)}</span></div>${c.fix ? `<button class="btn sm" data-act="hfix" data-id="${esc(c.fix)}">Fix</button>` : ''}</div>`).join('')}</div></div>`).join('')}</div>`;
+}
+
 // ------------------------------------------------------------------ Automations
 async function loadAuto() { S.auto = await api('hub/automations'); }
 const POWER = [{ id: 'balanced', label: 'Balanced' }, { id: 'power_saver', label: 'Power saver' }, { id: 'high_performance', label: 'High performance' }];
@@ -313,6 +329,7 @@ function renderAuto() {
   return `<div class="wrap"><div class="card group vis"><h2>New automation</h2>
     <div class="pad-row keep"><div class="arow"><span class="al">When</span>${dd('when', A.triggers, v.when)}${valueField(v.when, 'when', v.whenValue, A)}</div>
     <div class="arow"><span class="al">Then</span>${dd('act', A.actions, v.act)}${valueField(v.act, 'act', v.actValue, A)}</div>
+    ${(A.templates || []).length ? `<div class="tpls"><span class="al">Start from</span>${A.templates.map((t, i) => `<button type="button" class="chip tpl" data-act="tpl" data-i="${i}">${esc(t.name)}</button>`).join('')}</div>` : ''}
     <div class="line"><input class="field keep" data-av="name" placeholder="Name it (optional)" value="${esc(v.name)}" maxlength="40"><button class="btn primary" data-act="auto-add">Add</button></div></div></div>
     ${A.list.length ? `<div class="card group" style="margin-top:18px"><h2>Your automations</h2>${rows}</div>` : empty}</div>`;
 }
@@ -336,7 +353,7 @@ function renderSettings() {
       <div class="row static"><div class="rt"><b>Size</b></div><div class="seg" id="size">${['s', 'm', 'l'].map((k) => `<button data-v="${k}" class="${P.size === k ? 'on' : ''}">${{ s: 'Small', m: 'Medium', l: 'Large' }[k]}</button>`).join('')}</div></div></section>
     <section class="card group"><h2>Calendars</h2>${cals}<div class="pad-row keep"><div class="line"><input class="field keep" id="calUrl" placeholder="Paste a Google or Outlook iCal link" autocomplete="off" spellcheck="false"><button class="btn" data-act="cal-add">Add</button></div><small>Google Calendar: settings, your calendar, “Secret address in iCal format”. Outlook: publish calendar, ICS link.</small></div></section>
   </div><div class="stack">
-    <section class="card group"><h2>Phone link</h2>${sw('clipboard', 'Clipboard sync', 'Copy on one device, paste on the other')}${sw('clipHistory', 'Clipboard history', 'Keeps the last things you copied, in memory only')}${sw('callOnAlarm', 'Call me for a missed reminder', 'If a reminder rings and nobody answers for a minute, the assistant calls your phone')}${sw('lockAway', 'Lock when I leave', 'Locks the PC about two minutes after your phone goes out of reach')}</section>
+    <section class="card group"><h2>Phone link</h2>${sw('clipboard', 'Clipboard sync', 'Copy on one device, paste on the other')}${sw('clipHistory', 'Clipboard history', 'Keeps the last things you copied')}${S.st.prefs.clipHistory ? sw('clipKeep', 'Keep it after a restart', 'Text only, stored encrypted for your Windows account. Pictures are never saved') : ''}${sw('callOnAlarm', 'Call me for a missed reminder', 'If a reminder rings and nobody answers for a minute, the assistant calls your phone')}${sw('lockAway', 'Lock when I leave', 'Locks the PC about two minutes after your phone goes out of reach')}</section>
     <section class="card group"><h2>Assistant</h2>${aiBody}</section>
     <section class="card group"><h2>This app</h2>${sw('autostart', 'Start with Windows', 'AbxDock opens quietly in the tray at sign-in')}
       <div class="row" data-act="downloads"><div class="rt"><b>Received files</b><small>Downloads\\AbxDock</small></div><button class="btn sm">Open</button></div>
@@ -420,6 +437,9 @@ async function action(a, el) {
     else if (a === 'filesclear') { await api('hub/files', { a: 'clear' }); await loadFiles(); paint(true); toast('Tray cleared'); }
     else if (a === 'mirror') { toast('Opening your phone…', 6000); const r = await api('hub/phone', { a: 'mirror' }); toast(r.msg || 'Opened'); }
     else if (a === 'mirror-air') { await api('hub/cast', { a: 'start' }); toast('Tap the notification on your phone to allow it', 5000); }
+    else if (a === 'hrun') { S.health = null; view.hlBusy = false; paint(true); loadHealth(); }
+    else if (a === 'hfix') { toast('Working on it…', 8000); const r = await api('hub/healthfix', { id: el.dataset.id }); toast(r.msg || 'Done', 5000); S.health = null; view.hlBusy = false; paint(true); setTimeout(loadHealth, el.dataset.id === 'ai-setup' || el.dataset.id === 'ai-small' ? 500 : 0); }
+    else if (a === 'tpl') { const t = S.auto.templates[+el.dataset.i]; view.auto = { when: t.when, whenValue: t.whenValue, days: t.days, act: t.act, actValue: t.actValue, name: t.name }; paint(true); }
     else if (a === 'find') { await api('hub/find', { a: 'ring', dev: el.dataset.dev }); toast('Ringing your phone. Open AbxDock or tap Stop on it to silence', 4000); }
     else if (a === 'callme') { await api('hub/callme', { dev: el.dataset.dev }); toast('Calling your phone…'); }
     else if (a === 'rename') {
@@ -518,7 +538,7 @@ document.addEventListener('keydown', (e) => {
   const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
   if (e.key === '/' && !typing) { const i = $('#clipQ') || $('#phoneQ'); if (i) { e.preventDefault(); i.focus(); } }
   if (e.key === 'Escape' && typing) { const i = document.activeElement; if (i.id === 'clipQ' || i.id === 'phoneQ') { i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); } i.blur(); }
-  if ((e.ctrlKey || e.metaKey) && /^[1-7]$/.test(e.key)) { e.preventDefault(); go(Object.keys(PAGES)[+e.key - 1]); }
+  if ((e.ctrlKey || e.metaKey) && /^[1-8]$/.test(e.key)) { e.preventDefault(); go(Object.keys(PAGES)[+e.key - 1]); }
   if (page === 'clipboard' && !typing && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
     const ids = $$('.clip').map((c) => c.dataset.id), i = ids.indexOf(view.clipSel);
     const n = ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
