@@ -70,6 +70,21 @@ object PcLink {
         }.getOrNull()
     }
 
+    /** The display name and size (-1 when unknown) of a file the user picked. */
+    fun describe(ctx: Context, u: android.net.Uri): Pair<String, Long> {
+        var name = u.lastPathSegment?.substringAfterLast('/') ?: "file"
+        var size = -1L
+        runCatching {
+            ctx.contentResolver.query(u, null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
+                    c.getColumnIndex(android.provider.OpenableColumns.SIZE).takeIf { it >= 0 }?.let { size = c.getLong(it) }
+                }
+            }
+        }
+        return name to size
+    }
+
     /** Streams a file to the PC (raw body, name in the query). Returns the HTTP status, or null when the PC can't be reached. */
     fun upload(ctx: Context, path: String, name: String, data: java.io.InputStream, size: Long): Int? {
         val pc = pc(ctx) ?: return null
@@ -97,12 +112,12 @@ object PcLink {
      * Sends a file so that a dropped connection doesn't mean starting over: the PC keeps what arrived, and after a break
      * the phone asks how much that was and carries on from there. Returns the HTTP status, or null if it never finished.
      */
-    fun uploadResumable(ctx: Context, path: String, name: String, open: () -> java.io.InputStream?, size: Long): Int? {
+    fun uploadResumable(ctx: Context, path: String, name: String, open: () -> java.io.InputStream?, size: Long, progress: ((Long) -> Unit)? = null): Int? {
         if (size <= 0) return open()?.use { upload(ctx, path, name, it, size) }
         val id = java.util.UUID.randomUUID().toString().replace("-", "")
         var offset = 0L
         for (attempt in 0 until 12) {
-            val r = chunk(ctx, path, name, id, size, offset, open)
+            val r = chunk(ctx, path, name, id, size, offset, open, progress)
             when {
                 r == null -> {                                          // the connection broke: wait, find out how far it got
                     runCatching { Thread.sleep(1500L * minOf(attempt + 1, 5)) }
@@ -117,7 +132,7 @@ object PcLink {
     }
 
     /** One try at sending from [offset]: (status, bytes the PC says it has) or null when the connection failed. */
-    private fun chunk(ctx: Context, path: String, name: String, id: String, total: Long, offset: Long, open: () -> java.io.InputStream?): Pair<Int, Long>? {
+    private fun chunk(ctx: Context, path: String, name: String, id: String, total: Long, offset: Long, open: () -> java.io.InputStream?, progress: ((Long) -> Unit)? = null): Pair<Int, Long>? {
         val pc = pc(ctx) ?: return null
         if (token(ctx, pc).isEmpty()) return null
         return runCatching {
@@ -137,7 +152,16 @@ object PcLink {
                 (open() ?: return@runCatching null).use { input ->
                     var skip = offset
                     while (skip > 0) { val n = input.skip(skip); if (n <= 0) break; skip -= n }
-                    c.outputStream.use { o -> input.copyTo(o, 64 * 1024) }
+                    c.outputStream.use { o ->
+                        val buf = ByteArray(64 * 1024); var sent = offset; var told = 0L
+                        while (true) {
+                            val n = input.read(buf); if (n < 0) break
+                            o.write(buf, 0, n); sent += n
+                            val now = System.currentTimeMillis()
+                            if (progress != null && now - told > 120) { told = now; progress(sent) }
+                        }
+                        progress?.invoke(sent)
+                    }
                 }
                 c.responseCode to (c.getHeaderField("x-have")?.toLongOrNull() ?: 0L)
             } finally { c.disconnect() }

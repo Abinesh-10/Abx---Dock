@@ -286,11 +286,21 @@ async function loadHealth() {
   try { S.health = await api('hub/health'); } catch { S.health = { checks: [] }; }
   view.hlBusy = false; paint(true);
 }
+function vitalsHtml(V) {
+  if (!V?.tiles?.length) return '';
+  return `<div class="sec first" id="vitals"><h2>Phone vitals${V.name ? ' · ' + esc(V.name) : ''}<small>updated ${V.age < 90 ? 'just now' : Math.round(V.age / 60) + ' min ago'}</small></h2><div class="vgrid">${V.tiles.map((t) => `<div class="vt ${esc(t.state)}"><span class="vl">${esc(t.label)}</span><b>${esc(t.value)}</b><span class="vs">${esc(t.sub)}</span></div>`).join('')}</div></div>`;
+}
+// while the Check-up page is open the vitals refresh by themselves (a light request, not the whole check-up)
+setInterval(async () => {
+  if (document.hidden || page !== 'checkup' || !S.health) return;
+  try { S.health.vitals = await api('hub/vitals'); const el = document.getElementById('vitals'); if (el) el.outerHTML = vitalsHtml(S.health.vitals); } catch { }
+}, 12000);
 function renderHealth() {
   const H = S.health; if (!H) return '<div class="empty"><b>Checking…</b><span>Testing the assistant, the network and your phone. This takes a few seconds.</span></div>';
   const groups = [...new Set(H.checks.map((c) => c.group))];
   const dot = (s) => `<span class="dotc ${s === 'ok' ? 'ok' : s === 'bad' ? 'bad' : s === 'warn' ? 'warn' : ''}">${ic(s === 'ok' ? 'check' : s === 'info' ? 'plus' : s === 'bad' ? 'x' : 'plus')}</span>`;
-  return `<div class="wrap">${groups.map((g) => `<div class="sec"><h2>${esc(g)}</h2><div class="card health">${H.checks.filter((c) => c.group === g).map((c) => `<div class="hl">${dot(c.state)}<div class="tx"><b>${esc(c.title)}</b><span>${esc(c.detail)}</span></div>${c.fix ? `<button class="btn sm" data-act="hfix" data-id="${esc(c.fix)}">Fix</button>` : ''}</div>`).join('')}</div></div>`).join('')}</div>`;
+  const vit = vitalsHtml(H.vitals);
+  return `<div class="wrap">${vit}${groups.map((g) => `<div class="sec"><h2>${esc(g)}</h2><div class="card health">${H.checks.filter((c) => c.group === g).map((c) => `<div class="hl">${dot(c.state)}<div class="tx"><b>${esc(c.title)}</b><span>${esc(c.detail)}</span></div>${c.fix ? `<button class="btn sm" data-act="hfix" data-id="${esc(c.fix)}">Fix</button>` : ''}</div>`).join('')}</div></div>`).join('')}</div>`;
 }
 
 // ------------------------------------------------------------------ Automations
@@ -349,8 +359,7 @@ function renderSettings() {
   return `<div class="grid2"><div class="stack">
     <section class="card group"><h2>Dynamic Island</h2>
       ${sw('island', 'Show the island', 'The small bar at the top of your screen')}${sw('music', 'Music', 'Now playing, lyrics and controls')}${sw('calendar', 'Calendar', 'Events in the open island')}${sw('notify', 'Notifications', 'Windows banners in the island')}${sw('todo', 'Reminders', 'Heads-ups and the alarm')}
-      ${sw('mirror', 'Camera mirror', 'A quick look at yourself')}${sw('stats', 'CPU and memory', 'Live numbers in the open island')}${sw('hud', 'Volume pop-up', 'Replaces the Windows one')}${sw('fullscreen', 'Hide in fullscreen', 'Games and video stay clear')}
-      <div class="row static"><div class="rt"><b>Size</b></div><div class="seg" id="size">${['s', 'm', 'l'].map((k) => `<button data-v="${k}" class="${P.size === k ? 'on' : ''}">${{ s: 'Small', m: 'Medium', l: 'Large' }[k]}</button>`).join('')}</div></div></section>
+      ${sw('mirror', 'Camera mirror', 'A quick look at yourself')}${sw('stats', 'CPU and memory', 'Live numbers in the open island')}${sw('hud', 'Volume pop-up', 'Replaces the Windows one')}${sw('fullscreen', 'Hide in fullscreen', 'Games and video stay clear')}</section>
     <section class="card group"><h2>Calendars</h2>${cals}<div class="pad-row keep"><div class="line"><input class="field keep" id="calUrl" placeholder="Paste a Google or Outlook iCal link" autocomplete="off" spellcheck="false"><button class="btn" data-act="cal-add">Add</button></div><small>Google Calendar: settings, your calendar, “Secret address in iCal format”. Outlook: publish calendar, ICS link.</small></div></section>
   </div><div class="stack">
     <section class="card group"><h2>Phone link</h2>${sw('clipboard', 'Clipboard sync', 'Copy on one device, paste on the other')}${sw('clipHistory', 'Clipboard history', 'Keeps the last things you copied')}${S.st.prefs.clipHistory ? sw('clipKeep', 'Keep it after a restart', 'Text only, stored encrypted for your Windows account. Pictures are never saved') : ''}${sw('callOnAlarm', 'Call me for a missed reminder', 'If a reminder rings and nobody answers for a minute, the assistant calls your phone')}${sw('lockAway', 'Lock when I leave', 'Locks the PC about two minutes after your phone goes out of reach')}</section>
@@ -404,7 +413,6 @@ document.addEventListener('click', async (e) => {
   if (ddb) { view.dd = view.dd === ddb.dataset.dd ? '' : ddb.dataset.dd; return paint(true); }
   if (view.dd && !t.closest('.dd')) { view.dd = ''; paint(true); }
   const ar = t.closest('.arule .sw'); if (ar) { const id = ar.closest('.arule').dataset.id; S.auto = await api('hub/automations', { a: 'toggle', id, on: ar.getAttribute('aria-checked') !== 'true' }); return paint(true); }
-  const sz = t.closest('#size button'); if (sz) return setPref('size', sz.dataset.v);
   const ai = t.closest('#aiIdle button'); if (ai) { S.ai = await api('hub/ai', { idle: +ai.dataset.m }); return paint(true); }
   const aiRow = t.closest('.row[data-ai]'); if (aiRow) { S.ai = await api('hub/ai', { stop: !S.ai.stop }); return paint(true); }
   const row = t.closest('.row[data-k]'); if (row) return setPref(row.dataset.k, row.querySelector('.sw').getAttribute('aria-checked') !== 'true');

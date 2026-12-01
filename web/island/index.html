@@ -58,6 +58,20 @@
       <div class="al-btns"><button class="al-snz" aria-label="Snooze 10 minutes">Snooze 10m</button><button class="al-done" aria-label="Done">Done</button></div>
     </section>
 
+    <!-- earbuds connecting: the pair drops in, a ripple, the charge ring fills -->
+    <section class="v v-buds">
+      <div class="bd-art" aria-hidden="true">
+        <span class="bd-pulse"></span><span class="bd-pulse p2"></span>
+        <svg class="bd-svg" viewBox="0 0 84 60">
+          <defs><linearGradient id="bdg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d9d9e0"/></linearGradient></defs>
+          <g class="bud l"><g transform="rotate(-9 26 26)"><rect x="29" y="22" width="8.5" height="34" rx="4.25" fill="url(#bdg)"/><ellipse cx="23" cy="20" rx="15" ry="16" fill="url(#bdg)"/><circle cx="26" cy="24" r="3.6" fill="rgba(0,0,0,.2)"/></g></g>
+          <g class="bud r"><g transform="rotate(9 58 26)"><rect x="46.5" y="22" width="8.5" height="34" rx="4.25" fill="url(#bdg)"/><ellipse cx="61" cy="20" rx="15" ry="16" fill="url(#bdg)"/><circle cx="58" cy="24" r="3.6" fill="rgba(0,0,0,.2)"/></g></g>
+        </svg>
+      </div>
+      <div class="bd-txt"><b class="bd-name"></b><span class="bd-sub">Connected</span></div>
+      <div class="bd-ring" aria-hidden="true"><svg viewBox="0 0 44 44"><circle class="trk" cx="22" cy="22" r="18"/><circle class="arc" cx="22" cy="22" r="18"/></svg><b class="bd-pct"></b></div>
+    </section>
+
     <!-- a notification, iOS-banner style -->
     <section class="v v-toast">
       <span class="t-ic"><img alt="" hidden><i class="ph-fill ph-bell-simple"></i></span>
@@ -86,7 +100,6 @@
           </span>
           <span class="batt none" id="buds" title="Earbuds"><i class="ph-fill ph-headphones batt-ph"></i><span class="batt-v"></span><span class="batt-ic"><b></b></span></span>
           <span class="batt none" id="pbat" title="Phone battery"><i class="ph-fill ph-device-mobile batt-ph"></i><span class="batt-v"></span><span class="batt-ic"><b></b></span><i class="ph-fill ph-lightning batt-bolt"></i></span>
-          <span class="batt" id="batt"><span class="batt-v"></span><span class="batt-ic"><b></b></span><i class="ph-fill ph-lightning batt-bolt"></i></span>
           <button class="ico" id="bell" data-tab="inbox" aria-label="Notifications"><i class="ph ph-bell"></i><em></em></button>
           <button class="ico" id="gear" data-tab="settings" aria-label="Settings"><i class="ph ph-gear-six"></i></button>
         </div>
@@ -157,7 +170,7 @@
 
       <!-- the phone's apps: tap one and it opens in its own window on the PC -->
       <div class="pane p-apps">
-        <div class="ap-head"><b>Phone apps</b><button class="pill ap-mirror" aria-label="Show the phone screen on this PC"><i class="ph ph-monitor-play"></i>Mirror phone</button><input class="ap-find" placeholder="Search" spellcheck="false" aria-label="Search phone apps"></div>
+        <div class="ap-head"><b>Phone apps</b><button class="pill ap-all" hidden>Show all apps</button><button class="pill ap-mirror" aria-label="Show the phone screen on this PC"><i class="ph ph-monitor-play"></i>Mirror phone</button><input class="ap-find" placeholder="Search" spellcheck="false" aria-label="Search phone apps"></div>
         <div class="ap-grid"></div>
         <div class="ap-empty"><span>No phone apps yet</span><small>Open AbxDock on the phone once; its apps appear here</small></div>
       </div>
@@ -177,7 +190,7 @@
           <button class="stile" data-k="todo"><img src="emoji/23f0.png" alt="" draggable="false"><b>Reminders</b><i class="dot"></i></button>
         </div>
         <div class="set-foot">
-          <span class="seg" id="size"><button data-s="s">Small</button><button data-s="m">Medium</button><button data-s="l">Large</button></span>
+          <span class="batt" id="batt" title="This PC's battery"><i class="ph-fill ph-laptop batt-ph"></i><span class="batt-lbl">This PC</span><span class="batt-v"></span><span class="batt-ic"><b></b></span><i class="ph-fill ph-lightning batt-bolt"></i></span>
           <small class="side-note" id="notifState"></small>
           <button class="hub-open" id="hubBtn">Everything else in AbxHub<i class="ph ph-arrow-up-right"></i></button>
         </div>

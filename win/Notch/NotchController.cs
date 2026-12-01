@@ -386,7 +386,7 @@ public sealed class NotchController : IDisposable
                 case "todo": p.todo = v.GetBoolean(); break;
                 case "todoLead": p.todoLead = v.ValueKind == JsonValueKind.Number && v.GetInt32() is 5 or 15 or 30 ? v.GetInt32() : 15; break;
                 case "color": p.color = v.GetString() is "auto" or "white" or "blue" or "purple" or "pink" or "orange" or "green" ? v.GetString() : "auto"; break;
-                case "size": p.size = v.GetString() is "s" or "m" or "l" ? v.GetString() : "m"; break;
+                case "size": p.size = "m"; break;                                       // the island has one size now
             }
         });
     }

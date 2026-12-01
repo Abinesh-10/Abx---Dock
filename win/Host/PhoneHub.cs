@@ -27,6 +27,8 @@ public static class PhoneHub
         public int Level = -1;
         public bool Charging;
         public DateTime At = DateTime.MinValue;
+        public JsonElement Vit;                 // the phone's vitals (heat, memory, storage, network…), last report
+        public DateTime VitAt = DateTime.MinValue;
     }
     static readonly ConcurrentDictionary<string, Phone> Phones = new();               // by pairing token
     static readonly ConcurrentDictionary<string, string> Owner = new();               // notification key → token
@@ -60,6 +62,13 @@ public static class PhoneHub
         foreach (var p in Phones.Values.Where(p => string.IsNullOrEmpty(name) || p.Name == name)) { p.Actions.Enqueue(action); p.Ready.Release(); }
     }
 
+    /// <summary>The newest vitals a phone reported in the last five minutes: its name, battery, charging and the raw numbers.</summary>
+    public static (string name, int level, bool charging, JsonElement v, int ageSec)? Vitals()
+    {
+        var p = Phones.Values.Where(x => x.Vit.ValueKind == JsonValueKind.Object && DateTime.UtcNow - x.VitAt < TimeSpan.FromMinutes(5)).OrderByDescending(x => x.VitAt).FirstOrDefault();
+        return p == null ? null : (p.Name, p.Level, p.Charging, p.Vit, (int)(DateTime.UtcNow - p.VitAt).TotalSeconds);
+    }
+
     public static void Status(string token, JsonElement b)
     {
         var me = Phones.GetOrAdd(token, _ => new Phone());
@@ -70,6 +79,7 @@ public static class PhoneHub
             Buds.FromPhone(bl.EnumerateArray()
                 .Where(x => x.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && x.TryGetProperty("level", out var l) && l.ValueKind == JsonValueKind.Number)
                 .Select(x => new Bud(Trim(x.GetProperty("name").GetString(), 40), Math.Clamp(x.GetProperty("level").GetInt32(), 0, 100), "phone")).Take(4).ToList());
+        if (b.TryGetProperty("vit", out var vt) && vt.ValueKind == JsonValueKind.Object) { me.Vit = vt.Clone(); me.VitAt = DateTime.UtcNow; }
         if (b.TryGetProperty("bat", out var l) && l.ValueKind == JsonValueKind.Number)
         {
             int level = Math.Clamp(l.GetInt32(), 0, 100); bool ch = b.TryGetProperty("charging", out var c) && c.ValueKind == JsonValueKind.True;

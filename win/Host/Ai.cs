@@ -138,6 +138,15 @@ public static class Ai
     ]
     """)!.AsArray();
 
+    /// <summary>On a call the small fast model only gets the handful of tools people actually ask for by voice; a long list makes it grab the wrong one.</summary>
+    static JsonArray VoiceTools()
+    {
+        var keep = new HashSet<string> { "set_volume", "media", "now_playing", "lock_pc", "find_phone", "add_todo", "open_app", "open_website", "run_routine", "sleep_pc" };
+        var a = new JsonArray();
+        foreach (var t in Tools) if (keep.Contains(t!["function"]!["name"]!.GetValue<string>())) a.Add(t.DeepClone());
+        return a;
+    }
+
     static string Prompt(bool voice = false) => $"""
         You are AbxDock, a helpful assistant running locally on the user's Windows PC ("{Environment.MachineName}"), chatting from their phone.
         Be brief and friendly. Today is {DateTime.Now:dddd d MMMM yyyy}, {DateTime.Now:h:mm tt}.
@@ -145,7 +154,7 @@ public static class Ai
         You really can change this PC's settings yourself (display refresh rate and resolution, brightness, dark mode, power mode, volume, windows, apps, to-dos) —
         never tell the user to do it by hand, and never say you can't. If a tool reports a problem, say what it said.
         Right now: {PcControl.SystemInfo()}
-        {(voice ? "This is a live phone call: your words are read aloud. Answer in one or two short spoken sentences, plain words only, no lists, markdown, emoji or symbols." : "")}
+        {(voice ? "This is a live phone call: your words are read aloud. Answer in one or two short spoken sentences, plain words only, no lists, markdown, emoji or symbols. Questions about the time, the date or general knowledge: just answer from what you know, never call a tool for them." : "")}
         """;
 
     /// <summary>Streams NDJSON lines to the phone: {"t":"text","s":"…"} as words arrive, {"t":"act","s":"…"} for each PC action, {"t":"done"}.</summary>
@@ -185,7 +194,7 @@ public static class Ai
 
         for (int round = 0; round < 4; round++)                       // a few tool rounds, then a final answer
         {
-            var req = new JsonObject { ["model"] = model, ["messages"] = messages.DeepClone(), ["tools"] = Tools.DeepClone(), ["stream"] = true, ["keep_alive"] = voice ? "10m" : "2m" };
+            var req = new JsonObject { ["model"] = model, ["messages"] = messages.DeepClone(), ["tools"] = voice ? VoiceTools() : Tools.DeepClone(), ["stream"] = true, ["keep_alive"] = voice ? "10m" : "2m" };
             if (voice) req["options"] = new JsonObject { ["num_predict"] = 160 };                     // a spoken answer is short
             using var msg = new HttpRequestMessage(HttpMethod.Post, Ollama + "/api/chat") { Content = new StringContent(req.ToJsonString(), Encoding.UTF8, "application/json") };
             using var res = await Http.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);

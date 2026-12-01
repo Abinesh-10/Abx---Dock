@@ -5,6 +5,7 @@ import { $, $$, S, prefs, savePrefs, buzz, api, native } from './core.js';
 import { getNow } from './nowplaying.js';
 import { getLyrics } from './lyrics.js';
 import { bassWanted } from './bassfx.js';
+import { gradOf } from './palette.js';
 import { openCard, canShare } from './cardui.js';
 
 export const FACES = ['digital', 'analog', 'widgets'];
@@ -139,7 +140,9 @@ const quoteIdx = (d) => {
 const tints = new Map();
 function lyricTint(box, artUrl) {
   const set = (c) => (c ? box.style.setProperty('--ly', c) : box.style.removeProperty('--ly'));
-  const t = prefs.lyColor || 'auto';
+  const t = prefs.lyColor || 'auto', gr = gradOf(t);
+  ['--ly2', '--ly3'].forEach((k) => box.style.removeProperty(k));
+  if (gr) { set(gr[1][0]); box.style.setProperty('--ly2', gr[1][1]); box.style.setProperty('--ly3', gr[1][2]); return; }
   if (t !== 'auto') return set(t);
   if (!artUrl) return set('');
   if (tints.has(artUrl)) return set(tints.get(artUrl));
@@ -201,6 +204,10 @@ const wave = (sp) => sp._w || (sp._w = Math.max(40, (parseFloat(getComputedStyle
 function lyricTick() {
   const box = $('#sbWidget');
   if (!box.classList.contains('sb-lyr')) return;
+  const mo = prefs.lyMotion === 'line' ? 'line' : 'sweep';                 // line by line lights whole sentences, never single words
+  if (window.LyricFX.motion !== mo) window.LyricFX.motion = mo;
+  const caps = prefs.lyCaps !== false ? '1' : '';
+  if (box.dataset.caps !== caps) { box.dataset.caps = caps; (box._ps || []).forEach((p) => { if (p._sp) p._sp._u = null; }); }   // widths are measured again
   const ly = getLyrics(), n = getNow();
   if (!ly?.lines?.length || ly.mode !== 'synced') return;
   const lines = ly._p || (ly._p = LyricFX.prepare(ly.lines));

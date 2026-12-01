@@ -32,6 +32,7 @@ const S = {
   cal: { events: [], source: '', linked: 0, loaded: false }, day: 0, inbox: [], unread: 0, artAcc: '#f2f1ec',
 };
 const alarms = [];                       // to-dos that are ringing: { id, text, due, kind }
+let budsPop = null;                       // { until }: the earbuds that just connected, shown for a few seconds
 let todoPop = null;                       // { id, until }: the to-do being shown for a few seconds
 let view = 'idle', open = false, tab = 'nook', hud = null, notice = null, toast = null, dragging = null, lastZone = '';
 
@@ -47,10 +48,9 @@ class Spring {
 }
 const W = new Spring(180), H = new Spring(28), R = new Spring(11);
 const SHAPE = {
-  idle: [180, 28, 11], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
+  idle: [180, 28, 11], buds: [392, 86, 34], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
 };
 const OPEN_H = { nook: 216, tray: 216, todo: 216, inbox: 216, settings: 172, apps: 216 };
-const SIZES = { s: 0.9, m: 1, l: 1.1 };
 let zoom = 1;
 
 let raf = 0, last = 0, hitSent = '';
@@ -119,6 +119,7 @@ function pick() {
   if (open) return 'open';
   if (hud && now < hud.until) return 'hud';
   if (toast && now < toast.until) return 'toast';
+  if (budsPop && now < budsPop.until) return 'buds';
   if (notice && now < notice.until) return 'notice';
   if (S.prefs.todo && todoPop && now < todoPop.until) return 'todo';
   if (S.rec.on) return 'rec';
@@ -890,15 +891,23 @@ function onBuds(list, quiet) {
   budsKnown = names;
 }
 function showBudsNotice(b) {
-  const el = $('.v-notice');
-  el.style.setProperty('--n', b.level <= 20 ? '#ff453a' : '#f5f5f7');
-  $('.n-ic').className = 'ph-fill n-ic ph-headphones';
-  $('.n-t').textContent = b.name;
-  $('.n-right').innerHTML = `${b.level}%<span class="mini-batt"><b style="width:${b.level}%"></b></span>`;
-  noticeWidth = Math.round(Math.max(270, Math.min(420, $('.n-left').scrollWidth + 130)) / 4) * 4;
-  el.style.setProperty('--nw', noticeWidth + 'px');
-  notice = { until: Date.now() + 3200, url: '' };
+  const el = $('.v-buds'), lvl = Math.max(0, Math.min(100, b.level | 0));
+  el.classList.remove('go');
+  $('.bd-name', el).textContent = b.name;
+  el.style.setProperty('--lvl', lvl);
+  el.classList.toggle('low', lvl <= 20);
+  const pct = $('.bd-pct', el);
+  pct.textContent = '0%';
+  budsPop = { until: Date.now() + 4600 };
   refresh();
+  void el.offsetWidth;                                          // restart the animations from the start
+  el.classList.add('go');
+  const t0 = performance.now() + 300;                           // the number counts up as the ring draws
+  (function count(now) {
+    const k = Math.max(0, Math.min(1, (now - t0) / 1000)), e = 1 - Math.pow(1 - k, 3);
+    pct.textContent = Math.round(lvl * e) + '%';
+    if (k < 1 && budsPop) requestAnimationFrame(count);
+  })(performance.now());
 }
 
 // The phone's battery, beside the PC's: shown while the phone is linked and reporting (red when low, green when charging).
@@ -921,7 +930,6 @@ function renderPhoneBattery() {
 function onPrefs(p) {
   S.prefs = { ...S.prefs, ...p };
   const P = S.prefs;
-  $$('#size button').forEach((b) => b.classList.toggle('on', b.dataset.s === P.size));
   $$('.stile').forEach((b) => { const on = !!P[b.dataset.k]; b.classList.toggle('on', on); });
   $('.p-nook').classList.toggle('no-music', !P.music);
   $('.p-nook').classList.toggle('no-cal', !P.calendar);
@@ -929,15 +937,12 @@ function onPrefs(p) {
   $('#stats').hidden = !P.stats;
   $('#notifState').textContent = P.notify && !P.notifyOk ? 'Alerts need allowing in Windows settings (click here)' : '';
   pillKey = '';
-  zoom = SIZES[P.size] || 1;
-  root.style.setProperty('--sz', zoom);
   place();
   sendHit(true);
   paint();
   if (!P.mirror) stopMirror();
   refresh();
 }
-$('#size').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) post({ t: 'pref', k: 'size', v: b.dataset.s }); });
 $$('.stile').forEach((b) => b.addEventListener('click', () => post({ t: 'pref', k: b.dataset.k, v: !S.prefs[b.dataset.k] })));
 $('#notifState').addEventListener('click', () => { if (S.prefs.notify && !S.prefs.notifyOk) post({ t: 'notif-settings' }); });
 $('#hubBtn').addEventListener('click', () => post({ t: 'hub' }));
@@ -945,9 +950,20 @@ $('#hubBtn').addEventListener('click', () => post({ t: 'hub' }));
 // ------------------------------------------------------------------ phone apps
 // The phone says which apps it has; a tap opens one in its own window on the PC (over Wi-Fi once the phone has been plugged in).
 const apGrid = $('.ap-grid'), apFind = $('.ap-find');
+// Only the apps used most are shown (eight, one row); the rest are behind "Show all apps". A search always looks in all of them.
+const AP_FREQ = 8;
+let apAll = false;
+const apUses = () => { try { return JSON.parse(localStorage.getItem('abx.apps.use') || '{}'); } catch { return {}; } };
+const apBump = (p) => { try { const u = apUses(); u[p] = (u[p] || 0) + 1; localStorage.setItem('abx.apps.use', JSON.stringify(u)); } catch { } };
 function renderApps() {
   const q = apFind.value.trim().toLowerCase(), all = S.apps || [];
-  const list = q ? all.filter((a) => a.l.toLowerCase().includes(q)) : all;
+  const u = apUses(), few = !q && !apAll && all.length > AP_FREQ;
+  let list = q ? all.filter((a) => a.l.toLowerCase().includes(q)) : all;
+  if (few) list = [...all].sort((a, b) => (u[b.p] || 0) - (u[a.p] || 0)).slice(0, AP_FREQ);
+  const btn = $('.ap-all');
+  btn.hidden = !!q || all.length <= AP_FREQ;
+  btn.textContent = apAll ? 'Show fewer' : 'Show all apps';
+  apGrid.classList.toggle('few', few);
   $('.p-apps').classList.toggle('none', all.length === 0);
   apGrid.innerHTML = '';
   for (const a of list) {
@@ -958,6 +974,7 @@ function renderApps() {
   }
 }
 apFind.addEventListener('input', renderApps);
+$('.ap-all').addEventListener('click', () => { apAll = !apAll; renderApps(); });
 // typing needs the notch to take the keyboard for a moment (it gives it back on blur)
 apFind.addEventListener('pointerdown', () => post({ t: 'kbd', on: true }));
 apFind.addEventListener('blur', () => post({ t: 'kbd', on: false }));
@@ -967,6 +984,7 @@ apGrid.addEventListener('click', (e) => {
   const b = e.target.closest('.ap');
   if (!b) return;
   b.classList.add('busy'); setTimeout(() => b.classList.remove('busy'), 4500);
+  apBump(b.dataset.p);
   post({ t: 'phone-app', p: b.dataset.p });
 });
 

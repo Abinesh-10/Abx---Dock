@@ -3,6 +3,7 @@ package com.abxdock.app
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.net.http.SslCertificate
 import android.net.http.SslError
@@ -289,6 +290,40 @@ class MainActivity : Activity() {
             .putExtra(android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L))
     }
 
+    // ---- sending files from the phone to the PC, from inside the app ----
+    private var sending = false
+    fun pickToSend() {
+        if (sending) { js("window.onSend&&window.onSend({state:'busy'})"); return }
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }
+        runCatching { startActivityForResult(i, 7301) }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req != 7301 || res != RESULT_OK || data == null) return
+        val uris = ArrayList<android.net.Uri>()
+        data.clipData?.let { c -> for (k in 0 until c.itemCount) uris += c.getItemAt(k).uri }
+        if (uris.isEmpty()) data.data?.let { uris += it }
+        if (uris.isEmpty() || sending) return
+        sending = true
+        val count = uris.size
+        kotlin.concurrent.thread(name = "abx-send") {
+            var ok = 0
+            fun say(o: org.json.JSONObject) = js("window.onSend&&window.onSend(" + o + ")")
+            say(org.json.JSONObject().put("state", "start").put("count", count))
+            uris.forEachIndexed { idx, u ->
+                val (name, size) = PcLink.describe(this, u)
+                val base = org.json.JSONObject().put("count", count).put("i", idx + 1).put("name", name).put("total", size)
+                say(org.json.JSONObject(base.toString()).put("state", "prog").put("done", 0))
+                val r = runCatching { PcLink.uploadResumable(this, "api/phone/file", name, { contentResolver.openInputStream(u) }, size) { d -> say(org.json.JSONObject(base.toString()).put("state", "prog").put("done", d)) } }.getOrNull()
+                if (r == 200 || r == 204) ok++
+            }
+            sending = false
+            say(org.json.JSONObject().put("state", "done").put("ok", ok).put("count", count))
+        }
+    }
+
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
         if (code != 7 || !listenAfterGrant) return
@@ -434,6 +469,8 @@ class Bridge(private val a: MainActivity) {
     /** Wake-on-LAN: whether the PC's address is known, and sending the wake-up packet. */
     @JavascriptInterface fun wolKnown(): Boolean = Wake.known(a)
     @JavascriptInterface fun wakePc(): Boolean = Wake.send(a)
+    /** Opens Android's file picker; the chosen files go to the PC and window.onSend({state, ...}) reports how it is going. */
+    @JavascriptInterface fun sendToPc() = a.runOnUiThread { a.pickToSend() }
 
     /** Voice for the AI view; results come back through window.onSpeech({partial} | {text} | {error}). */
     @JavascriptInterface fun listen() = a.runOnUiThread { a.listen() }

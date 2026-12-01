@@ -183,7 +183,49 @@ class LinkService : Service() {
     private fun sendBattery() {
         if (batPct < 0) return
         batSentAt = SystemClock.elapsedRealtime()
-        PcLink.call(this, "POST", "api/phone/status", PcLink.who(this).put("bat", batPct).put("charging", batCharging))
+        PcLink.call(this, "POST", "api/phone/status", PcLink.who(this).put("bat", batPct).put("charging", batCharging).put("vit", vitals()))
+    }
+
+    /** How the phone is doing, for AbxHub's Check-up: heat, battery, memory, storage, network, uptime. Nothing here is personal. */
+    @Suppress("DEPRECATION")
+    private fun vitals(): JSONObject {
+        val o = JSONObject()
+        runCatching {
+            registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { b ->
+                o.put("temp", b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) / 10.0)
+                o.put("volt", b.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1))
+                o.put("health", b.getIntExtra(BatteryManager.EXTRA_HEALTH, 1))
+                o.put("plug", b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0))
+            }
+        }
+        runCatching { if (Build.VERSION.SDK_INT >= 29) o.put("thermal", (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).currentThermalStatus) }
+        runCatching {
+            val mi = android.app.ActivityManager.MemoryInfo()
+            (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(mi)
+            o.put("ramFree", mi.availMem / 1048576L).put("ramTotal", mi.totalMem / 1048576L)
+        }
+        runCatching {
+            val sf = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            o.put("diskFree", sf.availableBytes / 1048576L).put("diskTotal", sf.totalBytes / 1048576L)
+        }
+        runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            val kind = when {
+                caps == null -> "none"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "eth"
+                else -> "other"
+            }
+            o.put("net", kind)
+            if (kind == "wifi") (applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).connectionInfo?.let { w ->
+                o.put("rssi", w.rssi).put("link", w.linkSpeed).put("freq", w.frequency)
+            }
+        }
+        o.put("up", SystemClock.elapsedRealtime() / 60000L)            // minutes since the phone started
+        o.put("model", Build.MODEL).put("os", Build.VERSION.RELEASE)
+        return o
     }
 
     // ---- earbuds connected to this phone, and their charge (what Android hears from them over Bluetooth) ----

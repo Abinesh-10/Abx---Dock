@@ -120,6 +120,8 @@
       <div class="meter" id="mCpu"><span class="k">CPU</span><span class="segs"></span><span class="v">--</span></div>
       <div class="meter" id="mRam"><span class="k">RAM</span><span class="segs"></span><span class="v">--</span></div>
     </div>
+    <div class="hbtns">
+    <button class="key sq send-btn send-top" aria-label="Send files to PC" hidden><i class="ph ph-paper-plane-tilt"></i></button>
     <button id="remBtn" class="key sq" aria-label="Reminders"><i class="ph ph-bell-ringing"></i></button>
     <button id="ctlBtn" class="key sq" aria-label="Volume and brightness"><i class="ph ph-sliders-horizontal"></i></button>
     <div class="ctl-pop" id="ctlPop" hidden>
@@ -141,6 +143,7 @@
     </div>
     <button id="fsBtn" class="key sq" aria-label="Fullscreen"><i class="ph ph-corners-out"></i></button>
     <button id="setBtn" class="key sq" aria-label="Setup"><i class="ph ph-gear-six"></i></button>
+    </div>
   </header>
 
   <main id="views">
@@ -151,6 +154,7 @@
         <span class="mono" id="pageNo">01 / 01</span>
         <span class="cap faint" id="dockHint">Hold an icon to move it</span>
         <div class="routines" id="routines"></div>
+        <button class="key sq send-btn send-foot" aria-label="Send files to PC" hidden><i class="ph ph-paper-plane-tilt"></i></button>
         <button class="key" id="drawerBtn"><i class="ph ph-plus"></i>Library</button>
       </footer>
     </section>
@@ -339,9 +343,10 @@
             <button data-v="thin"><span class="pv" style="font: 200 26px 'Inter Display'; font-feature-settings: 'cv01'">9:41</span><small>Thin</small></button>
           </div></div>
           <div class="row"><span>Lyrics<small class="row-sub">On the Music &amp; lyrics screen</small></span><button class="switch" id="lyrics" role="switch" aria-label="Lyrics"></button></div>
-          <div class="row"><span>Minimal lyrics<small class="row-sub">While a song plays, the clock and credits fade so the words are the whole screen</small></span><button class="switch" id="minLyr" role="switch" aria-label="Minimal lyrics"></button></div>
-          <div class="row"><span>Bass glow<small class="row-sub">Arcs of light in the corners move with the bass</small></span><button class="switch" id="bass" role="switch" aria-label="Bass glow"></button></div>
-          <div class="row"><span>Colours<small class="row-sub" id="colSub">Lyrics and bass line</small></span><button class="key" id="colBtn"><i class="ph ph-palette"></i>Customise</button></div>
+          <div class="row tall"><span>Lyric motion<small class="row-sub">Follow the singer word by word, or light each line at once</small></span><div class="seg" id="segLyMotion"><button data-v="sweep">Word by word</button><button data-v="line">Line by line</button></div></div>
+          <div class="row"><span>Capitalise lyrics<small class="row-sub">Each word starts with a capital letter</small></span><button class="switch" id="lyCaps" role="switch" aria-label="Capitalise lyrics"></button></div>
+          <div class="row"><span>Minimal lyrics<small class="row-sub">Fade the clock so the words fill the screen</small></span><button class="switch" id="minLyr" role="switch" aria-label="Minimal lyrics"></button></div>
+          <div class="row"><span>Lyrics &amp; bass line<small class="row-sub" id="colSub">Colours, gradients, styles</small></span><button class="key" id="colBtn"><i class="ph ph-palette"></i>Customise</button></div>
         </div></div>
       </section>
 
@@ -350,18 +355,17 @@
         <div class="gb"><div class="gi">
           <div class="row"><span>Game mode<small class="row-sub">Auto shows it when a game starts on the PC</small></span><div class="seg" id="segGame"><button data-v="auto">Auto</button><button data-v="on">On</button><button data-v="off">Off</button></div></div>
           <div class="row"><span>Frame rate (FPS)<small class="row-sub" id="fpsSub">Reads frames from the game; Windows asks once</small></span><button class="key" id="fpsBtn">Allow</button></div>
-          <div class="row"><span>Preview<small class="row-sub">See it now, with this PC's live numbers</small></span><button class="key" id="gameNow"><i class="ph ph-gauge"></i>Show</button></div>
         </div></div>
       </section>
 
       <section class="grp" data-g="link">
         <button class="gh"><i class="ph ph-devices"></i><b>Phone &amp; PC</b><em>Lock, clipboard, notifications</em><i class="ph ph-caret-down chev"></i></button>
         <div class="gb"><div class="gi">
-          <div class="row"><span>Lock when I leave<small class="row-sub">Locks the PC about two minutes after this phone goes out of reach</small></span><button class="switch" id="lockAway" role="switch" aria-label="Lock when I leave"></button></div>
+          <div class="row"><span>Lock when I leave<small class="row-sub">Locks the PC when you walk away with the phone</small></span><button class="switch" id="lockAway" role="switch" aria-label="Lock when I leave"></button></div>
           <div class="row"><span>Clipboard<small class="row-sub">Copy on one, paste on the other</small></span><button class="switch" id="clipSync" role="switch" aria-label="Clipboard sync"></button></div>
           <div class="row" id="shotRow" hidden><span>Screenshots to PC<small class="row-sub" id="shotSub">A screenshot you take is on your PC’s clipboard a moment later</small></span><button class="key" id="shotBtn">Allow</button></div>
           <div class="row" id="wakeRow" hidden><span>Wake my PC<small class="row-sub" id="wakeSub">Turn your PC on from here when it’s asleep or off, on this network</small></span><button class="key" id="wakeBtn">Wake</button></div>
-          <div class="row" id="castRow" hidden><span>Mirror to PC<small class="row-sub">Show this screen on your PC over Wi-Fi, no cable</small></span><button class="key" id="castBtn">Start</button></div>
+          <div class="row" id="castRow" hidden><span>Mirror to PC<small class="row-sub">Show this screen on your PC, no cable</small></span><button class="key" id="castBtn">Start</button></div>
           <div class="row" id="bgRow" hidden><span>Works in the background<small class="row-sub" id="bgSub">Alarms, battery, earbuds and clipboard keep working when another app is open</small></span><button class="key" id="bgBtn">Allow</button></div>
           <div class="row" id="budsRow" hidden><span>Earbuds on this phone<small class="row-sub" id="budsSub">Show their charge on the PC and here</small></span><button class="key" id="budsBtn">Allow</button></div>
           <div class="row" id="notifRow" hidden><span>Notifications on PC<small class="row-sub" id="notifSub">Show this phone's notifications in the PC's Dynamic Island</small></span><button class="key" id="notifBtn">Allow</button></div>
@@ -373,17 +377,16 @@
         <div class="gb"><div class="gi">
           <div class="row"><span>Natural scrolling</span><button class="switch" id="natural" role="switch" aria-label="Natural scrolling"></button></div>
           <div class="row"><span>Haptics</span><button class="switch" id="haptics" role="switch" aria-label="Haptics"></button></div>
-          <div class="row"><span>Signature pad<small class="row-sub">Sign with your finger, paste it into any document on the PC</small></span><button class="key" id="signOpen"><i class="ph ph-signature"></i>Open</button></div>
+          <div class="row"><span>Signature pad<small class="row-sub">Sign with your finger, paste it on the PC</small></span><button class="key" id="signOpen"><i class="ph ph-signature"></i>Open</button></div>
         </div></div>
       </section>
 
       <section class="grp" data-g="conn">
         <button class="gh"><i class="ph ph-plugs-connected"></i><b>Connection</b><em id="connSum">Paired PC</em><i class="ph ph-caret-down chev"></i></button>
         <div class="gb"><div class="gi">
-          <div class="row"><span>Paired PC</span><span class="mono" id="hostName">&mdash;</span></div>
+          <div class="row"><span>Paired PC<small class="row-sub mono" id="hostName">&mdash;</small></span><button class="key warn" id="forget">Unpair</button></div>
           <div class="row" id="aboutRow" hidden><span>Connected over</span><span class="mono" id="aboutTxt">&mdash;</span></div>
           <div class="row" id="updRow" hidden><span>App update<small class="row-sub" id="updSub">A newer AbxDock is on your PC</small></span><button class="key acc" id="updBtn">Update</button></div>
-          <div class="row"><span>This PC</span><button class="key warn" id="forget">Unpair</button></div>
         </div></div>
       </section>
 
@@ -394,17 +397,22 @@
 <!-- ============ COLOURS ============ -->
 <aside id="colors" class="overlay side" hidden>
   <div class="panel setup">
-    <header class="phead"><div class="ptitle"><h2>Colours</h2></div><button class="key sq" id="colClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
+    <header class="phead"><div class="ptitle"><h2>Customise</h2></div><button class="key sq" id="colClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
     <div class="rows">
       <div class="cat" id="colCat"><button data-v="lyric">Lyric</button><button data-v="bass">Bass line</button></div>
+      <div class="row" id="bassSwRow" hidden><span>Bass line<small class="row-sub">Light at the screen's edge that moves with the bass</small></span><button class="switch" id="bassSw" role="switch" aria-label="Bass line"></button></div>
       <div class="cprev" id="colPrev"></div>
       <p class="cname" id="colName"></p>
+      <span class="cap sect" id="colStyleCap">Style</span>
+      <div class="sgrid" id="colStyle"></div>
       <span class="cap sect" id="colAutoCap">Automatic</span>
       <div class="cgrid" id="colAutoG"></div>
       <span class="cap sect">Soft</span>
       <div class="cgrid" id="colSoft"></div>
       <span class="cap sect">Strong</span>
       <div class="cgrid" id="colStrong"></div>
+      <span class="cap sect" id="colGradCap">Gradient</span>
+      <div class="cgrid" id="colGrad"></div>
     </div>
   </div>
 </aside>
@@ -524,6 +532,7 @@
 
 <div id="soonUi" role="status" aria-live="polite" hidden><b></b><span></span></div>
 <div id="toast" role="status" aria-live="polite"></div>
+<div id="sendBar" role="status" aria-live="polite" hidden><span class="sb-name"></span><span class="sb-pct"></span><i class="sb-line"><b></b></i></div>
 
 <script src="/js/lyricfx.js"></script>
 <script src="/js/card.js"></script>

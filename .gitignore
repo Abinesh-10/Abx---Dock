@@ -18,3 +18,14 @@ android/keystore/
 android/keystore.properties
 *.jks
 *.pfx
+
+# local env files, extra key formats, Kotlin cache
+.env
+.env.*
+*.keystore
+*.pem
+*.key
+.kotlin/
+
+# macOS
+.DS_Store

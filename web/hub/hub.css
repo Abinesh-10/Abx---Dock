@@ -288,3 +288,15 @@ h1, h2, h3, p { margin: 0; }
 .tpls .al { width: auto; margin-right: 4px; font-size: 12.5px; font-weight: 600; color: var(--dim); }
 .chip.tpl { cursor: pointer; border: 0; font: inherit; font-size: 12.5px; height: 28px; padding: 0 12px; transition: background .15s; }
 .chip.tpl:hover { background: rgba(255, 255, 255, .12); color: var(--ink); }
+
+/* phone vitals on the Check-up page */
+.sec h2 small { margin-left: 10px; font: 500 11.5px var(--font); color: var(--faint); text-transform: none; letter-spacing: 0; }
+.vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 10px; }
+.vt { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 14px 16px 15px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); min-width: 0; }
+.vt .vl { font: 600 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.vt b { font-size: 21px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt .vs { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vt::after { content: ""; position: absolute; top: 14px; right: 14px; width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(48, 209, 88, .55); }
+.vt.warn::after { background: var(--amber); box-shadow: 0 0 8px rgba(255, 159, 10, .55); } .vt.bad::after { background: var(--red); box-shadow: 0 0 8px rgba(255, 69, 58, .6); }
+.vt.warn b { color: var(--amber); } .vt.bad b { color: var(--red); }
+.vt.info::after { display: none; }

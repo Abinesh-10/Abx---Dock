@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -8,6 +9,8 @@ namespace AbxDock.Host;
 
 /// <summary>One line of the check-up. state: ok | warn | bad | info. fix: the id AbxHub sends back to repair it, or "".</summary>
 public sealed record Check(string id, string group, string title, string state, string detail, string fix = "");
+/// <summary>One tile of the phone's vitals: a label, the value, a line under it, and how it is doing (ok, warn, bad, info).</summary>
+public sealed record Vital(string id, string label, string value, string sub, string state);
 
 /// <summary>
 /// "Check-up": tests every link in the chain (the PC's assistant, the network, the phone's permissions and voice) and says in
@@ -17,6 +20,51 @@ public sealed record Check(string id, string group, string title, string state, 
 public static class Health
 {
     const string Pkg = "com.abxdock.app";
+
+    /// <summary>How the phone is doing right now, from what it last reported (empty when it hasn't reported lately).</summary>
+    public static (string name, int age, List<Vital> tiles) Vitals()
+    {
+        var tiles = new List<Vital>();
+        if (PhoneHub.Vitals() is not { } r) return ("", 0, tiles);
+        var v = r.v;
+        double N(string k, double d = -1) => v.TryGetProperty(k, out var e) && e.ValueKind == JsonValueKind.Number ? e.GetDouble() : d;
+        string S(string k) => v.TryGetProperty(k, out var e) && e.ValueKind == JsonValueKind.String ? e.GetString() ?? "" : "";
+        void T(string id, string label, string value, string sub, string state = "ok") => tiles.Add(new Vital(id, label, value, sub, state));
+
+        // heat
+        var t = N("temp");
+        if (t > -50) T("temp", "Temperature", $"{t:0.#} °C", t >= 45 ? "Too hot: let it cool down" : t >= 40 ? "Warm" : t >= 33 ? "Normal" : "Cool", t >= 45 ? "bad" : t >= 40 ? "warn" : "ok");
+        var th = (int)N("thermal");
+        if (th >= 0) T("thermal", "Heat state", new[] { "Normal", "Light", "Moderate", "Severe", "Critical", "Emergency", "Shutdown" }[Math.Min(th, 6)], th == 0 ? "Running at full speed" : th <= 2 ? "Slowing down a little to stay cool" : "Throttled hard: stop heavy use", th == 0 ? "ok" : th <= 2 ? "warn" : "bad");
+
+        // battery
+        var plug = (int)N("plug"); var hl = (int)N("health", 2); var volt = N("volt");
+        var via = (plug & 4) != 0 ? "wirelessly" : (plug & 1) != 0 ? "from the wall" : (plug & 2) != 0 ? "over USB" : "";
+        var hlText = hl switch { 3 => "Overheating", 4 => "Battery is dead", 5 => "Over-voltage", 6 => "Battery fault", 7 => "Too cold", _ => "" };
+        if (r.level >= 0) T("battery", "Battery", r.level + "%", (hlText != "" ? hlText : r.charging ? "Charging " + via : plug != 0 ? "Plugged in, full or holding" : "On battery") + (volt > 0 ? $" · {volt / 1000:0.00} V" : ""), hlText != "" ? "warn" : r.level <= 15 && !r.charging ? "warn" : "ok");
+
+        // memory and storage
+        double rt = N("ramTotal"), rf = N("ramFree");
+        if (rt > 0) T("ram", "Memory", $"{rf / 1024:0.#} GB free", $"of {rt / 1024:0.#} GB", rf / rt < 0.1 ? "warn" : "ok");
+        double dt = N("diskTotal"), df = N("diskFree");
+        if (dt > 0) T("disk", "Storage", $"{df / 1024:0} GB free", $"of {dt / 1024:0} GB", df / dt < 0.05 ? "bad" : df / dt < 0.1 ? "warn" : "ok");
+
+        // network
+        var net = S("net");
+        if (net != "")
+        {
+            var rssi = (int)N("rssi", -127); var link = (int)N("link"); var f = (int)N("freq");
+            var band = f > 5900 ? "6 GHz" : f > 4900 ? "5 GHz" : f > 2300 ? "2.4 GHz" : "";
+            if (net == "wifi") T("net", "Network", "Wi-Fi", string.Join(" · ", new[] { link > 0 ? link + " Mbps" : "", rssi > -127 ? rssi + " dBm" : "", band }.Where(x => x != "")), rssi > -127 && rssi < -80 ? "bad" : rssi > -127 && rssi < -67 ? "warn" : "ok");
+            else T("net", "Network", net switch { "cell" => "Mobile data", "eth" => "Ethernet", "none" => "No connection", _ => "Connected" }, net == "none" ? "Not online" : "", net == "none" ? "bad" : "ok");
+        }
+
+        // how long it has been on, and what it is
+        var up = (long)N("up");
+        if (up > 0) T("up", "Uptime", up >= 1440 ? $"{up / 1440}d {up % 1440 / 60}h" : up >= 60 ? $"{up / 60}h {up % 60}m" : $"{up}m", "Since the last restart", "info");
+        if (S("model") != "") T("dev", "Device", S("model"), "Android " + S("os"), "info");
+        return (r.name, r.ageSec, tiles);
+    }
 
     public static async Task<List<Check>> Run()
     {

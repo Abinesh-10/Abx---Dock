@@ -60,25 +60,40 @@ function cell(a, n) {
   return el;
 }
 
+// Every page is as full as it can be, with no empty cells: its rows hold exactly what the page has, and a row that isn't
+// full shares its width between its tiles (the page has 60 columns, which divide evenly for 1 to 6 tiles).
+function fit(pg) {
+  const cells = [...pg.children], n = cells.length, cols = +track.style.getPropertyValue('--cols') || 4;
+  if (!n) return;
+  const rows = Math.ceil(n / cols);
+  pg.style.gridTemplateRows = `repeat(${rows}, 1fr)`;
+  cells.forEach((c, i) => {
+    const row = Math.floor(i / cols), inRow = row === rows - 1 ? n - row * cols : cols;
+    c.style.gridColumn = `span ${60 / inRow}`;
+    c.classList.toggle('rs', i % cols === 0);
+  });
+}
+
 export function render() {
   geometry();
   track.innerHTML = '';
-  const per = S.perPage;
-  const total = Math.max(1, Math.ceil(S.layout.length / per));
+  const per = S.perPage, list = S.layout;
+  const total = Math.max(1, Math.ceil(list.length / per));
   page = Math.min(page, total - 1);
   for (let p = 0; p < total; p++) {
     const pg = document.createElement('div');
     pg.className = 'page';
     for (let i = 0; i < per; i++) {
-      const a = byId(S.layout[p * per + i]);
+      const a = byId(list[p * per + i]);
       if (a) pg.appendChild(cell(a, p * per + i + 1));
-      else {
-        const e = document.createElement('div');
-        e.className = 'cell empty';
-        e.innerHTML = '<i class="ph ph-plus"></i>';
-        pg.appendChild(e);
-      }
     }
+    if (!pg.children.length && !list.length) {                 // an empty dock: one plain invitation
+      const e = document.createElement('div');
+      e.className = 'cell empty';
+      e.innerHTML = '<i class="ph ph-plus"></i>';
+      pg.appendChild(e);
+    }
+    fit(pg);
     track.appendChild(pg);
   }
   go(page, false);
@@ -149,6 +164,7 @@ pages.addEventListener('pointermove', (e) => {
       const kids = [...over.parentElement.children];
       over.parentElement.insertBefore(g.cell, kids.indexOf(g.cell) < kids.indexOf(over) ? over.nextSibling : over);
       S.layout = [...track.querySelectorAll('.cell:not(.empty)')].map((c) => c.dataset.id);
+      fit(g.cell.parentElement);
       buzz(5);
     }
   }

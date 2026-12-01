@@ -35,8 +35,8 @@
 
   function html(words) {
     return words.map((w, i) => {
-      const held = clamp((w.d - 0.45) / 1.0);
-      return `<span class="w" data-i="${i}" style="--h:${held.toFixed(2)}">${esc(w.s)}</span>${w.sp ? ' ' : ''}`;
+      const held = clamp((w.d - 0.45) / 1.0), at = words.length > 1 ? i / (words.length - 1) : 0;
+      return `<span class="w" data-i="${i}" style="--h:${held.toFixed(2)};--p:${at.toFixed(3)}">${esc(w.s)}</span>${w.sp ? ' ' : ''}`;
     }).join('');
   }
 
@@ -69,6 +69,15 @@
   // p = the song's clock for this line. Touches only what actually moved.
   function step(spans, words, p, wave) {
     if (!spans.length) return;
+    if (window.LyricFX.motion === 'line') {
+      // Whole lines only: the sung line is simply lit, all of it at once. No word is lit, lifted or glowed on its own;
+      // the line itself fades and settles in through its own transition (see the styles).
+      for (const s of spans) {
+        put(s, '_x', 1e4, 1); put(s, '_a', 0, 0.002); put(s, '_g', 0, 0.004);
+        if (s._hot) { s._hot = false; s.classList.remove('hot'); }
+      }
+      return;
+    }
     const L = strip(spans), now = performance.now();
     const goal = target(L, words, p);
     const dt = Math.min(0.1, (now - (spans._t || now)) / 1000); spans._t = now;
@@ -89,7 +98,8 @@
       } else {
         // rises as the light reaches it (over about half a word, never quicker than a breath), then stays up
         const rise = clamp((x + soft) / Math.max(a.w * 0.6 + soft * 2, soft * 3));
-        lift = rise * rise * (3 - 2 * rise);
+        const q = rise - 1;                                         // a springy arrival: it overshoots a little, then settles
+        lift = rise >= 1 ? 1 : 1 + 2.1 * q * q * q + 1.1 * q * q;
       }
       put(s, '_a', lift, 0.002);
       // glow only for words the singer really holds ("Youuuu"): it swells in while the note is held, and melts away after
@@ -182,5 +192,6 @@
   // Mild colours that sit well on black, for people who'd rather pick one than follow the cover.
   const TINTS = { cream: '#f1f0eb', warm: '#ffd2b5', cool: '#bcdcff' };
 
-  window.LyricFX = { build, html, step, settle, index, esc, prepare, dots, tint, TINTS };
+  window.LyricFX = { motion: 'sweep',   // 'line' (the phone): whole lines only; 'sweep' (the PC island): the light follows the singer through the line
+    build, html, step, settle, index, esc, prepare, dots, tint, TINTS };
 })();

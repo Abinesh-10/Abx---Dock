@@ -339,7 +339,15 @@ public static partial class Server
             case "/api/hub/health":
                 {
                     var checks = await Health.Run();
-                    await Reply(ctx, 200, new { at = DateTimeOffset.Now.ToUnixTimeMilliseconds(), checks });
+                    var vit = Health.Vitals();
+                    await Reply(ctx, 200, new { at = DateTimeOffset.Now.ToUnixTimeMilliseconds(), checks, vitals = new { name = vit.name, age = vit.age, tiles = vit.tiles } });
+                    return;
+                }
+            // just the phone's vitals (cheap), for the Check-up page to keep them fresh
+            case "/api/hub/vitals":
+                {
+                    var vit = Health.Vitals();
+                    await Reply(ctx, 200, new { name = vit.name, age = vit.age, tiles = vit.tiles });
                     return;
                 }
             case "/api/hub/healthfix" when post:

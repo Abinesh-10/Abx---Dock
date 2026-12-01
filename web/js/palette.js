@@ -9,3 +9,16 @@ export const STRONG = [
 ];
 export const nameOf = (hex) => [...SOFT.map((c) => [...c, 'soft']), ...STRONG.map((c) => [...c, 'strong'])].find((c) => c[1] === hex);
 export const rgbOf = (hex) => { const n = parseInt(hex.slice(1), 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; };
+
+// Mild three-stop gradients for the lyrics: the colour runs along each line, left to right. Stored as "g:<name>".
+export const GRADS = [
+  ['Dusk', ['#ffc3d0', '#d6c8ff', '#bcdcff']],
+  ['Sunrise', ['#ffd2b5', '#ffc3d0', '#d6c8ff']],
+  ['Lagoon', ['#bcdcff', '#a9e4e0', '#bdeed3']],
+  ['Meadow', ['#bdeed3', '#ecdcb8', '#ffd2b5']],
+  ['Orchid', ['#d6c8ff', '#ffc3d0', '#ffd2b5']],
+  ['Opal', ['#f1f0eb', '#bcdcff', '#d6c8ff']],
+];
+export const gradOf = (v) => (typeof v === 'string' && v.startsWith('g:') ? GRADS.find((g) => g[0] === v.slice(2)) : null);
+// The four bass styles
+export const BASS_STYLES = [['corners', 'Corners'], ['halo', 'Halo'], ['waves', 'Waves'], ['aurora', 'Aurora']];

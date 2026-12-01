@@ -43,7 +43,7 @@ img { -webkit-user-drag: none; }
    draw every frame at the screen's full rate (this was most of the island's idle CPU). */
 .v:not(.on), .v:not(.on) * { animation-play-state: paused !important; }
 .v-music { --vw: var(--mw, 292px); --vh: 28px; } .v-rec { --vw: 236px; --vh: 28px; } .v-hud { --vw: 344px; --vh: 58px; }
-.v-notice { --vw: var(--nw, 300px); --vh: 28px; } .v-toast { --vw: 432px; --vh: 80px; } .v-open { --vw: 664px; --vh: var(--oh, 216px); }
+.v-buds { --vw: 392px; --vh: 86px; } .v-notice { --vw: var(--nw, 300px); --vh: 28px; } .v-toast { --vw: 432px; --vh: 80px; } .v-open { --vw: 664px; --vh: var(--oh, 216px); }
 
 /* closed rows: left thing, right thing, nothing in the middle (where a camera would be) */
 .v-music, .v-rec, .v-notice { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 9px; }
@@ -172,14 +172,17 @@ img { -webkit-user-drag: none; }
 
 /* ---------------- open ---------------- */
 .v-open { display: flex; flex-direction: column; padding: 8px 18px 16px; }
-.o-head { display: flex; align-items: center; justify-content: space-between; height: 30px; flex: none; }
-.tabs { display: flex; gap: 4px; }
-.tabs button { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: 13px; color: var(--dim); font-weight: 600; font-size: 12.5px;
+.o-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 30px; flex: none; white-space: nowrap; }
+.tabs { display: flex; gap: 2px; flex: none; }
+.tabs button { display: flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; flex: none; border-radius: 13px; color: var(--dim); font-weight: 600; font-size: 12.5px;
   transition: background .25s, color .25s; }
 .tabs button i { font-size: 14px; }
 .tabs button.on { background: rgba(255, 255, 255, .11); color: var(--ink); }
 .tabs button:hover:not(.on) { color: var(--ink); }
-.o-right { display: flex; align-items: center; gap: 10px; }
+.o-right { display: flex; align-items: center; gap: 9px; flex: none; min-width: 0; }
+.o-right .ico { flex: none; }
+.o-right .batt + .batt { padding-left: 9px; border-left: 1px solid rgba(255, 255, 255, .09); }   /* the chips read as a quiet group */
+.o-right:has(#buds:not(.none)) .stats, .o-right:has(#pbat:not(.none)) .stats { display: none; }              /* too crowded for CPU and RAM as well */
 .ico { width: 26px; height: 26px; border-radius: 13px; display: grid; place-items: center; color: var(--dim); font-size: 15px; transition: background .2s, color .2s; }
 .ico:hover { background: rgba(255, 255, 255, .1); color: var(--ink); }
 .ico { position: relative; }
@@ -196,12 +199,12 @@ img { -webkit-user-drag: none; }
 .stat.hot b { color: #ff9f0a; }
 
 /* battery chip, iOS style */
-.batt { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.batt { display: flex; align-items: center; gap: 5px; flex: none; font-weight: 600; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .batt-ic { position: relative; width: 24px; height: 11.5px; border: 1.3px solid rgba(235, 235, 245, .45); border-radius: 3.5px; padding: 1.3px; }
 .batt-ic::after { content: ""; position: absolute; right: -3.6px; top: 3px; width: 1.8px; height: 3.6px; border-radius: 0 1px 1px 0; background: rgba(235, 235, 245, .45); }
 .batt-ic b { display: block; height: 100%; width: 50%; border-radius: 1.5px; background: var(--ink); }
 .batt.low .batt-ic b { background: #ff453a; } .batt.charging .batt-ic b { background: #30d158; }
-.batt-bolt { display: none; font-size: 11px; color: #30d158; margin-left: -3px; }
+.batt .batt-bolt { display: none; font-size: 11px; color: #30d158; margin-left: -3px; }
 .batt.charging .batt-bolt { display: block; }
 .batt.none { display: none; }
 .batt-ph { font-size: 12px; opacity: .6; margin-right: -2px; }
@@ -433,7 +436,7 @@ img { -webkit-user-drag: none; }
 /* ---------------- to-do ----------------
    Written in the notch, kept in view: the next one rides on the closed island. Ticking one fills the circle, draws the
    check and strikes the line, then the row folds away â€” the Reminders feel, all on the compositor. */
-.tab-n { font-style: normal; font-size: 10.5px; font-weight: 700; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: none; place-items: center;
+.tab-n { flex: none; font-style: normal; font-size: 10.5px; font-weight: 700; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: none; place-items: center;
   background: rgba(255, 255, 255, .14); color: var(--ink); font-variant-numeric: tabular-nums; }
 .tab-n.has { display: grid; }
 .p-todo { display: flex; flex-direction: column; gap: 10px; }
@@ -452,11 +455,12 @@ img { -webkit-user-drag: none; }
   font: 600 11.5px var(--font); color-scheme: dark; }
 .td-time.set { color: #ff9f0a; background: rgba(255, 159, 10, .14); }
 .td-time::-webkit-calendar-picker-indicator { opacity: .5; filter: invert(1); width: 12px; height: 12px; margin-left: 2px; }
-.td-due { flex: none; font-size: 11px; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
+.td-due { flex: none; min-width: 5.2em; text-align: right; font-size: 11px; font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; }
 .td-due.soon { color: #ff9f0a; } .td-due.over { color: #ff453a; }
 .td-list { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 32px; column-gap: 14px; overflow-y: auto; scrollbar-width: none; align-content: start; }
 .td { position: relative; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 0 4px; border-radius: 9px; transition: background .2s; }
 .td:hover { background: rgba(255, 255, 255, .05); }
+.td-list:not(:has(.td:nth-child(4))) { grid-template-columns: 1fr; }          /* up to three fit in one tidy column; more flow into two */
 .td.new { animation: tdIn .5s var(--spring); }
 @keyframes tdIn { from { opacity: 0; transform: translateY(-6px) scale(.97); } }
 .td-c { position: relative; width: 19px; height: 19px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1.6px rgba(235, 235, 245, .4); transition: box-shadow .2s; }
@@ -464,7 +468,7 @@ img { -webkit-user-drag: none; }
 .td-c::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #ff9f0a; transform: scale(0); transition: transform .35s var(--spring); }
 .td-c svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #000; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
   stroke-dasharray: 14; stroke-dashoffset: 14; transition: stroke-dashoffset .3s ease .12s; }
-.td-t { position: relative; flex: 0 1 auto; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
+.td-t { position: relative; flex: 1 1 0; min-width: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
 .td-t::after { content: ""; position: absolute; left: 0; top: 52%; height: 1.4px; width: 0; background: rgba(235, 235, 245, .55); transition: width .35s ease .1s; }
 .td-e { flex: 1; min-width: 0; height: 24px; background: rgba(255, 255, 255, .08); border: 0; outline: 0; border-radius: 6px; padding: 0 6px; color: var(--ink); font: 500 13px var(--font); }
 .td-x { margin-left: auto; width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; font-size: 11px; color: var(--dim); opacity: 0; flex: none; transition: opacity .2s, background .2s; }
@@ -546,3 +550,46 @@ img { -webkit-user-drag: none; }
 .p-apps.none .ap-empty { display: flex; }
 .p-apps.none .ap-grid { visibility: hidden; }
 
+
+.o-right { padding-right: 4px; }
+.set-foot .batt { font-size: 12.5px; gap: 6px; }
+.set-foot .batt .batt-lbl { color: var(--dim); font-weight: 500; }
+
+/* ---------------- earbuds connecting (the Apple way) ----------------
+   The island swells into a capsule; the pair drops in one bud after the other, a soft ripple leaves them, the name and
+   "Connected" rise in, and the charge ring draws itself to the level while the number counts up. */
+.v-buds { display: grid; grid-template-columns: 96px minmax(0, 1fr) 58px; align-items: center; column-gap: 6px; padding: 0 20px 0 10px; letter-spacing: 0; }
+.bd-art { position: relative; height: 100%; display: grid; place-items: center; }
+.bd-svg { width: 74px; height: auto; position: relative; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .55)); overflow: visible; }
+.bud { transform-box: fill-box; transform-origin: 50% 30%; }
+.bd-pulse { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .55); opacity: 0; }
+.v-buds.go .bud.l { animation: budIn .8s cubic-bezier(.2, 1.35, .3, 1) .05s both; }
+.v-buds.go .bud.r { animation: budIn .8s cubic-bezier(.2, 1.35, .3, 1) .17s both; --dx: 16px; --rot: 26deg; }
+.v-buds.go .bd-pulse { animation: budPulse 1.35s cubic-bezier(.2, .6, .3, 1) .38s both; }
+.v-buds.go .bd-pulse.p2 { animation-delay: .6s; }
+@keyframes budIn { from { opacity: 0; transform: translate(var(--dx, -16px), -16px) rotate(calc(var(--rot, -26deg))) scale(.55); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes budPulse { from { opacity: .55; transform: scale(.5); } to { opacity: 0; transform: scale(1.9); } }
+.bd-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bd-name { font-size: 15.5px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
+.bd-sub { font-size: 12.5px; font-weight: 500; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.bd-sub::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #30d158; box-shadow: 0 0 8px rgba(48, 209, 88, .7); }
+.v-buds.go .bd-name { animation: bdUp .55s cubic-bezier(.2, .9, .25, 1) .22s both; }
+.v-buds.go .bd-sub { animation: bdUp .55s cubic-bezier(.2, .9, .25, 1) .34s both; }
+@keyframes bdUp { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+.bd-ring { position: relative; width: 52px; height: 52px; display: grid; place-items: center; }
+.bd-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
+.bd-ring circle { fill: none; stroke-width: 3.6; stroke-linecap: round; }
+.bd-ring .trk { stroke: rgba(255, 255, 255, .14); }
+.bd-ring .arc { stroke: #f5f5f7; stroke-dasharray: 113.1; stroke-dashoffset: calc(113.1 * (1 - var(--lvl, 0) / 100)); filter: drop-shadow(0 0 5px rgba(255, 255, 255, .35)); }
+.v-buds.low .bd-ring .arc { stroke: #ff453a; filter: drop-shadow(0 0 5px rgba(255, 69, 58, .5)); }
+.v-buds.go .bd-ring .arc { animation: bdRing 1.05s cubic-bezier(.2, .8, .2, 1) .3s both; }
+@keyframes bdRing { from { stroke-dashoffset: 113.1; } }
+.bd-pct { position: relative; font-size: 13px; font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.v-buds.go .bd-pct { animation: bdUp .5s ease .3s both; }
+
+/* Phone apps, most used only: one roomy row, nothing empty beneath it */
+.ap-all { margin-right: 2px; }
+.ap-grid.few { grid-template-columns: repeat(8, 1fr); grid-template-rows: 1fr; grid-auto-rows: 0; align-content: stretch; gap: 0 4px; justify-content: stretch; }
+.ap-grid.few .ap { justify-self: center; align-self: center; }
+.ap-grid.few .ap img, .ap-grid.few .ap i { width: 46px; height: 46px; }
+.ly-line { text-transform: capitalize; }

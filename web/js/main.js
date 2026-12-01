@@ -13,12 +13,13 @@ import { startAi } from './ai.js';
 import { startLocal, stopLocal } from './local.js';
 import { loadRoutines } from './routines.js';
 import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
-import { SOFT, STRONG, nameOf } from './palette.js';
+import { SOFT, STRONG, GRADS, BASS_STYLES, nameOf, gradOf } from './palette.js';
 import { emitGame, previewGame, fpsState, fpsAllow } from './game.js';
 import './clip.js';
 import './cardui.js';
 import './alarm.js';
 import './reminders.js';
+import './send.js';
 import './phonestatus.js';
 import './buds.js';
 
@@ -184,16 +185,16 @@ $('#rail').addEventListener('click', (e) => { const b = e.target.closest('[data-
 // ---------- setup ----------
 const sheet = $('#settings');
 const mark = (seg, val) => $$('button', seg).forEach((b) => b.classList.toggle('on', b.dataset.v === String(val)));
-const SWITCHES = ['natural', 'haptics', 'labels', 'lyrics', 'minLyr', 'bass'];
+const SWITCHES = ['natural', 'haptics', 'labels', 'lyrics', 'lyCaps', 'minLyr'];
 function sync() {
   mark($('#segMode'), prefs.mode); mark($('#segPer'), S.perPage); mark($('#segSb'), prefs.sbIdle); mark($('#segFace'), prefs.sbFace); mark($('#segClock'), prefs.clockFont);
-  mark($('#segGame'), prefs.game);
+  mark($('#segGame'), prefs.game); mark($('#segLyMotion'), prefs.lyMotion || 'sweep');
   for (const k of SWITCHES) $('#' + k).classList.toggle('on', !!prefs[k]);
   for (const k of ['lockAway', 'clipSync']) $('#' + k).classList.toggle('on', !!S.pcPrefs?.[k === 'clipSync' ? 'clipboard' : k]);
   $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.accent));
-  $('#colSub').textContent = `Lyrics ${colourName(prefs.lyColor, 'Cover')} · Bass ${colourName(prefs.bassColor, 'Signal')}`;
+  $('#colSub').textContent = `Lyrics ${colourName(prefs.lyColor, 'Cover')} · Bass ${BASS_STYLES.find((b) => b[0] === prefs.bassStyle)?.[1] || 'Corners'}`;
 }
-const colourName = (v, auto) => (v === 'auto' || v === 'signal' ? auto : nameOf(v)?.[0] || 'Custom');
+const colourName = (v, auto) => (v === 'auto' || v === 'signal' ? auto : gradOf(v)?.[0] || nameOf(v)?.[0] || 'Custom');
 Object.entries(ACCENTS).forEach(([a, c]) => {
   const b = document.createElement('button');
   b.dataset.a = a; b.style.background = c; b.setAttribute('aria-label', a);
@@ -207,6 +208,7 @@ seg('#segSb', (v) => { prefs.sbIdle = +v; savePrefs(); bumpIdle(); });
 seg('#segFace', (v) => setFace(v));
 seg('#segClock', (v) => setClockFont(v));
 seg('#segGame', (v) => { prefs.game = v; savePrefs(); emitGame(); });
+seg('#segLyMotion', (v) => { prefs.lyMotion = v; savePrefs(); });
 for (const k of SWITCHES) {
   $('#' + k).onclick = () => { prefs[k] = !prefs[k]; savePrefs(); sync(); if (k === 'labels') render(); };
 }
@@ -228,7 +230,6 @@ async function loadPcPrefs() { try { S.pcPrefs = await (await api('pcprefs')).js
 const pcPref = (k, v) => { S.pcPrefs = { ...S.pcPrefs, [k]: v }; sync(); api('pcprefs', { [k]: v }).catch(() => {}); };
 $('#lockAway').onclick = () => pcPref('lockAway', !S.pcPrefs?.lockAway);
 $('#clipSync').onclick = () => pcPref('clipboard', !S.pcPrefs?.clipboard);
-$('#gameNow').onclick = () => { closeSheet(); previewGame(); };
 async function syncFps() {
   const st = await fpsState();
   if (!st) return;
@@ -252,26 +253,52 @@ let colTab = 'lyric';
 const AUTO_CHIP = { lyric: ['auto', 'Match the song’s cover', 'cover'], bass: ['signal', 'Your Signal colour', 'sig'] };
 function drawColors() {
   mark($('#colCat'), colTab);
+  $('#bassSwRow').hidden = colTab !== 'bass';
+  $('#bassSw').classList.toggle('on', !!prefs.bass);
+  $('#colors').classList.toggle('bass-off', colTab === 'bass' && !prefs.bass);
   const key = colTab === 'lyric' ? 'lyColor' : 'bassColor', cur = prefs[key], [autoV, autoLabel, autoCls] = AUTO_CHIP[colTab];
   const chip = ([name, hex]) => `<button data-c="${hex}" class="${hex === cur ? 'on' : ''}" aria-label="${name}" style="background:${hex}"></button>`;
   $('#colAutoCap').textContent = colTab === 'lyric' ? 'Automatic' : 'Automatic';
   $('#colAutoG').innerHTML = `<button data-c="${autoV}" class="${autoCls}${cur === autoV ? ' on' : ''}" aria-label="${autoLabel}"></button><span class="cauto">${autoLabel}</span>`;
+  const lyr = colTab === 'lyric';
+  $('#colStyleCap').hidden = $('#colStyle').hidden = lyr;
+  $('#colGradCap').hidden = $('#colGrad').hidden = !lyr;
+  $('#colGrad').classList.add('gr');
+  $('#colGrad').innerHTML = GRADS.map(([name, [a, b, c]]) => `<button data-c="g:${name}" class="grad${cur === 'g:' + name ? ' on' : ''}" aria-label="${name}" style="background:linear-gradient(120deg,${a},${b},${c})"></button>`).join('');
+  $('#colStyle').innerHTML = BASS_STYLES.map(([id, label]) => `<button data-s="${id}" class="${prefs.bassStyle === id ? 'on' : ''}" aria-label="${label}">${styleIcon(id)}<span>${label}</span></button>`).join('');
+  $('#colStyle').style.setProperty('--sc', prefs.bassColor && prefs.bassColor !== 'signal' ? prefs.bassColor : 'var(--accent)');
   $('#colSoft').innerHTML = SOFT.map(chip).join('');
   $('#colStrong').innerHTML = STRONG.map(chip).join('');
-  const hit = nameOf(cur);
-  $('#colName').textContent = hit ? `${hit[0]} · ${hit[2]}` : autoLabel;
-  const c = hit ? hit[1] : null;
+  const hit = nameOf(cur), gr = gradOf(cur);
+  $('#colName').textContent = gr ? `${gr[0]} · gradient` : hit ? `${hit[0]} · ${hit[2]}` : autoLabel;
+  const c = hit ? hit[1] : gr ? gr[1][0] : null;
+  $('#colPrev').classList.toggle('grad', !!gr);
+  if (gr) gr[1].forEach((v, i) => $('#colPrev').style.setProperty('--g' + (i + 1), v));
   $('#colPrev').dataset.k = colTab;
   $('#colPrev').style.setProperty('--pc', c || (colTab === 'bass' ? 'var(--accent)' : '#fff'));
   $('#colPrev').classList.toggle('auto', !c && colTab === 'lyric');
   $('#colPrev').innerHTML = colTab === 'lyric'
     ? '<p><span class="lit">Let her go</span> <span class="dim">and you let it</span></p>'
-    : '<svg viewBox="0 0 220 110" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round">'
-      + '<path d="M12 46V26a14 14 0 0 1 14-14h20"/><path d="M208 46V26a14 14 0 0 0-14-14h-20"/>'
-      + '<path d="M12 64v20a14 14 0 0 0 14 14h20"/><path d="M208 64v20a14 14 0 0 1-14 14h-20"/></g></svg>';
+    : styleIcon(prefs.bassStyle, true);
 }
+// A tiny drawing of each bass style: the screen as a rounded outline, the light in the style's own place.
+function styleIcon(id, big) {
+  const w = big ? 220 : 64, h = big ? 110 : 40, sw = big ? 3.2 : 2.4, r = big ? 14 : 8, i = big ? 12 : 4;
+  const arms = `<path d="M${i} ${h * .42}V${i + r}a${r} ${r} 0 0 1 ${r}-${r}h${w * .2}"/><path d="M${w - i} ${h * .42}V${i + r}a${r} ${r} 0 0 0-${r}-${r}h-${w * .2}"/><path d="M${i} ${h * .58}V${h - i - r}a${r} ${r} 0 0 0 ${r} ${r}h${w * .2}"/><path d="M${w - i} ${h * .58}V${h - i - r}a${r} ${r} 0 0 1-${r} ${r}h-${w * .2}"/>`;
+  const wave = (y0, amp, op) => `<path d="M${i} ${y0} C${w * .2} ${y0 - amp} ${w * .3} ${y0 - amp} ${w * .5} ${y0} S${w * .8} ${y0 + amp} ${w - i} ${y0}" opacity="${op}"/>`;
+  const body = {
+    corners: arms,
+    halo: `<rect x="${i}" y="${i}" width="${w - 2 * i}" height="${h - 2 * i}" rx="${r + 4}" stroke-width="${sw * 1.25}"/><rect x="${i - sw * 1.6}" y="${i - sw * 1.6}" width="${w - 2 * i + sw * 3.2}" height="${h - 2 * i + sw * 3.2}" rx="${r + 6}" opacity=".25"/>`,
+    waves: wave(h - i - h * .08, h * .1, 1) + wave(h - i - h * .22, h * .09, .5) + wave(h - i - h * .36, h * .08, .25),
+    aurora: `<circle cx="${w * .22}" cy="${h - i}" r="${h * .3}" fill="currentColor" stroke="none" opacity=".32"/><circle cx="${w * .5}" cy="${h - i + 2}" r="${h * .36}" fill="currentColor" stroke="none" opacity=".42"/><circle cx="${w * .78}" cy="${h - i}" r="${h * .3}" fill="currentColor" stroke="none" opacity=".32"/>`,
+  }[id] || arms;
+  return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round">${body}</g></svg>`;
+}
+$('#bassSw').onclick = () => { prefs.bass = !prefs.bass; savePrefs(); sync(); drawColors(); buzz(8); };
 $$('#colCat button').forEach((b) => { b.onclick = () => { colTab = b.dataset.v; drawColors(); buzz(6); }; });
 colors.addEventListener('click', (e) => {
+  const st = e.target.closest('button[data-s]');
+  if (st) { prefs.bassStyle = st.dataset.s; savePrefs(); drawColors(); sync(); buzz(8); return; }
   const b = e.target.closest('button[data-c]');
   if (!b) return;
   prefs[colTab === 'lyric' ? 'lyColor' : 'bassColor'] = b.dataset.c;
