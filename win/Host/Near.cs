@@ -18,12 +18,18 @@ public static class Near
     static BluetoothLEAdvertisementWatcher watcher;
     static readonly object Gate = new();
 
-    sealed class State { public readonly Queue<(long at, int rssi)> Strong = new(); public bool Armed = true; public long Fired, Heard; }
+    // Only distance counts, never a timer: a phone fires once as it arrives close, and can fire again only after it has
+    // been seen clearly away. "Close" is judged on the middle of its last few readings, so one stray strong one does nothing.
+    sealed class State { public readonly Queue<(long at, int rssi)> Recent = new(); public bool Armed; }
+    const int Floor = -50;        // "close" can never mean weaker than this: at arm’s length a phone reads about -55 to -70
+    const int Away = 10;          // this many dB under "close" counts as taken away
     static readonly Dictionary<string, State> Phones = new();
     static List<int> calibrating;
 
     /// <summary>How strong the hello must arrive to count as "against the PC" (dBm, closer to 0 is stronger).</summary>
-    public static int Threshold => Store.D.pc.nearRssi is var v and < -15 and > -80 ? v : -42;
+    /// <summary>A calibration is kept only if it was taken up close; an old one made from across the room is ignored.</summary>
+    public static bool Calibrated => Store.D.pc.nearRssi is < -15 and >= Floor;
+    public static int Threshold => Store.D.pc.nearRssi is var v and < -15 and >= Floor ? v : -45;
     /// <summary>"listening", "off" (no phone asks for it) or "no-bluetooth".</summary>
     public static string Status { get; private set; } = "off";
     public static int Last { get; private set; }
@@ -59,21 +65,22 @@ public static class Near
         using (var r = Windows.Storage.Streams.DataReader.FromBuffer(data.Data)) r.ReadBytes(bytes);
         if (bytes[0] != 'A' || bytes[1] != 'B' || bytes[2] != 'X' || bytes[3] != '1') return;
         var id = Convert.ToHexString(bytes, 4, 4).ToLowerInvariant();
+        var rssi = (int)e.RawSignalStrengthInDBm;
+        if (rssi <= -100 || rssi >= 0) return;                         // not a real reading
         string hit = null;
         lock (Gate)
         {
             var now = Environment.TickCount64;
-            var rssi = e.RawSignalStrengthInDBm;
             if (!Phones.TryGetValue(id, out var p)) Phones[id] = p = new State();
-            Last = rssi;
             calibrating?.Add(rssi);
-            if (now - p.Heard > 3000) p.Armed = true;                  // came back after being away
-            p.Heard = now;
-            if (rssi >= Threshold) p.Strong.Enqueue((now, rssi));
-            else if (rssi < Threshold - 12) { p.Armed = true; p.Strong.Clear(); }      // taken away again: ready for the next time
-            while (p.Strong.Count > 0 && now - p.Strong.Peek().at > 900) p.Strong.Dequeue();
-            // three strong ones inside a second: one stray reflection doesn't set it off
-            if (p.Armed && p.Strong.Count >= 3 && now - p.Fired > 6000) { p.Armed = false; p.Fired = now; p.Strong.Clear(); hit = id; }
+            p.Recent.Enqueue((now, rssi));
+            while (p.Recent.Count > 7 || now - p.Recent.Peek().at > 1500) p.Recent.Dequeue();   // the last moment only
+            if (p.Recent.Count < 4) return;
+            var sorted = p.Recent.Select(r => r.rssi).OrderBy(x => x).ToList();
+            var level = sorted[sorted.Count / 2];
+            Last = level;
+            if (level < Threshold - Away) p.Armed = true;               // clearly away: the next arrival counts
+            else if (p.Armed && level >= Threshold) { p.Armed = false; hit = id; }
         }
         if (hit != null && calibrating == null) Close?.Invoke(hit);
     }
@@ -88,7 +95,8 @@ public static class Near
         if (got == null || got.Count < 5) return "Couldn’t hear the phone. Check Bluetooth is on, and AbxDock is open on it";
         var sorted = got.OrderBy(x => x).ToList();
         var typical = sorted[sorted.Count / 2];
-        var threshold = Math.Clamp(typical - 6, -70, -20);
+        if (typical < Floor - 2) return $"That reads like arm’s length ({typical} dBm). Hold the phone right against the PC, then calibrate again";
+        var threshold = Math.Clamp(typical - 5, Floor, -20);
         Store.Update(d => d.pc.nearRssi = threshold);
         Server.Diag($"near: calibrated, held close reads {typical} dBm, threshold {threshold}");
         return "Set. Bring the phone to that spot to greet this PC";

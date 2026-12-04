@@ -366,7 +366,7 @@ public static partial class Server
                         if (what == "calibrate") msg = await Near.Calibrate();
                         else if (what == "try") { await Task.Delay(300); TryDrop(); }
                     }
-                    await Reply(ctx, 200, new { status = Near.Status, threshold = Near.Threshold, calibrated = Store.D.pc.nearRssi != 0, last = Near.Last, msg });
+                    await Reply(ctx, 200, new { status = Near.Status, threshold = Near.Threshold, calibrated = Near.Calibrated, last = Near.Last, msg });
                     return;
                 }
             case "/api/hub/healthfix" when post:

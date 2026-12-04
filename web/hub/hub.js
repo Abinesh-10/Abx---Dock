@@ -194,7 +194,7 @@ function renderDevices() {
     <div class="dev-acts"><button class="btn primary sm" data-act="pair-go">Pair and set up</button><button class="btn ghost sm" data-act="pair-close">Cancel</button></div>${pr.msg ? `<p class="pmsg">${esc(pr.msg)}</p>` : ''}`
     : `<p>No USB cable needed. Android’s Wireless debugging pairs this PC with your phone once; AbxDock then sets the phone up for the background.</p><button class="btn sm" data-act="pair-open">Set up wirelessly</button>`) : ''}</div></div>`;
   const nr = S.near;
-  const nearCard = nr ? `<div class="sec"><h2>Bring it close</h2><div class="card pairc"><p>Hold your phone against this PC, with AbxDock open on it, to send things across. Turn it on in the phone under Setup, Phone &amp; PC.${nr.status === 'no-bluetooth' ? ' <b>Bluetooth on this PC isn’t available.</b>' : ''}</p>
+  const nearCard = nr ? `<div class="sec"><h2>Bring it close</h2><div class="card pairc"><p>Touch your phone to this PC, with AbxDock open on it, to send things across. It reacts only up close, once each time you bring it. Turn it on in the phone under Setup, Phone &amp; PC; calibrate with the phone touching the PC.${nr.status === 'no-bluetooth' ? ' <b>Bluetooth on this PC isn’t available.</b>' : ''}</p>
     ${nr.msg ? `<p class="pmsg">${esc(nr.msg)}</p>` : ''}<div class="dev-acts"><button class="btn sm" data-act="near-cal">${nr.calibrated ? 'Calibrate again' : 'Calibrate'}</button><button class="btn ghost sm" data-act="near-try">See the effect</button></div></div></div>` : '';
   // one card for adding: scan or copy, then the PIN. The phone gets the build that can send notifications and calls
   const tail = view.addFor === 'phone' ? '/app/full' : '/app';
@@ -469,7 +469,7 @@ async function action(a, el) {
     else if (a === 'tpl') { const t = S.auto.templates[+el.dataset.i]; view.auto = { when: t.when, whenValue: t.whenValue, days: t.days, act: t.act, actValue: t.actValue, name: t.name }; paint(true); }
     else if (a === 'find') { await api('hub/find', { a: 'ring', dev: el.dataset.dev }); toast('Ringing your phone. Open AbxDock or tap Stop on it to silence', 4000); }
     else if (a === 'callme') { await api('hub/callme', { dev: el.dataset.dev }); toast('Calling your phone…'); }
-    else if (a === 'near-cal') { S.near = { ...S.near, msg: 'Hold the phone where you will tap it, and keep it there for five seconds…' }; paint(true); S.near = await api('hub/near', { a: 'calibrate' }); paint(true); }
+    else if (a === 'near-cal') { S.near = { ...S.near, msg: 'Hold the phone against the PC, right where you will tap it, for five seconds…' }; paint(true); S.near = await api('hub/near', { a: 'calibrate' }); paint(true); }
     else if (a === 'near-try') { await api('hub/near', { a: 'try' }); }
     else if (a === 'add-for') { view.addFor = el.dataset.v; paint(true); }
     else if (a === 'main') { await api('hub/main', { dev: el.dataset.dev }); toast(el.dataset.dev ? 'The PC now follows this device' : 'The PC chooses by itself again'); await refresh(true); }
