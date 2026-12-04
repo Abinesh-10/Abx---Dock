@@ -45,16 +45,19 @@ public sealed class NotchController : IDisposable
         Store.TodosChanged += OnTodos;
         Shelf.Changed += OnShelf;
         PhoneApps.Changed += () => ui.InvokeAsync(() => h.Post(new { t = "papps-changed" }));
+        DeviceBook.Changed += () => ui.InvokeAsync(() => { PushPhone(); h.Post(new { t = "papps-changed" }); });
         vol.Changed += (l, m, ours) => ui.InvokeAsync(() => h.Post(new { t = "vol", level = l, muted = m, hud = !ours }));
         bright.Changed += lvl => ui.InvokeAsync(() => h.Post(new { t = "bright", level = lvl, hud = DateTime.Now > brightFromUsUntil }));
         toasts.Arrived += OnToast;
         toasts.Gone += id => h.Post(new { t = "toast-gone", id });
         PhoneHub.Posted += OnPhoneNotif;
+        Server.Dropped += name => ui.InvokeAsync(async () => await Greet(name));
         PhoneHub.Removed += OnPhoneGone;
         Reminders.Raised += a => ui.InvokeAsync(() => h.Post(new { t = "alarm", a.id, a.text, a.due, a.kind }));
         Reminders.Heads += x => ui.InvokeAsync(() => h.Post(new { t = "soon", x.id, x.text, x.due, x.kind }));
         Reminders.Cleared += id => ui.InvokeAsync(() => h.Post(new { t = "alarm-off", id }));
         Buds.Changed += list => ui.InvokeAsync(() => h.Post(new { t = "buds", list }));
+        Buds.Greet += b => ui.InvokeAsync(() => h.Post(new { t = "buds", list = Buds.All, hello = b.name }));
         PhoneHub.Battery += (lv, ch) => ui.InvokeAsync(() => h.Post(new { t = "pbat", level = lv, charging = ch, name = Server.PhoneName }));
         battery = Battery.Read();
 
@@ -108,7 +111,15 @@ public sealed class NotchController : IDisposable
     void OnMedia(NowPlaying n) => ui.InvokeAsync(() => { PushNow(n); SyncLevel(); });
     void OnActivity(string k, string t) => ui.InvokeAsync(() => { if (k != "bright") h.Post(new { t = "notice", kind = k, text = t }); });
     void OnRec(bool on) => ui.InvokeAsync(() => h.Post(new { t = "rec", on, started = new DateTimeOffset(Recorder.Started).ToUnixTimeMilliseconds() }));
-    void OnClients(int n) => ui.InvokeAsync(() => h.Post(new { t = "phone", count = Server.PhoneCount, name = Server.PhoneName }));
+    void OnClients(int n) => ui.InvokeAsync(PushPhone);
+
+    // the device in use: its name and battery, for the Send tile and the status corner
+    void PushPhone()
+    {
+        h.Post(new { t = "phone", count = DeviceBook.OnlineCount, name = Server.PhoneName });
+        var b = PhoneHub.PhoneBattery;
+        h.Post(new { t = "pbat", level = b?.level ?? -1, charging = b?.charging ?? false, name = Server.PhoneName });
+    }
     void OnTodos() => ui.InvokeAsync(() => h.Post(new { t = "todos", items = Store.D.todos }));
     void OnFileProgress(string id, long sent, long size) => ui.InvokeAsync(() => h.Post(new { t = "send-progress", id, sent, size }));
     void OnShelf() => ui.InvokeAsync(async () => await PushShelf());
@@ -121,24 +132,82 @@ public sealed class NotchController : IDisposable
         if (!want) { lastLvl = -1; h.Post(new { t = "lvl", v = 0 }); }
     }
 
+    /// <summary>A phone was brought close: the wave over the screen, then its card in the notch. Never over a game.</summary>
+    public async Task Greet(string name)
+    {
+        if (!h.Showing || Game.Name != "") return;
+        var fx = DropFx.Play();
+        await Task.Delay(900);
+        var pb = PhoneHub.PhoneBattery;
+        h.Post(new { t = "near", name, level = pb?.level ?? -1 });
+        await fx;
+    }
+
+    void SendFromPc(string what)
+    {
+        if (what == "clip")
+        {
+            string text = ""; try { text = System.Windows.Clipboard.GetText(); } catch { }
+            if (text.Trim() == "") { h.Post(new { t = "notice", kind = "clip", text = "The clipboard is empty" }); return; }
+            Clip.SendToPhones(text);
+            h.Post(new { t = "notice", kind = "sent", text = "Clipboard sent to your phone" });
+            return;
+        }
+        using var pick = new System.Windows.Forms.OpenFileDialog { Multiselect = true, Title = "Send to your phone" };
+        if (pick.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        var ok = Server.SendFiles(Shelf.Add(pick.FileNames));
+        h.Post(new { t = "notice", kind = "sent", text = ok ? "Sending to your phone" : "The phone isn't reachable" });
+    }
+
+    // where each banner came from, so a click can go there
+    readonly Dictionary<string, Jump.Source> sources = new();
+    readonly Queue<string> sourceOrder = new();
+    void Remember(string id, Jump.Source s)
+    {
+        if (!sources.ContainsKey(id)) sourceOrder.Enqueue(id);
+        sources[id] = s;
+        while (sourceOrder.Count > 80) sources.Remove(sourceOrder.Dequeue());
+    }
+    // WhatsApp chats the phone can reply to (by chat name), and what was shown lately, so one message isn't shown twice
+    readonly Dictionary<string, string> chats = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (DateTime at, object id, bool phone)> lately = new(StringComparer.OrdinalIgnoreCase);
+
     async void OnToast(ToastInfo n)
     {
-        if (!P.notify) return;
+        if (!P.notify || Chatter.Is(n.app, n.title, n.body)) return;
+        var body = n.body;
+        var site = Jump.SiteIn(n.app, ref body);
+        if (site == "" && Jump.IsBrowser(n.app) && chats.ContainsKey(n.title)) site = "web.whatsapp.com";
+        var whats = Jump.IsWhatsApp(site, "");
+        if (whats && lately.TryGetValue(n.title, out var seen) && seen.phone && DateTime.Now - seen.at < TimeSpan.FromSeconds(25)) return;   // the phone's copy is up already
+        if (whats) lately[n.title] = (DateTime.Now, n.id, false);
+        var rid = whats && chats.TryGetValue(n.title, out var chat) ? chat : "";
         var icon = n.icon;
+        var app = Jump.NameOf(site) is { Length: > 0 } named ? named : n.app;
         if (icon == "")                                // some apps give Windows no logo: use the one from the Start menu
         {
             var a = Apps.All.FirstOrDefault(x => x.name.Equals(n.app, StringComparison.OrdinalIgnoreCase));
             if (a != null && await Apps.EnsureIcon(a)) icon = "data:image/png;base64," + Convert.ToBase64String(Apps.IconBytes(a.id));
         }
+        Remember(n.id.ToString(), new(n.app, site, "", n.aumid, ""));
         // During a fullscreen game or film nothing pops up: it waits in the notch's inbox (the bell) instead.
-        h.Post(new { t = "toast", n.id, n.app, n.title, n.body, icon, n.at, quiet = !h.Showing });
+        h.Post(new { t = "toast", n.id, app, n.title, body, icon, n.at, reply = rid != "", rid, quiet = !h.Showing });
     }
 
     // Phone notifications arrive on a server thread; they show like Windows ones, but can be replied to.
     void OnPhoneNotif(PhoneNotif n) => ui.InvokeAsync(() =>
     {
         if (!P.notify) return;
-        h.Post(new { t = "toast", id = "p:" + n.key, src = "phone", n.app, n.title, body = n.text, n.icon, n.at, n.reply, n.call, n.canAnswer, n.canDecline, quiet = !n.call && !h.Showing });
+        var id = "p:" + n.key;
+        Remember(id, new(n.app, "", n.pkg, "", n.key));
+        if (Jump.IsWhatsApp("", n.pkg) && !n.call)
+        {
+            if (n.reply) chats[n.title] = id;
+            if (lately.TryGetValue(n.title, out var seen) && !seen.phone && DateTime.Now - seen.at < TimeSpan.FromSeconds(25))
+                h.Post(new { t = "toast-gone", id = seen.id });               // the browser's copy gives way to the one that can be answered
+            lately[n.title] = (DateTime.Now, id, true);
+        }
+        h.Post(new { t = "toast", id, src = "phone", n.app, n.title, body = n.text, n.icon, n.at, n.reply, n.call, n.canAnswer, n.canDecline, n.state, quiet = !n.call && !h.Showing });
     });
     void OnPhoneGone(string key) => ui.InvokeAsync(() => h.Post(new { t = "toast-gone", id = "p:" + key }));
 
@@ -149,14 +218,13 @@ public sealed class NotchController : IDisposable
         PushPrefs();
         h.Post(new { t = "todos", items = Store.D.todos });
         foreach (var a in Reminders.Current) h.Post(new { t = "alarm", a.id, a.text, a.due, a.kind });
-        PushNow(Media.Current);
+        PushNow(Media.Live);
         battery = Battery.Read();
         h.Post(new { t = "battery", battery.present, battery.level, battery.plugged, plugChanged = false });
         var (lv, mu) = vol.Get();
         h.Post(new { t = "vol", level = lv, muted = mu, hud = false });
-        h.Post(new { t = "phone", count = Server.PhoneCount, name = Server.PhoneName });
+        PushPhone();
         h.Post(new { t = "buds", list = Buds.All, quiet = true });
-        if (PhoneHub.PhoneBattery is { } pb) h.Post(new { t = "pbat", level = pb.level, charging = pb.charging, name = Server.PhoneName });
         if (Recorder.Recording) OnRec(true);
         await PushShelf();
         var br = await Task.Run(() => Native.Brightness(""));
@@ -168,7 +236,7 @@ public sealed class NotchController : IDisposable
 
     void PushPrefs() => h.Post(new
     {
-        t = "prefs", P.music, P.calendar, P.mirror, P.stats, P.color, P.size, P.hud, P.notify, P.fullscreen, P.todo, P.todoLead,
+        t = "prefs", P.music, P.calendar, P.mirror, P.stats, P.color, P.size, P.hud, P.notify, P.fullscreen, P.todo, P.todoLead, P.ring,
         linked = P.calendars.Count, notifyOk = toasts.Allowed || !P.notify,
     });
 
@@ -324,8 +392,15 @@ public sealed class NotchController : IDisposable
                 case "toast-dismiss":
                     if (S("id").StartsWith("p:")) PhoneHub.Dismiss(S("id")[2..]); else toasts.Dismiss((uint)D("id"));
                     break;
+                case "buds-shown": Server.Diag("notch showed the earbud hello: " + S("name")); break;
                 case "phone-call":
-                    if (S("id").StartsWith("p:")) PhoneHub.Call(S("id")[2..], S("a"));
+                    if (!S("id").StartsWith("p:")) break;
+                    if (S("a") == "silence") PhoneHub.Silence(S("id")[2..]); else PhoneHub.Call(S("id")[2..], S("a"));
+                    break;
+                case "near-send": SendFromPc(S("what")); break;
+                case "notif-open":
+                    if (sources.TryGetValue(S("id"), out var from))
+                        _ = System.Threading.Tasks.Task.Run(async () => Server.Diag($"banner clicked: {from.app} -> {await Jump.To(from)}"));
                     break;
                 case "phone-reply":
                     if (S("id").StartsWith("p:") && S("text").Trim() != "") PhoneHub.Reply(S("id")[2..], S("text").Trim());
@@ -333,7 +408,7 @@ public sealed class NotchController : IDisposable
                 case "kbd": h.Keyboard(m.TryGetProperty("on", out var kb) && kb.ValueKind == JsonValueKind.True); break;
                 case "notif-settings": System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:privacy-notifications") { UseShellExecute = true }); break;
                 case "hub": AbxDock.Hub.HubWindow.Open(); break;
-                case "phone-apps": h.Post(new { t = "papps", items = PhoneApps.ForNotch() }); break;
+                case "phone-apps": h.Post(new { t = "papps", items = PhoneApps.ForNotch(), from = DeviceBook.Active?.Label ?? "" }); break;
                 case "phone-mirror":
                     {
                         var ip = Presence.LastIp?.ToString() ?? "";
@@ -382,6 +457,7 @@ public sealed class NotchController : IDisposable
                 case "stats": p.stats = v.GetBoolean(); break;
                 case "hud": p.hud = v.GetBoolean(); break;
                 case "notify": p.notify = v.GetBoolean(); break;
+                case "ring": p.ring = v.GetBoolean(); break;
                 case "fullscreen": p.fullscreen = v.GetBoolean(); break;
                 case "todo": p.todo = v.GetBoolean(); break;
                 case "todoLead": p.todoLead = v.ValueKind == JsonValueKind.Number && v.GetInt32() is 5 or 15 or 30 ? v.GetInt32() : 15; break;

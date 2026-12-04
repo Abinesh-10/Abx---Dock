@@ -15,29 +15,65 @@ $$('#mods .mod').forEach((b) => b.addEventListener('click', () => {
 const press = (codes) => { combo([...mods, ...codes]); if (mods.size) clearMods(); };
 const charVk = (c) => { const u = c.toUpperCase(); return /^[A-Z0-9]$/.test(u) ? u.charCodeAt(0) : null; };
 
-// Text from the soft keyboard is applied as a diff, so autocorrect and predictions behave.
-let prev = '';
-kbd.addEventListener('input', () => {
-  const now = kbd.value;
-  let p = 0;
-  while (p < prev.length && p < now.length && prev[p] === now[p]) p++;
-  for (let i = 0; i < prev.length - p; i++) vk(8);
-  const added = now.slice(p);
-  if (added) {
-    if (mods.size && added.length === 1 && charVk(added)) press([charVk(added)]);
-    else send({ t: 'text', s: added });
-  }
-  prev = now;
-  if (now.length > 120) { kbd.value = ''; prev = ''; }
+// Text from the soft keyboard is applied as a diff, so autocorrect and predictions behave. Used by the Keys view's
+// field (where a lit modifier turns a typed letter into a shortcut) and by the trackpad's text box.
+function forward(input, { tap, shortcut }) {
+  let prev = '';
+  const reset = () => { input.value = ''; prev = ''; };
+  input.addEventListener('input', () => {
+    const now = input.value;
+    let p = 0;
+    while (p < prev.length && p < now.length && prev[p] === now[p]) p++;
+    for (let i = 0; i < prev.length - p; i++) vk(8);
+    const added = now.slice(p);
+    if (added && !shortcut?.(added)) send({ t: 'text', s: added });
+    prev = now;
+    if (now.length > 120) reset();
+  });
+  input.addEventListener('beforeinput', (e) => { if (e.inputType === 'deleteContentBackward' && !input.value) vk(8); });
+  input.addEventListener('keydown', (e) => {
+    const map = { Enter: 13, Tab: 9, Escape: 27, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
+    if (!map[e.key]) return;
+    e.preventDefault();
+    tap(map[e.key]);
+    if (e.key === 'Enter') reset();
+  });
+  return reset;
+}
+
+forward(kbd, {
+  tap: (code) => press([code]),
+  shortcut: (added) => {
+    if (!mods.size || added.length !== 1 || !charVk(added)) return false;
+    press([charVk(added)]);
+    return true;
+  },
 });
-kbd.addEventListener('beforeinput', (e) => { if (e.inputType === 'deleteContentBackward' && !kbd.value) vk(8); });
-kbd.addEventListener('keydown', (e) => {
-  const map = { Enter: 13, Tab: 9, Escape: 27, Delete: 46, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
-  if (!map[e.key]) return;
-  e.preventDefault();
-  press([map[e.key]]);
-  if (e.key === 'Enter') { kbd.value = ''; prev = ''; }
-});
+
+// ---- the trackpad's text box: type and point without leaving the Pad view ----
+const bar = $('#padType'), field = $('#padText'), toggle = $('#typeBtn');
+const clearField = forward(field, { tap: (code) => vk(code) });
+function textBox(open) {
+  if (bar.hidden === !open) return;
+  bar.hidden = !open;
+  toggle.classList.toggle('on', open);
+  toggle.setAttribute('aria-pressed', String(open));
+  document.body.classList.toggle('pad-typing', open);
+  clearField();
+  if (open) field.focus(); else field.blur();
+}
+// pressing a button must not take the focus away from the field, or the phone's keyboard would drop
+for (const b of [$('#padEnter'), $('#padClose'), toggle, $('#btnL'), $('#btnM'), $('#btnR')]) b.addEventListener('mousedown', (e) => e.preventDefault());
+toggle.addEventListener('click', () => { buzz(8); textBox(bar.hidden); });
+$('#padClose').addEventListener('click', () => { buzz(8); textBox(false); });
+$('#padEnter').addEventListener('click', () => { buzz(8); vk(13); clearField(); field.focus(); });
+document.addEventListener('abx-view', (e) => { if (e.detail !== 'pad') textBox(false); });
+document.addEventListener('abx-standby', () => textBox(false));
+// the app reports the keyboard's height (its full-screen window isn't resized for it)
+window.onKeyboard = (h) => {
+  document.body.style.setProperty('--kb', h + 'px');
+  document.body.classList.toggle('kb-up', h > 0);
+};
 
 function key(parent, html, codes, { cls = '', repeat = false, label } = {}) {
   const b = document.createElement('button');

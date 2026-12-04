@@ -38,14 +38,10 @@ public static class Scrcpy
         // makes the phone ask "Allow USB debugging?" again. Prefer the Android SDK's copy if this PC has one.
         var sdkAdb = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Android", "Sdk", "platform-tools", "adb.exe");
         var adb = File.Exists(sdkAdb) ? sdkAdb : Path.Combine(dir, "adb.exe");
-        var devices = File.Exists(adb) ? await Run(adb, "devices") : "";
-        bool usb = devices.Split('\n').Skip(1).Any(l => l.Contains("\tdevice") && !l.Contains(':'));
-        if (!usb && devices.Contains("\tunauthorized")) return "Tap Allow on your phone (tick “Always allow”), then try again";
-        var title = "--window-title=\"Phone · AbxDock\" --stay-awake --turn-screen-off";
-        // USB: straight over the cable. (Switching to Wi-Fi adb restarts adb on the phone, which then asks again.)
-        // No cable: Wi-Fi adb, if it was turned on earlier.
-        var args = usb ? $"--select-usb {title}" : phoneIp is { Length: > 0 } ? $"--tcpip={phoneIp}:5555 {title}" : null;
-        if (args == null) return "Connect the phone by USB (USB debugging on)";
+        // the device in use, by cable or Wi-Fi (never whichever else happens to be plugged in)
+        var serial = await AdbLink.Ready(phoneIp);
+        if (serial == null) return AdbLink.Why;
+        var args = $"-s {serial} --window-title=\"Phone · AbxDock\" --stay-awake --turn-screen-off";
         try
         {
             var psi = new ProcessStartInfo(exe, args) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = dir, RedirectStandardError = true };

@@ -9,7 +9,7 @@ using Windows.UI.Notifications.Management;
 
 namespace AbxDock.Notch;
 
-public sealed record ToastInfo(uint id, string app, string title, string body, string icon, long at);
+public sealed record ToastInfo(uint id, string app, string title, string body, string icon, long at, string aumid = "");
 
 /// <summary>
 /// Windows notifications, read through the system's notification listener (the user can revoke it under
@@ -73,7 +73,8 @@ public sealed class Toasts : IDisposable
         var b = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric);
         var texts = b?.GetTextElements().Select(t => t.Text?.Trim()).Where(t => !string.IsNullOrEmpty(t)).ToList() ?? new();
         if (texts.Count == 0) return null;
-        return new ToastInfo(n.Id, app, texts[0], string.Join(" · ", texts.Skip(1)), await Icon(n), n.CreationTime.ToUnixTimeMilliseconds());
+        string aumid = ""; try { aumid = n.AppInfo?.AppUserModelId ?? ""; } catch { }
+        return new ToastInfo(n.Id, app, texts[0], string.Join(" · ", texts.Skip(1)), await Icon(n), n.CreationTime.ToUnixTimeMilliseconds(), aumid);
     }
 
     async Task<string> Icon(UserNotification n)

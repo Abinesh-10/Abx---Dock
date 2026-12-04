@@ -175,7 +175,16 @@ public sealed class NotchHost : IDisposable
 
     public event Action Ready;
     public bool IsReady => ready;
-    internal static void Log(string s) { try { File.AppendAllText(Path.Combine(Paths.Data, "notch.log"), $"{DateTime.Now:HH:mm:ss.fff} {s}\n"); } catch { } }
+    internal static void Log(string s)
+    {
+        try
+        {
+            var f = Path.Combine(Paths.Data, "notch.log");
+            if (File.Exists(f) && new FileInfo(f).Length > 300_000) File.Delete(f);        // never grows without end
+            File.AppendAllText(f, $"{DateTime.Now:HH:mm:ss.fff} {s}\n");
+        }
+        catch { }
+    }
     /// <summary>Hide while a game or video is fullscreen (a setting).</summary>
     public bool StepAside { get; set; } = true;
     /// <summary>On screen right now (not stepped aside for fullscreen).</summary>

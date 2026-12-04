@@ -47,6 +47,7 @@ macOS (home), not yet tested:
 
 ## Handoff
 Update before every push.
-- Done last:
-- Next:
-- Needs Windows test:
+- Done last (4 Dec 2026, 0.9.9): Voice lyric screen and end-of-song poster; lyric line glow fixed; calls stay on the notch until they end, with ringtone; click a banner to open its app or tab; WhatsApp Web reply through the phone; "bring it close" (Bluetooth proximity effect); Spacedesk shortcut; battery and storage fixes
+- Next: check on the real devices: a phone call end to end, a WhatsApp reply, bring-it-close calibration, tablet battery. Open choices: app logo (ideas E to H), whether to remove the "Big clock" screen
+- Needs Windows test: none (built and tested on Windows). The Android APKs need Gradle's aapt2 and lint jars, which were not in the offline cache here: build with `-Pandroid.aapt2FromMavenOverride=<SDK build-tools>/aapt2.exe` and skip the `lintVital*` tasks, or run once online
+- `web/media/airpods.webm` (a film rendered from Apple's own 3D model) is ignored by git on purpose: personal use only; without it the notch draws the buds itself

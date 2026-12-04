@@ -46,7 +46,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         live = this
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)       // a dock never sleeps while it's open
+        applyScreen()
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -65,10 +65,23 @@ class MainActivity : Activity() {
         }
         setContentView(web)
         immersive()
+        watchKeyboard()
         WebBundle.init(this)
         watchNetwork()
         val saved = savedPc()
         if (saved != null) { launch(saved); LinkService.start(this) } else showFinder()
+    }
+
+    // A full-screen window isn't resized for the keyboard, so the page is told how tall it is (in CSS pixels) and moves
+    // what matters out from under it: the trackpad's text box, the address field.
+    private var keyboard = 0
+    private fun watchKeyboard() {
+        if (Build.VERSION.SDK_INT < 30) return
+        web.setOnApplyWindowInsetsListener { v, insets ->
+            val height = Math.round(insets.getInsets(WindowInsets.Type.ime()).bottom / resources.displayMetrics.density)
+            if (height != keyboard) { keyboard = height; js("window.onKeyboard && window.onKeyboard($height)") }
+            v.onApplyWindowInsets(insets)
+        }
     }
 
     // ---- the assistant's call: answering it from the ringing screen or the notification lands here with the message ----
@@ -82,6 +95,38 @@ class MainActivity : Activity() {
         js("window.onCall && window.onCall()")
     }
     override fun onNewIntent(intent: android.content.Intent?) { super.onNewIntent(intent); setIntent(intent); takeCallFrom(intent) }
+
+    // ---- battery ----
+    // "always": the screen stays lit while the dock is open. "charging": only while on power; otherwise Android's own
+    // screen timeout applies.
+    private val power = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) = applyScreen()
+    }
+    fun screenMode(): String = prefs.getString("screenOn", "always") ?: "always"
+    fun applyScreen() {
+        val b = registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+        val plugged = (b?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        if (screenMode() == "always" || plugged) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    fun setScreenMode(mode: String) { prefs.edit().putString("screenOn", if (mode == "charging") "charging" else "always").apply(); applyScreen() }
+
+    // Behind another app (a second-screen viewer, say) the page stops entirely: no timers, no animation.
+    override fun onStart() {
+        super.onStart()
+        web.resumeTimers(); web.onResume()
+        registerReceiver(power, android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_POWER_CONNECTED); addAction(android.content.Intent.ACTION_POWER_DISCONNECTED)
+        })
+        applyScreen()
+        NearBeacon.start(this)
+    }
+    override fun onStop() {
+        super.onStop()
+        NearBeacon.stop(this)
+        runCatching { unregisterReceiver(power) }
+        if (!inCall) { web.onPause(); web.pauseTimers() }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -180,9 +225,10 @@ class MainActivity : Activity() {
     }
 
     // ---- where we are ----
-    fun showFinder(message: String = "") {
+    /** [manual]: the person asked for this screen, so it must not jump straight back to the PC by itself. */
+    fun showFinder(message: String = "", manual: Boolean = false) {
         current = null
-        web.loadUrl("file:///android_asset/connect.html#" + android.net.Uri.encode(message))
+        web.loadUrl("file:///android_asset/connect.html#" + android.net.Uri.encode(if (manual) "manual:$message" else message))
     }
 
     fun open(pc: Pc) {
@@ -326,6 +372,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, perms, results)
+        if (code == 41) { NearBeacon.start(this); js("window.onNearAllowed && window.onNearAllowed()") }
         if (code != 7 || !listenAfterGrant) return
         listenAfterGrant = false
         if (results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) listen()
@@ -420,7 +467,7 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun about(): String =
         JSONObject().put("app", a.appVersion()).put("ui", WebBundle.active(a)).put("route", a.route()).toString()
     /** Back to the PC finder without forgetting the pairing. */
-    @JavascriptInterface fun findPc() = a.runOnUiThread { a.showFinder() }
+    @JavascriptInterface fun findPc() = a.runOnUiThread { a.showFinder(manual = true) }
 
     // The page's settings live in the app, not in the browser storage of one address: Wi-Fi, USB and Tailscale are
     // different addresses, and the settings must follow the dock across them.
@@ -568,6 +615,29 @@ class Bridge(private val a: MainActivity) {
                 }
             }
         }
+    }
+
+    // ---- bring it close ----
+    @JavascriptInterface fun nearState(): String = NearBeacon.state(a)
+    @JavascriptInterface fun nearId(): String = NearBeacon.id(a)
+    @JavascriptInterface fun setNear(on: Boolean) = a.runOnUiThread {
+        NearBeacon.want(a, on)
+        if (on && !NearBeacon.allowed(a) && android.os.Build.VERSION.SDK_INT >= 31) a.requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_ADVERTISE), 41)
+        else if (on) NearBeacon.start(a)
+    }
+    @JavascriptInterface fun dropFx() = a.runOnUiThread { DropFx.play(a.web) }
+
+    // ---- battery ----
+    @JavascriptInterface fun screenMode(): String = a.screenMode()
+    @JavascriptInterface fun setScreenMode(mode: String) = a.runOnUiThread { a.setScreenMode(mode) }
+
+    // ---- the PC as a second screen (Spacedesk's own viewer does the picture) ----
+    private val spacedesk = "ph.spacedesk.beta"
+    @JavascriptInterface fun hasSpacedesk(): Boolean = a.packageManager.getLaunchIntentForPackage(spacedesk) != null
+    @JavascriptInterface fun openSpacedesk(): Boolean {
+        val i = a.packageManager.getLaunchIntentForPackage(spacedesk) ?: return false
+        a.runOnUiThread { a.startActivity(i) }
+        return true
     }
 
     /** Mirror this screen to the PC (Android asks to allow it). */

@@ -25,6 +25,11 @@ export function startScreen() {
   if (ws && ws.readyState <= 1) return;         // still streaming from a moment ago: the picture is already live
   open();
 }
+// Out of sight (screen off, another app in front) the stream stops at once: decoding video nobody sees drains a battery.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && ws) { clearTimeout(timer); clearTimeout(linger); clearInterval(statT); const was = live; live = false; close(); live = was; }
+  else if (!document.hidden && live) startScreen();
+});
 // Leaving the view keeps the stream for a little while, so coming straight back is instant.
 export function stopScreen() {
   live = false; clearTimeout(timer); clearTimeout(linger); clearInterval(statT);
@@ -58,7 +63,7 @@ function open() {
   ws.onmessage = (e) => {
     if (typeof e.data === 'string') {
       const m = JSON.parse(e.data);
-      if (m.t === 'screen') { size = m; cv.width = m.w; cv.height = m.h; setup(); diag('hdr', { w: m.w, h: m.h, fps: m.fps, mbps: m.mbps, level: m.level }); }
+      if (m.t === 'screen') { size = m; cv.width = m.w; cv.height = m.h; setup(); place(); diag('hdr', { w: m.w, h: m.h, fps: m.fps, mbps: m.mbps, level: m.level }); }
       return;
     }
     const b = new Uint8Array(e.data);
@@ -182,6 +187,29 @@ field.addEventListener('keydown', (e) => {
   if (map[e.key]) { e.preventDefault(); vk(map[e.key]); }
 });
 
+// ---------------------------------------------------------------- where the buttons sit
+// Never on top of the PC's picture if it can be helped: its bottom-right corner is the Windows tray, which gets tapped a
+// lot. Black bars beside the picture take them as a column, bars under it as a row; with no bars at all they fold into a
+// small tab halfway down the edge.
+const wrap = $('#scrWrap'), bar = $('#scrBar');
+function place() {
+  if (!size) return;
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (!w || !h) return;
+  const k = Math.min(w / size.w, h / size.h), side = (w - size.w * k) / 2, under = (h - size.h * k) / 2;
+  const pos = side >= 52 ? 'side' : under >= 56 ? 'under' : 'tuck';
+  if (bar.dataset.pos !== pos) { bar.dataset.pos = pos; bar.classList.remove('open'); }
+  bar.style.setProperty('--gap', `${Math.floor(side)}px`);
+}
+new ResizeObserver(place).observe(wrap);
+let fold = 0;
+$('#scrMore').onclick = () => {
+  buzz(8);
+  const open = bar.classList.toggle('open');
+  clearTimeout(fold);
+  if (open) fold = setTimeout(() => bar.classList.remove('open'), 5000);
+};
+
 // ---------------------------------------------------------------- full screen
 // Just the PC's picture, edge to edge: no rail, no header. A small button (or the phone's back) brings them back.
 const app = $('#app');
@@ -193,6 +221,9 @@ function setFull(on) {
 }
 $('#scrFull').onclick = () => { buzz(8); setFull(!app.classList.contains('scr-full')); };
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.classList.contains('scr-full')) setFull(false); });
+
+// This device as another monitor of the PC, through Spacedesk's own viewer (shown when it is installed).
+if (window.AbxNative?.hasSpacedesk?.()) { $('#scrSpace').hidden = false; $('#scrSpace').onclick = () => { buzz(10); window.AbxNative.openSpacedesk(); }; }
 
 // The other way round: this phone's screen in a window on the PC (scrcpy, full mouse and keyboard control there).
 $('#scrPhone').onclick = async () => {

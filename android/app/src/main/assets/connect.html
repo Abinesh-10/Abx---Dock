@@ -2,103 +2,128 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no, interactive-widget=resizes-content">
 <title>AbxDock</title>
 <style>
-  :root { --bg: #0d0d0c; --panel: #161615; --line: #2a2a28; --ink: #f2f1ec; --dim: #8c8b86; --signal: #ff5b1f; color-scheme: dark; }
+  /* the dock's own copy of the font ships in the app (Gradle copies web/ into assets/web) */
+  @font-face { font-family: "Geist"; src: url("web/vendor/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+  :root { --ink: #f2f1ec; --dim: #8c8b86; --line: rgba(255, 255, 245, .13); --signal: #ff5b1f; color-scheme: dark; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 15px/1.45 "Google Sans", Roboto, system-ui, sans-serif; }
-  body { display: grid; place-items: center; padding: 24px 16px; }
-  main { width: min(440px, 100%); }
-  .mark { width: 44px; height: 44px; }
-  h1 { margin: 22px 0 4px; font-size: 26px; font-weight: 600; letter-spacing: -.02em; }
-  .status { display: flex; align-items: center; gap: 10px; color: var(--dim); min-height: 22px; }
-  .dots { display: inline-flex; gap: 4px; }
-  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--signal); animation: blink 1.2s infinite ease-in-out; }
-  .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
-  .idle .dots { display: none; }
-  @keyframes blink { 0%, 100% { opacity: .25; transform: scale(.8); } 50% { opacity: 1; transform: none; } }
-  .msg { margin-top: 14px; padding: 11px 14px; border-radius: 12px; background: #2a1a10; color: #ffb08a; font-size: 13.5px; }
+  html, body { margin: 0; height: 100%; background: #0d0d0c; color: var(--ink); font: 15px/1.45 "Geist", system-ui, sans-serif; }
+  body { display: flex; overflow-y: auto; padding: 28px 7vw; }
+  main { margin: auto; width: 100%; max-width: 880px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6vw; align-items: center; }
+
+  /* the three tiles of the mark; while looking, the orange one trades places along the row */
+  .tiles { position: relative; width: 62px; height: 16px; margin-bottom: 26px; }
+  .tiles i { position: absolute; left: 0; top: 0; width: 16px; height: 16px; border-radius: 4.5px; background: var(--ink); }
+  .tiles i:nth-child(1) { background: var(--signal); z-index: 1; animation: hop 3s cubic-bezier(.65, 0, .25, 1) infinite; }
+  .tiles i:nth-child(2) { translate: 23px 0; animation: duckA 3s cubic-bezier(.65, 0, .25, 1) infinite; }
+  .tiles i:nth-child(3) { translate: 46px 0; animation: duckB 3s cubic-bezier(.65, 0, .25, 1) infinite; }
+  .idle .tiles i { animation: none; }
+  @keyframes hop { 0%, 9% { translate: 0 0; } 17% { translate: 11.5px -15px; } 25%, 34% { translate: 23px 0; } 42% { translate: 34.5px -15px; }
+    50%, 59% { translate: 46px 0; } 67% { translate: 34.5px -15px; } 75%, 84% { translate: 23px 0; } 92% { translate: 11.5px -15px; } 100% { translate: 0 0; } }
+  @keyframes duckA { 0%, 9% { translate: 23px 0; } 25%, 84% { translate: 0 0; } 100% { translate: 23px 0; } }
+  @keyframes duckB { 0%, 34% { translate: 46px 0; } 50%, 59% { translate: 23px 0; } 75%, 100% { translate: 46px 0; } }
+
+  h1 { margin: 0; font-size: clamp(28px, 4.6vw, 40px); line-height: 1.08; font-weight: 600; letter-spacing: -.035em; text-wrap: balance; }
+  .sub { margin: 12px 0 0; max-width: 34ch; color: var(--dim); text-wrap: pretty; }
+  .msg { margin: 14px 0 0; color: #ff8a5c; font-size: 13.5px; }
   .msg:empty { display: none; }
-  .list { display: grid; gap: 10px; margin-top: 22px; }
-  .pc { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px;
-        background: var(--panel); color: var(--ink); font: inherit; text-align: left; cursor: pointer; transition: transform .15s, border-color .2s; }
-  .pc:active { transform: scale(.985); border-color: var(--signal); }
-  .pc svg { width: 22px; height: 22px; flex: none; stroke: var(--ink); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .pc b { display: block; font-weight: 600; font-size: 16px; }
+
+  .pc { display: flex; align-items: center; gap: 14px; width: 100%; padding: 15px 2px; border: 0; border-bottom: 1px solid var(--line);
+        background: none; color: var(--ink); font: inherit; text-align: left; animation: rise .45s cubic-bezier(.2, .8, .2, 1) both; transition: opacity .15s; }
+  .pc:active { opacity: .5; }
+  .pc b { display: block; font-weight: 600; font-size: 19px; letter-spacing: -.015em; }
   .pc span { color: var(--dim); font-size: 13px; }
-  .pc .go { margin-left: auto; color: var(--dim); }
-  .empty { margin-top: 22px; color: var(--dim); font-size: 13.5px; line-height: 1.7; }
-  .empty b { color: var(--ink); font-weight: 600; }
-  .row { display: flex; gap: 8px; margin-top: 26px; }
-  input { flex: 1; min-width: 0; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); font: inherit; outline: none; }
-  input:focus { border-color: var(--signal); }
-  button.btn { height: 46px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--ink); color: #000; font: 600 14px/1 inherit; font-family: inherit; }
-  button.ghost { margin-top: 12px; width: 100%; background: transparent; color: var(--dim); border: 1px solid var(--line); }
-  .cap { margin-top: 26px; font: 500 11px ui-monospace, monospace; letter-spacing: .14em; color: var(--dim); text-transform: uppercase; }
+  .pc em { margin-left: auto; font-style: normal; font-weight: 600; color: var(--signal); }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+
+  .type { display: flex; align-items: center; gap: 12px; margin-top: 26px; border-bottom: 1px solid var(--line); transition: border-color .2s; }
+  .type:focus-within { border-color: var(--ink); }
+  input { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 18px; outline: none; font-variant-numeric: tabular-nums; }
+  input::placeholder { color: #5f5e5a; }
+  button.link { height: 48px; padding: 0; border: 0; background: none; color: var(--ink); font: 600 15px "Geist", system-ui, sans-serif; }
+  button.link:active { opacity: .5; }
+  .label { display: block; margin-top: 26px; color: var(--dim); font-size: 13px; }
+  .label + .type { margin-top: 0; }
+  #again { margin-top: 8px; color: var(--dim); font-weight: 500; }
+
+  @media (max-aspect-ratio: 1/1) { main { grid-template-columns: minmax(0, 1fr); gap: 34px; align-content: center; } }
+  /* keyboard up: only the field and what it needs stay, above the keys */
+  body.kb-up { height: calc(100% - var(--kb)); padding-top: 10px; padding-bottom: 10px; }
+  body.kb-up #head, body.kb-up #list, body.kb-up #again { display: none; }
+  body.kb-up main { grid-template-columns: minmax(0, 1fr); max-width: 520px; }
+  body.kb-up .label { margin-top: 0; }
 </style>
 </head>
 <body>
 <main>
-  <svg class="mark" viewBox="0 0 96 96"><rect width="96" height="96" rx="22" fill="#0d0d0c"/><rect x="18" y="18" width="60" height="60" rx="15" fill="none" stroke="#ecebe6" stroke-width="4"/><rect x="28" y="50" width="11" height="11" rx="2.6" fill="#ecebe6"/><rect x="42.5" y="50" width="11" height="11" rx="2.6" fill="#ff5b1f"/><rect x="57" y="50" width="11" height="11" rx="2.6" fill="#ecebe6"/></svg>
-  <h1>Find your PC</h1>
-  <div class="status" id="status"><span class="dots"><i></i><i></i><i></i></span><span id="statusText">Looking on Wi-Fi, USB and Tailscale…</span></div>
-  <div class="msg" id="msg"></div>
-  <div class="list" id="list"></div>
-  <div class="empty" id="empty" hidden>
-    Nothing yet. On the PC, open <b>AbxDock</b> (it lives in the tray). Then put this device on the <b>same Wi-Fi or hotspot</b>,
-    <b>plug it in by USB</b> with USB debugging on, or turn on <b>Tailscale</b> on both to connect from any network.
-  </div>
-  <div class="cap">Or type the address shown on the PC</div>
-  <div class="row"><input id="addr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.20 or 100.x.y.z"><button class="btn" id="go">Connect</button></div>
-  <button class="btn ghost" id="again">Scan again</button>
+  <section id="head">
+    <div class="tiles" aria-hidden="true"><i></i><i></i><i></i></div>
+    <h1 id="title">Looking for your PC</h1>
+    <p class="sub" id="sub">Checking Wi-Fi, USB and Tailscale.</p>
+    <p class="msg" id="msg" role="alert"></p>
+  </section>
+  <section>
+    <div id="list"></div>
+    <label class="label" for="addr">Address shown on the PC</label>
+    <div class="type"><input id="addr" inputmode="url" autocomplete="off" spellcheck="false" placeholder="192.168.1.20"><button class="link" id="go">Connect</button></div>
+    <button class="link" id="again">Search again</button>
+  </section>
 </main>
 <script>
   const $ = (s) => document.querySelector(s);
   const N = window.AbxNative;
   const saved = N ? N.savedFp() : '';
-  const msg = decodeURIComponent(location.hash.slice(1));
+  let msg = decodeURIComponent(location.hash.slice(1));
+  // "manual:" = the person opened this screen to change something, so don't bounce straight back to the PC
+  const manual = msg.startsWith('manual:');
+  if (manual) msg = msg.slice(7);
   $('#msg').textContent = msg;
-  let scanning = false, timer = 0, autoTried = false;
+  let scanning = false, timer = 0, autoTried = manual;
 
-  const icon = (route) => route === 'usb'
-    ? '<svg viewBox="0 0 24 24"><path d="M12 3v14"/><path d="M9 6l3-3 3 3"/><path d="M7 10v2a2 2 0 0 0 2 2h3"/><path d="M17 8v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="19" r="2"/></svg>'
-    : route === 'tailscale'
-    ? '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>'
-    : '<svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0"/><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>';
+  const say = (title, sub, busy) => { $('#title').textContent = title; $('#sub').textContent = sub; $('#head').classList.toggle('idle', !busy); };
   const where = (p) => p.route === 'usb' ? 'USB cable' : p.route === 'tailscale' ? 'Tailscale · ' + p.ip : 'Wi-Fi · ' + p.ip;
+  const join = (p) => { say('Connecting to ' + p.host, where(p), true); N.connect(JSON.stringify(p)); };
 
   function scan() {
     if (!N || scanning) return;
     scanning = true; clearTimeout(timer);
-    $('#status').classList.remove('idle'); $('#statusText').textContent = 'Looking on Wi-Fi, USB and Tailscale…';
+    if (!$('#list').children.length) say('Looking for your PC', 'Checking Wi-Fi, USB and Tailscale.', true);
     N.discover();
   }
 
   window.onPcs = (pcs, typed) => {
     scanning = false;
-    $('#status').classList.add('idle');
     // Our own PC (same certificate as last time): go straight back, cable first.
     const rank = (p) => (p.route === 'usb' ? 0 : p.route === 'wifi' ? 1 : 2);
     const mine = pcs.filter((p) => p.fp === saved).sort((a, b) => rank(a) - rank(b))[0];
-    if (mine && !autoTried && !typed) { autoTried = true; $('#statusText').textContent = `Connecting to ${mine.host}…`; N.connect(JSON.stringify(mine)); return; }
-    $('#statusText').textContent = pcs.length ? (pcs.length === 1 ? 'Found 1 PC' : `Found ${pcs.length} PCs`) : (typed ? 'Nothing answered at that address' : 'No PC found yet');
+    if (mine && (typed || !autoTried)) { autoTried = true; return join(mine); }
+    if (pcs.length) say(pcs.length === 1 ? 'Found your PC' : 'Choose your PC', 'Tap it to connect.', false);
+    else if (typed) say('Nothing answered there', 'Check the address on the PC, and that AbxDock is open.', false);
+    else say('No PC found yet', 'Open AbxDock on the PC and join the same Wi-Fi or hotspot. Still searching.', true);
     $('#list').innerHTML = '';
     for (const p of pcs) {
       const b = document.createElement('button');
       b.className = 'pc';
-      b.innerHTML = `${icon(p.route)}<div><b></b><span></span></div><span class="go">›</span>`;
+      b.innerHTML = '<div><b></b><span></span></div><em>Connect</em>';
       b.querySelector('b').textContent = p.host;
-      b.querySelector('div span').textContent = where(p);
-      b.onclick = () => N.connect(JSON.stringify(p));
+      b.querySelector('span').textContent = where(p);
+      b.onclick = () => join(p);
       $('#list').appendChild(b);
     }
-    $('#empty').hidden = pcs.length > 0;
-    if (!pcs.length && !typed) timer = setTimeout(scan, 4000);        // keep looking quietly
+    // keep looking quietly, but never redraw under someone who is typing an address
+    clearTimeout(timer);
+    if (!pcs.length) timer = setTimeout(() => (document.activeElement === $('#addr') ? null : scan()), 4000);
+  };
+
+  window.onKeyboard = (h) => {
+    document.body.style.setProperty('--kb', h + 'px');
+    document.body.classList.toggle('kb-up', h > 0);
   };
 
   $('#again').onclick = () => { autoTried = true; scan(); };
-  const lookup = () => { const v = $('#addr').value.trim(); if (!v || !N) return; scanning = true; $('#status').classList.remove('idle'); $('#statusText').textContent = 'Checking ' + v + '…'; N.lookup(v); };
+  const lookup = () => { const v = $('#addr').value.trim(); if (!v || !N) return; clearTimeout(timer); scanning = true; $('#addr').blur(); say('Checking ' + v, 'This takes a few seconds.', true); N.lookup(v); };
   $('#go').onclick = lookup;
   $('#addr').addEventListener('keydown', (e) => { if (e.key === 'Enter') lookup(); });
   scan();

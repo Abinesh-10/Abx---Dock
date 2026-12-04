@@ -34,12 +34,14 @@ public static partial class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.9.6";
+    public const string AppVersion = "0.9.9";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
     static readonly ConcurrentDictionary<WebSocket, string> Names = new();
-    public static string PhoneName => Names.Values.FirstOrDefault(n => n != "") ?? "";
+    /// <summary>What the device in use is called ("" when none is reachable). See <see cref="DeviceBook"/>.</summary>
+    public static string PhoneName => DeviceBook.Active is { Online: true } d ? d.Label : "";
+    static readonly ConcurrentDictionary<WebSocket, string> DevOf = new();     // a phone's dock screen → its device
     // Which connections are phones (the app, or a phone browser) rather than a dock tab open on a computer:
     // only they count as "a phone" and get files sent to the phone.
     static readonly ConcurrentDictionary<WebSocket, bool> Phones = new();
@@ -64,7 +66,7 @@ public static partial class Server
     static readonly Dictionary<string, byte> MediaKeys = new() { ["playpause"] = 0xB3, ["next"] = 0xB0, ["prev"] = 0xB1, ["mute"] = 0xAD, ["voldown"] = 0xAE, ["volup"] = 0xAF };
     static readonly Dictionary<string, string> Mime = new() {
         [".html"] = "text/html; charset=utf-8", [".css"] = "text/css; charset=utf-8", [".js"] = "text/javascript; charset=utf-8", [".png"] = "image/png",
-        [".svg"] = "image/svg+xml", [".webmanifest"] = "application/manifest+json", [".woff2"] = "font/woff2", [".json"] = "application/json" };
+        [".svg"] = "image/svg+xml", [".webmanifest"] = "application/manifest+json", [".woff2"] = "font/woff2", [".json"] = "application/json", [".webm"] = "video/webm" };
 
     public static string Host => Environment.MachineName;
 
@@ -131,10 +133,12 @@ public static partial class Server
             }
         });
         _ = Task.Run(Beacon);
-        Clip.Start(); Presence.Start(); Game.Start(); Buds.Start(); Reminders.Start(); AdbLink.Start(); _ = Task.Run(VitalsLoop);
+        Clip.Start(); DeviceBook.Start(); Presence.Start(); Game.Start(); Buds.Start(); Reminders.Start(); AdbLink.Start(); _ = Task.Run(VitalsLoop);
         Reminders.Changed += () => ToPhones(new { t = "todolist", items = Reminders.List() });
         Store.TodosChanged += () => ToPhones(new { t = "todolist", items = Reminders.List() });
         Buds.Changed += list => Broadcast(new { t = "buds", list });
+        Buds.Greet += b => Broadcast(new { t = "buds", list = Buds.All, hello = b.name });
+        Apps.Changed += () => Broadcast(new { t = "apps" });
         Game.Changed += name =>
         {
             Broadcast(new { t = "game", on = name != "", name });
@@ -193,6 +197,11 @@ public static partial class Server
         var bytes = JsonSerializer.SerializeToUtf8Bytes(o, Json);
         foreach (var (ws, gate) in Clients) if (Phones.ContainsKey(ws)) _ = SendRaw(ws, gate, bytes);
     }
+    public static void ToDevice(string name, object o)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(o, Json);
+        foreach (var (ws, gate) in Clients) if (DevOf.TryGetValue(ws, out var d) && d == name) _ = SendRaw(ws, gate, bytes);
+    }
     static async Task SendRaw(WebSocket ws, SemaphoreSlim gate, byte[] bytes)
     {
         await gate.WaitAsync();
@@ -225,9 +234,9 @@ public static partial class Server
             if (BassSubs.IsEmpty) AudioBands.Frame -= OnBass;
         }
     }
-    static void OnBass(float b, float k)
+    static void OnBass(float b, float k, byte[] bands)
     {
-        var bytes = System.Text.Encoding.UTF8.GetBytes(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{{\"t\":\"bass\",\"b\":{b:0.###},\"k\":{k:0.###}}}"));
+        var bytes = System.Text.Encoding.UTF8.GetBytes(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{{\"t\":\"bass\",\"b\":{b:0.###},\"k\":{k:0.###},\"h\":{(AudioBands.Heavy ? 1 : 0)},\"s\":[{string.Join(',', bands)}]}}"));
         foreach (var ws in BassSubs.Keys)
             if (Clients.TryGetValue(ws, out var gate) && gate.CurrentCount > 0) _ = SendRaw(ws, gate, bytes);      // never queue behind a slow phone
     }
@@ -238,6 +247,8 @@ public static partial class Server
         {
             case "vitals": VitalsSub(from, m.TryGetProperty("on", out var vo) && vo.ValueKind == JsonValueKind.True); break;
             case "bass": Bass(from, m.TryGetProperty("on", out var bo) && bo.ValueKind == JsonValueKind.True); break;
+            case "near-id": NearId(from, S(m, "id")); break;
+            case "media": MediaCommand(m, from); break;
             case "key": if (S(m, "k") is { } k && MediaKeys.TryGetValue(k, out var mk)) Native.Key(mk, 2); break;
             case "vk":
                 var st = Int(m, "s", 2);
@@ -271,11 +282,11 @@ public static partial class Server
         var ua = ctx.Request.Headers.UserAgent.ToString();
         Names[ws] = DeviceName(ua);
         Remember(ws, ctx, ua, Names[ws]);
-        if (IsPhone(ua)) { Phones[ws] = true; Presence.Heard(ctx.Connection.RemoteIpAddress); Diag($"phone connected: {System.Text.RegularExpressions.Regex.Match(ua, @"AbxDock/[\d.]+").Value} {Names[ws]}"); }
+        if (IsPhone(ua)) { Phones[ws] = true; DevOf[ws] = DeviceBook.PageOpened(ctx.Request.Query["t"].ToString(), Names[ws], ua.Contains("AbxDock/"), ctx.Connection.RemoteIpAddress); Presence.Heard(ctx.Connection.RemoteIpAddress); Diag($"phone connected: {System.Text.RegularExpressions.Regex.Match(ua, @"AbxDock/[\d.]+").Value} {Names[ws]}"); }
         ClientsChanged?.Invoke(Clients.Count);
         if (Clients.Count == 1) Activity.Raise("phone", "Phone connected");
-        var n = Media.Current;
-        await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", host = Host, rec = Recorder.Recording }));
+        var n = Media.Live;
+        await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "hello", host = Host, rec = Recorder.Recording, webv = WebPack.Version }));
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "now", n.active, n.title, n.artist, n.album, n.app, n.status, n.playing, n.pos, n.dur, n.art }));
         try { await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "running", ids = Wins.RunningApps() })); } catch { }
         await SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "game", on = Game.Name != "", name = Game.Name }));
@@ -302,7 +313,8 @@ public static partial class Server
             Names.TryRemove(ws, out _);
             Links.TryRemove(ws, out _);
             Phones.TryRemove(ws, out _);
-            Bass(ws, false); VitalsSub(ws, false);
+            if (DevOf.TryRemove(ws, out var left)) DeviceBook.PageClosed(left);
+            Bass(ws, false); VitalsSub(ws, false); NearId(ws, null);
             if (Held.TryRemove(ws, out var stuck)) lock (stuck) foreach (var k in stuck) Native.Key(k, 1);
             ClientsChanged?.Invoke(Clients.Count);
             if (Clients.IsEmpty) Activity.Raise("phone-off", "Phone disconnected");
@@ -417,10 +429,12 @@ public static partial class Server
         if (!Store.D.tokens.Contains(tok) && !(tok == LocalToken && IsLocal(ctx))) { await Reply(ctx, 401, new { }); return; }
 
         if (p.StartsWith("/api/hub/")) { await HubApi(ctx, p, post); return; }
+        if (p.StartsWith("/api/phone/")) DeviceBook.Heard(tok, ctx.Connection.RemoteIpAddress);
 
         switch (p)
         {
             case "/api/apps":
+                if (ctx.Request.Query.ContainsKey("fresh")) _ = Apps.Refresh(TimeSpan.FromSeconds(20));   // the Library was opened
                 await Reply(ctx, 200, Apps.All.Select(a => new { a.id, a.name, a.cat, uses = Store.D.usage.TryGetValue(a.id, out var u) ? u : 0 }));
                 return;
             case "/api/caps":
@@ -439,6 +453,7 @@ public static partial class Server
                         ? l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).ToList() : new List<string>();
                     var per = Int(body, "per_page", 100);
                     Store.Update(d => { d.layout = list; d.per_page = per is 4 or 6 or 8 or 12 ? per : 8; });
+                    Broadcast(new { t = "layout" });                    // the other screens show the same dock
                     await Reply(ctx, 204);
                 }
                 return;
@@ -531,7 +546,7 @@ public static partial class Server
                 await Reply(ctx, 200, new { needIcon = PhoneHub.Post(tok, await Body(ctx)) });
                 return;
             case "/api/phone/gone" when post:
-                PhoneHub.Gone(S(await Body(ctx), "key") ?? "");
+                PhoneHub.Gone(tok, S(await Body(ctx), "key") ?? "");
                 await Reply(ctx, 200, new { });
                 return;
             // the phone's apps (names first, then pictures in batches), to be opened on the PC
@@ -545,7 +560,8 @@ public static partial class Server
                     Presence.Heard(ctx.Connection.RemoteIpAddress);
                     var b = await Body(ctx);
                     if (b.TryGetProperty("icons", out var ic) && ic.ValueKind == JsonValueKind.Object) { PhoneApps.SetIcons(ic); await Reply(ctx, 200, new { }); return; }
-                    var need = b.TryGetProperty("apps", out var ap) && ap.ValueKind == JsonValueKind.Array ? PhoneApps.Set(ap) : new List<string>();
+                    if (DeviceBook.NameOf(tok) is not { } owner) { await Reply(ctx, 503, new { }); return; }    // it tries again once it has said who it is
+                    var need = b.TryGetProperty("apps", out var ap) && ap.ValueKind == JsonValueKind.Array ? PhoneApps.Set(owner, ap) : new List<string>();
                     await Reply(ctx, 200, new { need });
                     return;
                 }
@@ -590,7 +606,7 @@ public static partial class Server
             // music playing on this phone (shown on the PC's notch and on every dock screen, lyrics included) and its battery
             case "/api/phone/media" when post:
                 Presence.Heard(ctx.Connection.RemoteIpAddress);
-                Media.FromPhone(await Body(ctx));
+                Media.FromPhone(DeviceBook.NameOf(tok) ?? tok, await Body(ctx));
                 await Reply(ctx, 204);
                 return;
             case "/api/phone/status" when post:
@@ -687,8 +703,9 @@ public static partial class Server
                 }
                 return;
             case "/api/art":
-                if (Media.Art == null) { await Reply(ctx, 404, new { }); return; }
-                await Reply(ctx, 200, Media.Art, Media.ArtType, "max-age=86400");
+                var named = Media.CoverNamed(ctx.Request.Query["k"], out var picture, out var pictureType);
+                if (picture == null) { await Reply(ctx, 404, new { }); return; }
+                await Reply(ctx, 200, picture, pictureType, named ? "max-age=86400" : "no-store");
                 return;
             case "/api/key" when post:          // REST fallback when the socket is down
                 {

@@ -1,5 +1,5 @@
 // Library: every app on the PC, sorted into Apps / Games / System / Other. Tap to pin.
-import { $, S, buzz } from './core.js';
+import { $, S, api, buzz } from './core.js';
 import { iconEl, render, saveLayout } from './dock.js';
 
 const drawer = $('#drawer'), list = $('#list'), search = $('#search'), filters = $('#filters');
@@ -77,6 +77,7 @@ function fill() {
 const pinCount = () => { $('#pinCount').textContent = `${S.layout.length} on dock`; };
 
 export function openLibrary() {
+  api('apps?fresh=1').catch(() => {});                            // the PC looks again; a change comes back as 'apps'
   drawer.hidden = false;
   search.value = '';
   cat = 'all';
@@ -86,6 +87,7 @@ export function openLibrary() {
 function close() { drawer.hidden = true; render(); saveLayout(); }
 
 document.addEventListener('open-library', openLibrary);
+document.addEventListener('apps-updated', () => { if (!drawer.hidden) { drawFilters(); fill(); } });
 $('#drawerClose').onclick = close;
 drawer.addEventListener('pointerdown', (e) => { if (e.target === drawer) close(); });
 search.addEventListener('input', fill);

@@ -27,5 +27,8 @@ android/keystore.properties
 *.key
 .kotlin/
 
+# made from Apple's model of AirPods Pro: for the owner's own use, never published
+web/media/airpods.webm
+
 # macOS
 .DS_Store

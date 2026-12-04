@@ -47,11 +47,12 @@ public static class Usb
                 {
                     var now = (await Run("devices")).Split('\n').Skip(1)
                         .Select(l => l.Trim().Split('\t')).Where(p => p.Length == 2 && p[1] == "device").Select(p => p[0]).ToHashSet();
-                    foreach (var serial in now.Except(linked).ToList())
+                    foreach (var serial in now)
                     {
+                        // asked every time: adb restarting on the phone forgets the forwarding while it stays "connected"
+                        if (linked.Contains(serial) && (await Run($"-s {serial} reverse --list")).Contains($"tcp:{Server.HttpPort}")) continue;
                         await Run($"-s {serial} reverse tcp:{Server.HttpPort} tcp:{Server.HttpPort}");
-                        linked.Add(serial);
-                        Activity.Raise("phone", "USB device ready");
+                        if (linked.Add(serial) && !serial.Contains(':')) Activity.Raise("phone", "USB device ready");
                     }
                     linked.IntersectWith(now);
                 }

@@ -2,13 +2,16 @@
 // Three faces (Digital / Analog / Widgets), rolling digits, burn-in pixel shift.
 // Starts after a period with no touches, from Setup, or by tapping the clock. Tap to wake, swipe to change face.
 import { $, $$, S, prefs, savePrefs, buzz, api, native } from './core.js';
-import { getNow } from './nowplaying.js';
+import { getNow, seekTo } from './nowplaying.js';
+import * as player from './player.js';
 import { getLyrics } from './lyrics.js';
 import { bassWanted } from './bassfx.js';
 import { gradOf } from './palette.js';
 import { openCard, canShare } from './cardui.js';
+import { CLOCKS, paintClock, cycleTint } from './clocks.js';
+import { voiceTick, voiceRest, voiceReset, cycleVoice, voicePrinted, voiceKeep } from './voice.js';
 
-export const FACES = ['digital', 'analog', 'widgets'];
+export const FACES = ['digital', 'voice', ...CLOCKS, 'analog', 'widgets'];
 const root = $('#standby'), stage = $('#sbStage'), dots = $('#sbDots');
 let active = false, raf = 0, lyrTimer = 0, shiftTimer = 0, dotsTimer = 0, lastSec = -1, widgetKey = '';
 
@@ -157,10 +160,19 @@ function widget(d, n) {
   const hasNp = n.active && (n.title || n.artist);
   const ly = hasNp ? getLyrics() : null;
   const showLyr = !!(ly && ly.mode === 'synced' && ly.lines?.length);
-  root.classList.toggle('minl', !!(showLyr && n.playing && prefs.minLyr));
-  $('#sbShare').hidden = !showLyr;   // minimal: the words are the whole screen
-  bassWanted(prefs.bass && showLyr && n.playing);                   // the edge glow listens to the PC's bass only while it is on screen
+  const usePlayer = hasNp && prefs.lyLayout !== 'words';
+  root.classList.toggle('player', !!usePlayer);
+  root.classList.toggle('has-song', !!hasNp);
+  $('#sbLayout').classList.toggle('on', !!usePlayer);
+  root.classList.toggle('minl', !!(!usePlayer && showLyr && n.playing && prefs.minLyr));   // minimal: the words are the whole screen
+  $('#sbShare').hidden = !showLyr;
+  $('#sbSync').hidden = !showLyr || !player.canControl();
+  if (!showLyr) closeSync();
+  bassWanted(prefs.bass && n.playing && (showLyr || (usePlayer && ly)));     // listens to the PC's music only while it is on screen
+  player.wash(usePlayer ? n.artUrl : '');
   if (!hasNp) loadCal();
+  if (usePlayer) return playerWidget(box, n, lyricState(n, ly));
+  box.closest('.sb-widgets').classList.remove('player', 'solo');
   const key = hasNp ? `np|${n.title}|${n.artist}|${n.artUrl}|${n.playing}|${showLyr ? ly.mode + ly._v + prefs.lyColor : ''}` : `quote|${quoteIdx(d)}`;
   if (key !== widgetKey) {
     widgetKey = key;
@@ -172,14 +184,12 @@ function widget(d, n) {
     face.classList.toggle('cal', !hasNp);
     box.classList.toggle('sb-lyr', showLyr);
     const eq = `<span class="eq${n.playing ? '' : ' paused'}"><i></i><i></i><i></i></span>`;
-    const title = esc(n.title.replace(/\s*[([](from|feat\.?|ft\.?|with)\b[^)\]]*[)\]]/gi, '') || n.title);
+    const title = esc(songName(n));
     const prog = n.dur ? '<div class="lyr-prog"><span class="el"></span><div class="bar"><i></i></div><span class="rm"></span></div>' : '';
     if (showLyr) lyricTint(box, n.artUrl);
     if (showLyr) {
       // Lyrics only: no card, no artwork — the three lines, then a quiet song credit.
-      const L = ly._p || (ly._p = LyricFX.prepare(ly.lines));
-      box._fx = L.map((x, k) => (x.gap ? null : LyricFX.build(x, L[k + 1]?.t)));
-      box.innerHTML = `<div class="lyr"><div class="lyr-in">${L.map((x, k) => (x.gap ? '<p class="gap"><i></i><i></i><i></i></p>' : `<p>${LyricFX.html(box._fx[k])}</p>`)).join('')}</div></div>
+      box.innerHTML = `${lyricLines(box, ly)}
         <div class="lyr-song">${eq}<b>${title}</b>${n.artist ? `<span>${esc(n.artist)}</span>` : ''}</div>${prog}`;
     } else if (hasNp) {
       // No lyrics: just the song, as text under the clock. No card, no colour wash, no artwork.
@@ -196,6 +206,64 @@ function widget(d, n) {
   }
 }
 
+// "Song (feat. Someone)" reads as just the song.
+const songName = (n) => n.title.replace(/\s*[([](from|feat\.?|ft\.?|with)\b[^)\]]*[)\]]/gi, '') || n.title;
+
+function lyricLines(box, ly) {
+  const L = ly._p || (ly._p = LyricFX.prepare(ly.lines));
+  box._fx = L.map((x, k) => (x.gap ? null : LyricFX.voices(LyricFX.build(x, L[k + 1]?.t))));
+  const row = ([main, second], k) => `<p data-k="${k}"${main.length ? '' : ' class="only-second"'}>${LyricFX.html(main)}${second.length ? `<span class="second">${LyricFX.html(second)}</span>` : ''}</p>`;
+  const tamil = L.some((x) => /[\u0B80-\u0BFF]/.test(x.l || ''));      // taller letters: more room between the rows
+  return `<div class="lyr${tamil ? ' ta' : ''}"><div class="lyr-in">${L.map((x, k) => (x.gap ? '<p class="gap"><i></i><i></i><i></i></p>' : row(box._fx[k], k))).join('')}</div></div>`;
+}
+
+// The player layout is built once per song; the lyrics are filled in (or replaced by word-timed ones) on their own,
+// so the cover and controls never blink when they arrive.
+// What the lyric side of the player has to show for this song.
+let waitFrom = 0, waitSong = '';
+function lyricState(n, ly) {
+  if (!prefs.lyrics) return { kind: 'none' };
+  if (ly?.mode === 'synced' && ly.lines?.length) return { kind: 'synced', ly };
+  if (ly?.mode === 'plain' && ly.lines?.some((x) => x.l)) return { kind: 'plain', ly };
+  if (ly?.mode === 'instrumental') return { kind: 'instrumental', ly };
+  if (ly) return { kind: 'none', ly };
+  // still being looked for: the layout holds its place, so it doesn't jump when the words arrive
+  if (waitSong !== `${n.title}|${n.artist}`) { waitSong = `${n.title}|${n.artist}`; waitFrom = Date.now(); }
+  return { kind: Date.now() - waitFrom < 15000 ? 'wait' : 'none' };
+}
+
+function playerWidget(box, n, { kind, ly }) {
+  const face = box.closest('.sb-widgets');
+  face.classList.remove('lyrics', 'song', 'cal');
+  face.classList.add('player');
+  const song = `pl|${n.title}|${n.artist}|${n.album}`;
+  const there = box.querySelector('.pl');
+  if (song !== widgetKey || !there) {
+    widgetKey = song;
+    if (!there) box.innerHTML = player.shell();                    // a new song keeps the screen: only what changed moves
+    box._lyKey = null;
+    player.meta(box, n, songName(n));
+    if (there) player.replay(box.querySelector('.pl-meta'));
+  }
+  const key = `${kind}|${ly?._v || ''}|${prefs.lyColor}`;
+  if (key !== box._lyKey) {
+    box._lyKey = key;
+    lyrIdx = -2;
+    box._ps = null;
+    const solo = kind === 'none' || kind === 'instrumental';        // no words: the song takes the whole screen
+    face.classList.toggle('solo', solo);
+    box.classList.toggle('sb-lyr', kind === 'synced');
+    box.querySelector('.pl-words').innerHTML = kind === 'synced' ? lyricLines(box, ly)
+      : kind === 'plain' ? `<div class="plain pl-ui"><small>These lyrics aren’t timed</small>${ly.lines.map((x) => (x.l ? `<p>${LyricFX.esc(x.l)}</p>` : '<br>')).join('')}</div>`
+        : kind === 'wait' ? '<div class="pl-wait"><i></i><i></i><i></i></div>' : '';
+    box.querySelector('.pl-note').textContent = kind === 'instrumental' ? 'Instrumental' : kind === 'none' ? 'No lyrics for this song' : '';
+    if (kind === 'synced') lyricTint(box, n.artUrl);
+    player.replay(box.querySelector('.pl-words'));
+    player.refit(box);
+  }
+  player.paint(box);
+}
+
 // Runs every frame on the Widgets face, Apple Music style: the sung line sits centred and fills word by word at the
 // singer's own pace (a held word fills slowly and glows longer); the lines either side stay readable but soft; on a
 // line change every line glides to its new place, the ones below following a beat later.
@@ -206,62 +274,84 @@ function lyricTick() {
   if (!box.classList.contains('sb-lyr')) return;
   const mo = prefs.lyMotion === 'line' ? 'line' : 'sweep';                 // line by line lights whole sentences, never single words
   if (window.LyricFX.motion !== mo) window.LyricFX.motion = mo;
+  window.LyricFX.guess = prefs.lySweepAll !== false;
   const caps = prefs.lyCaps !== false ? '1' : '';
-  if (box.dataset.caps !== caps) { box.dataset.caps = caps; (box._ps || []).forEach((p) => { if (p._sp) p._sp._u = null; }); }   // widths are measured again
+  if (box.dataset.caps !== caps) { box.dataset.caps = caps; (box._ps || []).forEach((p) => p._sp?.forEach((sp) => { sp._u = null; })); }   // widths are measured again
   const ly = getLyrics(), n = getNow();
   if (!ly?.lines?.length || ly.mode !== 'synced') return;
   const lines = ly._p || (ly._p = LyricFX.prepare(ly.lines));
-  const pos = n.cur - (ly.off || 0) + 0.06;                         // the listener's nudge for this song, and a hair of lead
+  const pos = n.cur - (ly.off || 0) + 0.1;                         // the listener's nudge for this song, and a hair of lead
   const i = LyricFX.index(lines, pos + 0.12);                        // a line lights just as it begins
   const ps = box._ps || (box._ps = [...box.querySelectorAll('.lyr-in p')]);
   const fx = box._fx || [];
-  const spansOf = (k) => ps[k]._sp || (ps[k]._sp = [...ps[k].querySelectorAll('.w')]);
+  const spansOf = (k) => ps[k]._sp || (ps[k]._sp = [[...ps[k].querySelectorAll('.w')].filter((s) => !s.closest('.second')), [...ps[k].querySelectorAll('.second .w')]]);
+  const settle = (k, v) => spansOf(k).forEach((sp) => LyricFX.settle(sp, v));
+  const step = (k) => spansOf(k).forEach((sp, v) => { if (sp.length) LyricFX.step(sp, fx[k][v], pos, wave(sp)); });
   const lineChanged = i !== lyrIdx;
   if (lineChanged) {
     // Lines already sung are full, the ones to come are empty (this also repairs everything after a seek).
     ps.forEach((p, k) => {
       if (!fx[k] || k === i) return;
       const want = k < i ? 1 : 0;
-      if (p._st !== want) { p._st = want; LyricFX.settle(spansOf(k), want); }
+      if (p._st !== want) { p._st = want; settle(k, want); }
     });
-    if (i >= 0 && fx[i]) { ps[i]._st = 'cur'; LyricFX.settle(spansOf(i), 0); }
+    if (i >= 0 && fx[i]) { ps[i]._st = 'cur'; settle(i, 0); }
   }
-  if (i >= 0 && fx[i] && ps[i]) LyricFX.step(spansOf(i), fx[i], pos, wave(spansOf(i)));
+  if (i >= 0 && fx[i] && ps[i]) step(i);
   else if (i >= 0 && lines[i].gap && ps[i]) LyricFX.dots(ps[i], lines[i], pos);
-  if (!lineChanged) return;
+  // two singers at once: the line before is still being sung, so it stays lit and keeps filling
+  const over = !!(i > 0 && fx[i - 1] && lines[i - 1].w && lines[i - 1].e > pos + 0.15);     // a real yes or no: toggle() flips on undefined
+  if (over) { ps[i - 1]._st = 'cur'; step(i - 1); }
+  if (!lineChanged) { if (i > 0 && ps[i - 1]) ps[i - 1].classList.toggle('on', !!over); return; }
   const first = lyrIdx === -2;
   lyrIdx = i;
   const c = Math.max(0, i), wrap = box.querySelector('.lyr'), target = ps[c];
   if (first) { wrap.classList.add('snap'); requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.remove('snap'))); }
-  const off = target.offsetTop + target.offsetHeight / 2 - wrap.clientHeight / 2;
+  // words only: the sung line is centred; player: it sits near the top, with what's coming below it
+  const player_ = root.classList.contains('player');
+  const off = player_ ? target.offsetTop - wrap.clientHeight * (portrait.matches ? 0.16 : 0.24) : target.offsetTop + target.offsetHeight / 2 - wrap.clientHeight / 2;
   // One container scrolls (so lines can never cross); the lines below get a short staggered lag
   // that is smaller than the gap between lines, which gives the cascade without any overlap.
   const lagging = first ? [] : ps.filter((p, k) => k - c >= 1 && k - c <= 4);
-  lagging.forEach((p) => p.classList.remove('lag'));
-  if (lagging.length) void wrap.offsetWidth;
   ps.forEach((p, k) => {
     const d = k - c;
-    p.classList.toggle('on', k === i);
-    p.dataset.d = Math.max(-3, Math.min(3, d));
+    p.classList.toggle('on', k === i || (over && k === i - 1));
+    p.dataset.d = Math.max(-3, Math.min(player_ ? 6 : 3, d));
   });
-  lagging.forEach((p) => { p.style.animationDelay = `${(ps.indexOf(p) - c) * 60}ms`; p.classList.add('lag'); });
+  // They start where they are, fall a little behind, then catch up (added on top of any lag still running).
+  lagging.forEach((p) => p.animate([{ translate: '0 0', easing: 'cubic-bezier(.4, 0, .5, 1)' }, { translate: '0 .2em', offset: 0.3, easing: 'cubic-bezier(.3, .5, .3, 1)' }, { translate: '0 0' }],
+    { duration: 900, delay: (ps.indexOf(p) - c) * 55, composite: 'add' }));
   box.querySelector('.lyr-in').style.transform = `translate3d(0, ${(-off).toFixed(1)}px, 0)`;
 }
 
 // ---- frame loop ----
+// Drawing every frame costs battery, so it happens only while something is actually moving: the analog second hand, or
+// lyrics while a song plays. Otherwise the screen is looked at a few times a second, or once as each second turns over.
+let tickT = 0;
+function schedule() {
+  const face = prefs.sbFace, lively = face === 'widgets' || face === 'voice';
+  const n = lively ? getNow() : null;
+  if (!root.classList.contains('gaming') && (face === 'analog' || (lively && n.active && n.playing))) raf = requestAnimationFrame(frame);
+  else tickT = setTimeout(frame, lively ? 200 : 1004 - (Date.now() % 1000));
+}
+// something was changed by hand: draw it now, not at the next tick
+function redraw() { lastSec = -1; if (active) frame(); }
 function frame() {
-  raf = requestAnimationFrame(frame);
+  cancelAnimationFrame(raf); clearTimeout(tickT);
+  schedule();
+  if (root.classList.contains('gaming')) return voiceRest();       // the game readout covers the clock: nothing to draw under it
   const d = new Date();
   const face = prefs.sbFace;
   if (face === 'analog') {
     const s = d.getSeconds() + d.getMilliseconds() / 1000, m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
     rot('#sbS', s * 6); rot('#sbM', m * 6); rot('#sbH', h * 30);
   }
-  if (face === 'widgets') lyricTick();
+  if (face === 'voice') voiceTick(parts(d).text);
+  if (face === 'widgets') { lyricTick(); if (root.classList.contains('player')) player.paint($('#sbWidget')); }
   const sec = d.getSeconds();
   if (sec === lastSec) return;
   lastSec = sec;
-  if (face !== 'widgets') bassWanted(false);
+  if (face !== 'widgets') { bassWanted(false); root.classList.remove('player', 'has-song'); player.wash(''); }
 
   const hr = d.getHours();
   const { text, ap } = parts(d);
@@ -279,10 +369,16 @@ function frame() {
     $('#sbMo').textContent = d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
     $('#sbMiniTime').textContent = text + (ap ? ' ' + ap : '');
     setHTML($('#sbNpA'), npLine(n));
+  } else if (face === 'voice') {
+    // drawn every frame, above
+  } else if (CLOCKS.includes(face)) {
+    paintClock(face, d, text, ap);
   } else {
     roll($('#sbTimeW'), text, ap);
     $('#sbDateW').textContent = longDate;
+    $('#sbMiniClock').textContent = text;
     widget(d, n);
+    paintPower();
   }
 }
 
@@ -291,11 +387,14 @@ function frame() {
 function shift() { stage.style.transform = ''; }
 
 function showFace(name, announce = true) {
+  if (name === 'solar') name = 'voice';                            // the sky screen gave its place to Voice
   if (!FACES.includes(name)) name = 'digital';
   prefs.sbFace = name; savePrefs();
   $$('.sb-face').forEach((f) => f.classList.toggle('on', f.dataset.face === name));
   [...dots.children].forEach((d, i) => d.classList.toggle('on', FACES[i] === name));
   lastSec = -1; widgetKey = '';
+  if (name === 'voice') voiceReset(); else voiceRest();
+  if (active) queueMicrotask(redraw);
   if (announce) { dots.classList.add('show'); clearTimeout(dotsTimer); dotsTimer = setTimeout(() => dots.classList.remove('show'), 2200); }
 }
 export const setFace = (name) => showFace(name, false);
@@ -311,7 +410,8 @@ function readPower() {
 function paintPower() {
   if (!status) return;
   const p = power;
-  status.hidden = p.level < 0 && !S.offline;
+  status.hidden = p.level < 0 && !S.offline && !root.classList.contains('player');
+  status.querySelector('.sb-batt').hidden = p.level < 0;
   status.classList.toggle('charging', !!p.charging);
   status.classList.toggle('low', !p.charging && p.level >= 0 && p.level <= 20);
   $('.sb-batt i', status).style.width = Math.max(8, p.level) + '%';
@@ -331,10 +431,10 @@ export function enterStandby() {
   root.hidden = false;
   showFace(prefs.sbFace);
   stage.style.transform = '';
-  cancelAnimationFrame(raf); frame();
+  frame();
   shiftTimer = setInterval(shift, 60000);
   // Backup for phones that throttle animation frames (battery saver): keep lyrics in time regardless.
-  lyrTimer = setInterval(() => { if (prefs.sbFace === 'widgets') lyricTick(); }, 250);
+  lyrTimer = setInterval(() => { if (prefs.sbFace === 'widgets') lyricTick(); else if (prefs.sbFace === 'voice') voiceTick(parts(new Date()).text); }, 250);
 }
 export function exitStandby() {
   if (!active) return;
@@ -342,7 +442,9 @@ export function exitStandby() {
   document.dispatchEvent(new Event('abx-standby'));
   clearInterval(powerT);
   bassWanted(false);
+  voiceRest();
   cancelAnimationFrame(raf);
+  clearTimeout(tickT);
   clearInterval(shiftTimer);
   clearInterval(lyrTimer);
   root.classList.add('out');
@@ -351,13 +453,17 @@ export function exitStandby() {
 }
 
 // Tap wakes; a horizontal swipe changes face.
-let gx = null, gy = 0;
+let gx = null, gy = 0, downLine = null;
+const portrait = matchMedia('(max-aspect-ratio: 1/1)');
 // Holding a lyric line makes a share card of it (the tap that wakes the screen is not triggered by that touch).
 let holdT = 0;
 root.addEventListener('pointerdown', (e) => {
+  if (e.target.closest?.('.pl-ui')) return;                       // the player's buttons and bars handle themselves
   gx = e.clientX; gy = e.clientY; e.preventDefault();
+  downLine = e.target.closest?.('.pl .lyr p[data-k]') || null;
   clearTimeout(holdT);
   if (e.target.closest?.('.lyr') && canShare()) holdT = setTimeout(() => { gx = null; openCard(); }, 450);
+  else if (prefs.sbFace === 'voice' && voicePrinted()) holdT = setTimeout(() => { gx = null; voiceKeep(); }, 550);
 });
 root.addEventListener('pointermove', (e) => { if (gx !== null && Math.hypot(e.clientX - gx, e.clientY - gy) > 14) clearTimeout(holdT); });
 root.addEventListener('pointerup', (e) => {
@@ -369,10 +475,55 @@ root.addEventListener('pointerup', (e) => {
     const i = FACES.indexOf(prefs.sbFace);
     showFace(FACES[(i + (dx < 0 ? 1 : -1) + FACES.length) % FACES.length]);
     buzz(8);
+  } else if (Math.abs(dy) > 60 && prefs.sbFace === 'voice') {
+    cycleVoice(dy < 0 ? 1 : -1);
+    redraw();
+    buzz(8);
+  } else if (Math.abs(dy) > 60 && cycleTint(prefs.sbFace, dy < 0 ? 1 : -1)) {      // up or down: the next colour
+    redraw();
+    buzz(8);
+  } else if (downLine && player.canControl() && Math.hypot(dx, dy) < 14) {
+    // tapping a line of the player's lyrics plays from there
+    const ly = getLyrics(), line = ly?._p?.[+downLine.dataset.k];
+    if (line) { const to = +Math.max(0, line.t + (ly.off || 0) - 0.05).toFixed(2); player.media('seek', to); seekTo(to); buzz(8); }
   } else exitStandby();
 });
 root.addEventListener('pointercancel', () => { gx = null; clearTimeout(holdT); });
 root.addEventListener('contextmenu', (e) => e.preventDefault());
+// One tap between the two lyric screens: the player (cover and controls) and the words on their own.
+$('#sbLayout').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('#sbLayout').addEventListener('pointerup', (e) => {
+  e.stopPropagation();
+  prefs.lyLayout = prefs.lyLayout === 'words' ? 'player' : 'words';
+  savePrefs(); buzz(10);
+  widgetKey = ''; lyrIdx = -2; redraw();                            // rebuilt at once
+  requestAnimationFrame(() => requestAnimationFrame(() => player.replay($('#sbWidget'))));
+});
+// Some copies of a song start a beat early or late. Two buttons move this song's lyrics a quarter second at a time;
+// the PC remembers it for next time.
+const syncPill = $('#sbSyncPill');
+let syncT = 0;
+function closeSync() { syncPill.hidden = true; $('#sbSync').classList.remove('on'); }
+function showSync() {
+  const off = getLyrics()?.off || 0;
+  $('b', syncPill).textContent = off ? `${off > 0 ? '+' : '−'}${Math.abs(off).toFixed(2)}s` : 'In time';
+  clearTimeout(syncT); syncT = setTimeout(closeSync, 6000);
+}
+for (const el of [$('#sbSync'), syncPill]) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+$('#sbSync').addEventListener('pointerup', (e) => {
+  e.stopPropagation(); buzz(8);
+  if (!syncPill.hidden) return closeSync();
+  syncPill.hidden = false; $('#sbSync').classList.add('on'); showSync();
+});
+syncPill.addEventListener('pointerup', (e) => {
+  e.stopPropagation();
+  const by = +e.target.closest('button')?.dataset.by, ly = getLyrics();
+  if (!ly || !Number.isFinite(by)) return;
+  ly.off = by ? Math.max(-10, Math.min(10, Math.round(((ly.off || 0) + by) * 4) / 4)) : 0;
+  player.media('lyoff', ly.off);
+  lyrIdx = -2; buzz(8); showSync();
+});
+
 // the share button (bottom right of the lyrics): its own tap, it must not wake the screen
 $('#sbShare').addEventListener('pointerdown', (e) => e.stopPropagation());
 $('#sbShare').addEventListener('pointerup', (e) => { e.stopPropagation(); openCard(); });

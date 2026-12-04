@@ -83,9 +83,13 @@ public static class Wins
         if (Path.GetFileNameWithoutExtension(exe).Equals("explorer", StringComparison.OrdinalIgnoreCase) && aumidToApp.TryGetValue("Microsoft.Windows.Explorer", out id)) return id;
         // Games and odd launchers: the window carries the game's own name.
         if (nameToApp.TryGetValue(title, out id)) return id;
-        try { var d = FileVersionInfo.GetVersionInfo(exe).FileDescription; if (!string.IsNullOrEmpty(d) && nameToApp.TryGetValue(d, out id)) return id; } catch { }
+        var d = descriptions.GetOrAdd(exe, Describe);                       // read from the file once, not every five seconds
+        if (d != "" && nameToApp.TryGetValue(d, out id)) return id;
         return null;
     }
+
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> descriptions = new(StringComparer.OrdinalIgnoreCase);
+    static string Describe(string exe) { try { return FileVersionInfo.GetVersionInfo(exe).FileDescription ?? ""; } catch { return ""; } }
 
     /// <summary>Alt+Tab rules: visible, not owned, not a tool window, not cloaked (other desktops, suspended apps).</summary>
     static bool IsAppWindow(IntPtr h)

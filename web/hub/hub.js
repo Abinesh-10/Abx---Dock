@@ -72,7 +72,7 @@ const view = { dd: '', rename: '', pair: { open: false, addr: '', code: '', conn
 // ------------------------------------------------------------------ pages
 const pg = $('#pg');
 const PAGES = {
-  devices: { icon: 'devices', title: 'Devices', sub: () => { const n = S.st?.phones.length || (S.st?.linked ? 1 : 0); return n ? `${n} phone connected` : 'No phone connected right now'; }, load: loadDevices, render: renderDevices },
+  devices: { icon: 'devices', title: 'Devices', sub: () => { const n = S.st?.phones.filter((p) => p.online).length || (S.st?.linked ? 1 : 0); return n ? `${n} device${n === 1 ? '' : 's'} connected` : 'No device connected right now'; }, load: loadDevices, render: renderDevices },
   clipboard: { icon: 'clipboard', title: 'Clipboard', sub: () => S.st?.prefs.clipHistory ? (S.clip.length ? `${S.clip.length} saved, on this PC and your phone` : 'Nothing copied yet') : 'History is off', load: loadClip, render: renderClip, actions: clipActions, fill: true },
   files: { icon: 'files', title: 'Files', sub: () => S.files.length ? `${S.files.length} waiting in your Tray` : 'Your Tray is empty', load: loadFiles, render: renderFiles, actions: filesActions },
   phone: { icon: 'phone', title: 'Phone', sub: () => 'Mirror its screen, or open its apps on this PC', load: loadPhone, render: renderPhone },
@@ -129,18 +129,18 @@ function paint(force) {
 function badges() {
   const st = S.st; if (!st) return;
   const set = (k, n, alert) => { const e = $('#n-' + k); if (!e) return; e.textContent = n || ''; e.classList.toggle('has', !!n); e.classList.toggle('alert', !!alert); };
-  set('devices', st.phones.length || (st.linked ? 1 : 0));
+  set('devices', st.phones.filter((p) => p.online).length || (st.linked ? 1 : 0));
   set('clipboard', st.counts.clip);
   set('files', st.counts.files);
   set('phone', 0);
   set('reminders', st.counts.todos, st.ringing);
-  const up = st.phones.length > 0 || st.linked;
+  const up = st.phones.some((p) => p.online) || st.linked;
   $('#linkState').classList.toggle('up', up);
-  $('#linkState span').textContent = up ? (st.phones[0] ? `${st.phones[0].name} · ${ROUTE[st.phones[0].route] || 'linked'}` : 'Phone linked in the background') : 'No device connected';
+  $('#linkState span').textContent = up ? (st.phones[0]?.online ? `${st.phones[0].name} · ${ROUTE[st.phones[0].route] || 'linked in the background'}` : 'Phone linked in the background') : 'No device connected';
 }
 
 // ------------------------------------------------------------------ Devices
-async function loadDevices() { S.conn = await api('hub/connect'); if (!S.wol) { S.wol = {}; api('hub/wol').then((w) => { S.wol = w; paint(true); }).catch(() => { S.wol = null; }); } }
+async function loadDevices() { if (!S.near) api('hub/near').then((n) => { S.near = n; paint(true); }).catch(() => {}); S.conn = await api('hub/connect'); if (!S.wol) { S.wol = {}; api('hub/wol').then((w) => { S.wol = w; paint(true); }).catch(() => { S.wol = null; }); } }
 
 const ring = (lvl) => {
   const c = 2 * Math.PI * 19, off = c * (1 - Math.max(0, Math.min(100, lvl)) / 100);
@@ -151,22 +151,26 @@ const meter = (lvl, charging) => `<div class="meter">${ring(lvl)}<div class="m">
 function renderDevices() {
   const st = S.st, cn = S.conn; if (!st) return '<div class="skel"></div>';
   const pc = st.pc;
+  // earbuds belong on the card of whatever they are connected to
+  const buds = (via, dev) => (st.buds || []).filter((b) => b.via === via && (!dev || b.dev === dev)).slice(0, 3).map((b) => `<div class="bud">${emo('1f3a7')}<span>${esc(b.name)}</span><b>${b.level}%</b></div>`).join('');
   const pcCard = `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4bb')}</div><div class="dev-n"><b>${esc(pc.name)}</b><span>This PC</span></div><span class="chip ok"><i></i>Online</span></div>
+    <div class="dev-chips"><span class="chip">AbxDock ${esc(st.version)}</span>${st.game ? `<span class="chip warn"><i></i>Gaming: ${esc(st.game)}</span>` : ''}</div>
     ${pc.present ? meter(pc.level, pc.plugged) : '<div class="meter"><div class="m"><b>Plugged in</b><span>No battery</span></div></div>'}
-    <div class="dev-chips"><span class="chip">AbxDock ${esc(st.version)}</span>${st.game ? `<span class="chip warn"><i></i>Gaming: ${esc(st.game)}</span>` : ''}</div></article>`;
+    ${buds('pc')}</article>`;
 
   const phoneCard = (name, sub, p, first) => {
-    const dev = p?.dev || '', bat = p?.battery || (first ? st.battery : null);
+    const dev = p?.dev || '', bat = p ? p.battery : st.battery, online = p ? p.online : true;
     const nm = view.rename && view.rename === dev
       ? `<input class="field keep" id="nick" value="${esc(name)}" maxlength="30" aria-label="Device name" style="height:30px;width:100%">`
       : `<b>${esc(name)}</b>`;
-    return `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo(p?.tablet ? '1f4f1' : '1f4f1')}</div><div class="dev-n">${nm}<span>${esc(sub)}</span></div><span class="chip ok"><i></i>Online</span></div>
-    <div class="dev-chips">${p ? `<span class="chip">${ROUTE[p.route] || 'Linked'}</span>` : ''}${p?.tablet ? '<span class="chip">Tablet</span>' : ''}${p?.outdated ? '<span class="chip warn"><i></i>Update available</span>' : ''}${st.linked ? '<span class="chip ok"><i></i>Background link on</span>' : '<span class="chip">Background link off</span>'}</div>
+    return `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo(p?.tablet ? '1f4f1' : '1f4f1')}</div><div class="dev-n">${nm}<span>${esc(sub)}${dev ? ` · <button class="link" data-act="rename" data-dev="${esc(dev)}">${view.rename === dev ? 'Save' : 'Rename'}</button>` : ''}</span></div>${online ? '<span class="chip ok"><i></i>Online</span>' : '<span class="chip">Away</span>'}</div>
+    <div class="dev-chips">${p?.main ? '<span class="chip ok"><i></i>Main</span>' : ''}${p?.active ? '<span class="chip">PC is using this</span>' : ''}${p?.route ? `<span class="chip">${ROUTE[p.route] || 'Linked'}</span>` : ''}${p?.outdated ? '<span class="chip warn"><i></i>Update available</span>' : ''}</div>
     ${bat ? meter(bat.level, bat.charging) : ''}
-    ${first ? (st.buds || []).slice(0, 3).map((b) => `<div class="bud">${emo('1f3a7')}<span>${esc(b.name)}</span><b>${b.level}%</b></div>`).join('') : ''}
-    <div class="dev-acts"><button class="btn sm" data-act="mirror-air">${ic('cast')}Mirror</button><button class="btn sm" data-act="find" data-dev="${esc(dev)}">${ic('find')}Find</button><button class="btn sm" data-act="callme" data-dev="${esc(dev)}">${ic('call')}Call</button>${dev ? `<button class="btn sm ghost" data-act="rename" data-dev="${esc(dev)}">${view.rename === dev ? 'Save' : 'Rename'}</button>` : ''}</div></article>`;
+    ${buds('phone', dev)}
+    ${p ? `<button class="btn sm ${p.main ? 'ghost' : ''}" data-act="main" data-dev="${esc(p.main ? '' : dev)}">${p.main ? 'Stop using as main' : 'Use as main'}</button>` : ''}
+    <div class="dev-acts"><button class="btn sm" data-act="mirror-air" data-dev="${esc(dev)}">${ic('cast')}Mirror</button><button class="btn sm" data-act="find" data-dev="${esc(dev)}">${ic('find')}Find</button><button class="btn sm" data-act="callme" data-dev="${esc(dev)}">${ic('call')}Call</button></div></article>`;
   };
-  let phones = st.phones.map((p, i) => phoneCard(p.name, p.ver ? 'AbxDock ' + p.ver : 'Browser', p, i === 0)).join('');
+  let phones = st.phones.map((p, i) => phoneCard(p.name, `${p.tablet ? 'Tablet' : 'Phone'}${p.ver ? ' · AbxDock ' + p.ver : ''}`, p, i === 0)).join('');
   if (!phones && st.linked) phones = phoneCard('Your phone', 'Linked in the background', null, true);
   if (!phones) phones = `<article class="card dev"><div class="empty" style="padding:24px 8px">${emo('1f4f1')}<b>No phone connected</b><span>Open AbxDock on your phone, or add it with the PIN on the right.</span></div></article>`;
 
@@ -186,13 +190,19 @@ function renderDevices() {
     <div class="pair-f keep"><input class="field keep" id="pAddr" placeholder="Pairing address, like 192.168.1.5:37123" value="${esc(pr.addr)}" autocomplete="off" spellcheck="false"><input class="field keep" id="pCode" placeholder="6-digit code" value="${esc(pr.code)}" maxlength="6" inputmode="numeric" autocomplete="off"><input class="field keep" id="pConn" placeholder="Connect address, only if asked" value="${esc(pr.connect)}" autocomplete="off" spellcheck="false"></div>
     <div class="dev-acts"><button class="btn primary sm" data-act="pair-go">Pair and set up</button><button class="btn ghost sm" data-act="pair-close">Cancel</button></div>${pr.msg ? `<p class="pmsg">${esc(pr.msg)}</p>` : ''}`
     : `<p>No USB cable needed. Android’s Wireless debugging pairs this PC with your phone once; AbxDock then sets the phone up for the background.</p><button class="btn sm" data-act="pair-open">Set up wirelessly</button>`) : ''}</div></div>`;
+  const nr = S.near;
+  const nearCard = nr ? `<div class="sec"><h2>Bring it close</h2><div class="card pairc"><p>Hold your phone against this PC (with AbxDock open on it) and both light up, then offer to send things across. Turn it on in the phone: Setup, Phone &amp; PC.${nr.status === 'no-bluetooth' ? ' <b>Bluetooth on this PC isn’t available.</b>' : ''}</p>
+    <div class="dev-acts"><button class="btn sm" data-act="near-cal">${nr.calibrated ? 'Calibrate again' : 'Calibrate'}</button><button class="btn ghost sm" data-act="near-try">See the effect</button></div>${nr.msg ? `<p class="pmsg">${esc(nr.msg)}</p>` : ''}</div></div>` : '';
   const rail = cn ? `<aside class="rail"><div class="card"><h2>Add a device</h2><div class="pin" aria-label="Pairing PIN">${cn.pin.split('').map((d) => `<span>${esc(d)}</span>`).join('')}</div>
     <p>Install AbxDock from one of these addresses, open it, and enter the PIN.</p>
     <div class="addr">${cn.addrs.map((a) => `<button data-copy="${esc(a + '/app')}" title="Copy the install link"><span>${esc(a.replace('http://', ''))}/app</span><small>Copy</small></button>`).join('') || '<p>No network found.</p>'}</div>
+    ${cn.addrs.length ? `<p class="web-l">Or use it in any browser tab, for example on a Spacedesk screen:</p>
+    <div class="webs">${cn.addrs.map((a) => `<div class="web-a keep"><input class="field keep" readonly value="${esc(a)}" aria-label="AbxDock address" onfocus="this.select()" onclick="this.select()" spellcheck="false"><button class="btn sm" data-copy="${esc(a)}">Copy</button></div>`).join('')}</div>` : ''}
     <button class="btn" data-act="newpin">New PIN</button></div></aside>` : '';
 
-  return `<div class="cols"><div><div class="sec"><h2>Your devices</h2><div class="devs">${pcCard}${phones}</div></div>
-    <div class="sec"><h2>Connection health</h2><div class="card health">${rows}</div></div>${pairCard}</div>${rail}</div>`;
+  const which = st.phones.length > 1 || st.phones.some((p) => p.main) ? '<p class="dev-note">The notch, Tray, phone apps, battery and mirroring follow your main device. While it is away they use the other one. With none chosen, a phone comes before a tablet.</p>' : '';
+  return `<div class="cols"><div><div class="sec"><h2>Your devices</h2><div class="devs">${pcCard}${phones}</div>${which}</div>
+    <div class="sec"><h2>Connection health</h2><div class="card health">${rows}</div></div>${nearCard}${pairCard}</div>${rail}</div>`;
 }
 
 // ------------------------------------------------------------------ Clipboard (list + detail)
@@ -358,7 +368,7 @@ function renderSettings() {
   const cals = S.cals.map((c) => `<div class="cal"><span>${esc(c.host)}</span><button class="btn ghost sm" data-act="cal-del" data-i="${c.i}">Remove</button></div>`).join('');
   return `<div class="grid2"><div class="stack">
     <section class="card group"><h2>Dynamic Island</h2>
-      ${sw('island', 'Show the island', 'The small bar at the top of your screen')}${sw('music', 'Music', 'Now playing, lyrics and controls')}${sw('calendar', 'Calendar', 'Events in the open island')}${sw('notify', 'Notifications', 'Windows banners in the island')}${sw('todo', 'Reminders', 'Heads-ups and the alarm')}
+      ${sw('island', 'Show the island', 'The small bar at the top of your screen')}${sw('music', 'Music', 'Now playing, lyrics and controls')}${sw('calendar', 'Calendar', 'Events in the open island')}${sw('notify', 'Notifications', 'Windows banners in the island')}${sw('ring', 'Call ringtone', 'A soft chime when your phone rings')}${sw('todo', 'Reminders', 'Heads-ups and the alarm')}
       ${sw('mirror', 'Camera mirror', 'A quick look at yourself')}${sw('stats', 'CPU and memory', 'Live numbers in the open island')}${sw('hud', 'Volume pop-up', 'Replaces the Windows one')}${sw('fullscreen', 'Hide in fullscreen', 'Games and video stay clear')}</section>
     <section class="card group"><h2>Calendars</h2>${cals}<div class="pad-row keep"><div class="line"><input class="field keep" id="calUrl" placeholder="Paste a Google or Outlook iCal link" autocomplete="off" spellcheck="false"><button class="btn" data-act="cal-add">Add</button></div><small>Google Calendar: settings, your calendar, “Secret address in iCal format”. Outlook: publish calendar, ICS link.</small></div></section>
   </div><div class="stack">
@@ -444,12 +454,15 @@ async function action(a, el) {
     else if (a === 'sendall') { const r = await api('hub/files', { a: 'sendall' }); toast(r.msg); }
     else if (a === 'filesclear') { await api('hub/files', { a: 'clear' }); await loadFiles(); paint(true); toast('Tray cleared'); }
     else if (a === 'mirror') { toast('Opening your phone…', 6000); const r = await api('hub/phone', { a: 'mirror' }); toast(r.msg || 'Opened'); }
-    else if (a === 'mirror-air') { await api('hub/cast', { a: 'start' }); toast('Tap the notification on your phone to allow it', 5000); }
+    else if (a === 'mirror-air') { await api('hub/cast', { a: 'start', dev: el.dataset.dev || '' }); toast('Tap the notification on that device to allow it', 5000); }
     else if (a === 'hrun') { S.health = null; view.hlBusy = false; paint(true); loadHealth(); }
     else if (a === 'hfix') { toast('Working on it…', 8000); const r = await api('hub/healthfix', { id: el.dataset.id }); toast(r.msg || 'Done', 5000); S.health = null; view.hlBusy = false; paint(true); setTimeout(loadHealth, el.dataset.id === 'ai-setup' || el.dataset.id === 'ai-small' ? 500 : 0); }
     else if (a === 'tpl') { const t = S.auto.templates[+el.dataset.i]; view.auto = { when: t.when, whenValue: t.whenValue, days: t.days, act: t.act, actValue: t.actValue, name: t.name }; paint(true); }
     else if (a === 'find') { await api('hub/find', { a: 'ring', dev: el.dataset.dev }); toast('Ringing your phone. Open AbxDock or tap Stop on it to silence', 4000); }
     else if (a === 'callme') { await api('hub/callme', { dev: el.dataset.dev }); toast('Calling your phone…'); }
+    else if (a === 'near-cal') { S.near = { ...S.near, msg: 'Hold the phone where you will tap it, and keep it there for five seconds…' }; paint(true); S.near = await api('hub/near', { a: 'calibrate' }); paint(true); }
+    else if (a === 'near-try') { await api('hub/near', { a: 'try' }); }
+    else if (a === 'main') { await api('hub/main', { dev: el.dataset.dev }); toast(el.dataset.dev ? 'The PC now follows this device' : 'The PC chooses by itself again'); await refresh(true); }
     else if (a === 'rename') {
       const dev = el.dataset.dev;
       if (view.rename === dev) { const v = $('#nick')?.value.trim() ?? ''; await api('hub/nick', { dev, name: v }); view.rename = ''; await refresh(true); }

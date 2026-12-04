@@ -16,7 +16,7 @@ android {
         applicationId "com.abxdock.app"
         minSdk 26
         targetSdk 36
-        versionName "0.9.6"
+        versionName "0.9.9"
     }
 
     // lite: what a phone downloads from the PC — everything except reading notifications, so Play Protect lets it
@@ -25,8 +25,8 @@ android {
     // Version codes: 2n for lite, 2n+1 for full, so lite -> full is always an update.
     flavorDimensions "build"
     productFlavors {
-        lite { dimension "build"; versionCode 42 }
-        full { dimension "build"; versionCode 43 }
+        lite { dimension "build"; versionCode 48 }
+        full { dimension "build"; versionCode 49 }
     }
 
     signingConfigs {
@@ -64,7 +64,7 @@ android {
 }
 
 tasks.register("copyWebUi", Sync) {
-    from(rootProject.file("../web")) { exclude "island/**", "hub/**" }          // the notch is for the PC only
+    from(rootProject.file("../web")) { exclude "island/**", "hub/**", "media/**" }   // the notch is for the PC only; media comes from the PC when it syncs
     into(layout.buildDirectory.dir("generated/webAssets/web"))
 }
 preBuild.dependsOn("copyWebUi")

@@ -41,6 +41,13 @@ function geometry() {
   track.classList.toggle('nolabels', !prefs.labels);
 }
 
+// Something was installed or removed on the PC: the new list, at once.
+on('apps', async () => {
+  try { S.apps = await (await api('apps')).json(); } catch { return; }
+  render();
+  document.dispatchEvent(new CustomEvent('apps-updated'));
+});
+
 // The green light: this app has a window open on the PC right now.
 S.running = new Set();
 on('running', (m) => {

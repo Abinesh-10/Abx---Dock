@@ -18,25 +18,63 @@
     const t0 = line.t || 0;
     if (line.w && line.w.length) {
       const words = line.w.map((w) => ({ s: w.s, t: w.t, d: Math.max(0.05, w.d), sp: !!w.sp }));
+      words.flat = !!line.guess;                                    // a phrase cut out of a line that had no word timing
       return words;
     }
-    // Line-level timing only: spread the line over the time it is probably sung, by letters. No pauses invented inside it.
+    // Line-level timing only: spread the line over the time it is probably sung, by letters, at this song's own pace (see
+    // pace), so the light stops where the singing does and doesn't creep on through the music after it.
     const parts = String(line.l || '').split(/\s+/).filter(Boolean);
-    const total = Math.max(1, parts.reduce((n, p) => n + p.length + 1, -1));
-    const gap = (nextT != null ? nextT - t0 : 6) - 0.12;
-    const span = clamp(Math.min(gap * 0.94, total * 0.2), 0.8, 12);
+    const total = letters(line.l);
+    const end = line.until != null && (nextT == null || line.until < nextT) ? line.until : nextT;      // an empty timed row: singing stops there
+    const gap = (end != null ? end - t0 : 6) - 0.12;
+    const span = clamp(Math.min(gap * 0.96, total * (line.pace || 0.2)), 0.8, 12);
     let at = 0;
-    return parts.map((p, i) => {
+    const out = parts.map((p, i) => {
       const d = (p.length / total) * span, w = { s: p, t: t0 + at, d: Math.max(0.05, d), sp: i < parts.length - 1 };
       at += ((p.length + 1) / total) * span;
       return w;
     });
+    out.flat = true;                                                // these times are a guess (see step)
+    return out;
   }
 
+  const letters = (l) => Math.max(1, String(l || '').split(/\s+/).filter(Boolean).reduce((n, p) => n + p.length + 1, -1));
+
+  // How fast this song is sung, in seconds per letter. Line starts are all a line-timed song gives: where one line runs
+  // straight into the next, the time between them is the singing; where music follows, it is longer. So the quicker
+  // third of the lines tells the pace. (Measured on 161 songs with real word times: against one fixed pace, half as many
+  // lines before an instrumental run more than a second long.)
+  function pace(real) {
+    const r = [];
+    for (let i = 0; i + 1 < real.length; i++) { const x = (real[i + 1].t - real[i].t) / letters(real[i].l); if (x > 0.04 && x < 1.5) r.push(x); }
+    if (r.length < 6) return 0.2;
+    r.sort((a, b) => a - b);
+    return clamp(r[Math.floor(r.length * 0.35)] * 1.1, 0.09, 0.22);
+  }
+
+  const ARABIC = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/;
+  // What sits in brackets is a second voice (an echo, an ad-lib): it is shown small under the line and lit by its own
+  // light, since it often overlaps the singer. Returns the line's main words and the bracketed ones.
+  function voices(words) {
+    const main = [], second = [];
+    let depth = 0;
+    for (const w of words) {
+      const opens = (w.s.match(/[(（]/g) || []).length, closes = (w.s.match(/[)）]/g) || []).length;
+      (depth > 0 || opens > 0 ? second : main).push(w);
+      depth = Math.max(0, depth + opens - closes);
+    }
+    main.flat = second.flat = words.flat;
+    return [main, second];
+  }
+
+  // Each word is its own box, and boxes are laid out left to right whatever is in them: a run of Arabic words would read
+  // backwards. So a run is held together as one right-to-left stretch.
   function html(words) {
     return words.map((w, i) => {
       const held = clamp((w.d - 0.45) / 1.0), at = words.length > 1 ? i / (words.length - 1) : 0;
-      return `<span class="w" data-i="${i}" style="--h:${held.toFixed(2)};--p:${at.toFixed(3)}">${esc(w.s)}</span>${w.sp ? ' ' : ''}`;
+      const ar = ARABIC.test(w.s), first = ar && !(i > 0 && ARABIC.test(words[i - 1].s)), last = ar && !(i + 1 < words.length && ARABIC.test(words[i + 1].s));
+      const span = `<span class="w${ar ? ' rtl' : ''}" data-i="${i}" style="--h:${held.toFixed(2)};--p:${at.toFixed(3)}">${esc(w.s)}</span>`;
+      return `${first ? '<bdi dir="rtl">' : ''}${span}${last ? '</bdi>' : ''}${w.sp ? ' ' : ''}`;
     }).join('');
   }
 
@@ -69,8 +107,8 @@
   // p = the song's clock for this line. Touches only what actually moved.
   function step(spans, words, p, wave) {
     if (!spans.length) return;
-    if (window.LyricFX.motion === 'line') {
-      // Whole lines only: the sung line is simply lit, all of it at once. No word is lit, lifted or glowed on its own;
+    if (window.LyricFX.motion === 'line' || (words.flat && !window.LyricFX.guess)) {
+      // Whole lines only (chosen, or all we honestly know: no source timed this line's words): the sung line is simply lit, all of it at once. No word is lit, lifted or glowed on its own;
       // the line itself fades and settles in through its own transition (see the styles).
       for (const s of spans) {
         put(s, '_x', 1e4, 1); put(s, '_a', 0, 0.002); put(s, '_g', 0, 0.004);
@@ -83,7 +121,7 @@
     const dt = Math.min(0.1, (now - (spans._t || now)) / 1000); spans._t = now;
     // eased follow: rounds off the corners where the singer speeds up or slows down; a seek jumps straight there
     if (spans._U == null || Math.abs(goal - spans._U) > L.soft * 12) spans._U = goal;
-    else spans._U += (goal - spans._U) * (1 - Math.exp(-dt / 0.055));
+    else spans._U += (goal - spans._U) * (1 - Math.exp(-dt / 0.035));
     const U = spans._U, soft = L.soft;
     for (let k = 0; k < spans.length; k++) {
       const s = spans[k], a = L[k], w = words[k];
@@ -138,6 +176,12 @@
   function prepare(src) {
     const endOf = (l) => (l.e != null ? l.e : l.t + clamp(String(l.l || '').length * 0.11 + 0.6, 1.4, 6));
     const real = src.filter((x) => x.l);
+    const rate = pace(real);
+    for (let k = 0; k < src.length; k++) {
+      if (!src[k].l) continue;
+      src[k].pace = rate;
+      if (src[k + 1] && !src[k + 1].l) src[k].until = src[k + 1].t;
+    }
     const out = [];
     const addGap = (t, e) => { if (e - t >= 3.2 && !(out.length && out[out.length - 1].gap)) out.push({ gap: true, t, e }); };
     if (real.length && real[0].t >= 5) addGap(0.5, real[0].t - 0.35);
@@ -192,6 +236,6 @@
   // Mild colours that sit well on black, for people who'd rather pick one than follow the cover.
   const TINTS = { cream: '#f1f0eb', warm: '#ffd2b5', cool: '#bcdcff' };
 
-  window.LyricFX = { motion: 'sweep',   // 'line' (the phone): whole lines only; 'sweep' (the PC island): the light follows the singer through the line
-    build, html, step, settle, index, esc, prepare, dots, tint, TINTS };
+  window.LyricFX = { guess: true, motion: 'sweep',   // 'line' (the phone): whole lines only; 'sweep' (the PC island): the light follows the singer through the line
+    build, voices, html, step, settle, index, esc, prepare, dots, tint, TINTS };
 })();

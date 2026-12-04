@@ -48,7 +48,7 @@ class Spring {
 }
 const W = new Spring(180), H = new Spring(28), R = new Spring(11);
 const SHAPE = {
-  idle: [180, 28, 11], buds: [392, 86, 34], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], open: [664, 216, 34],
+  idle: [180, 28, 11], buds: [440, 244, 44], alarm: [452, 72, 26], todo: [260, 28, 11], music: [292, 28, 11], rec: [236, 28, 11], hud: [344, 58, 24], notice: [300, 28, 11], toast: [432, 80, 26], near: [452, 80, 28], open: [664, 216, 34],
 };
 const OPEN_H = { nook: 216, tray: 216, todo: 216, inbox: 216, settings: 172, apps: 216 };
 let zoom = 1;
@@ -115,11 +115,17 @@ $('.al-snz').addEventListener('click', () => answerAlarm('snooze', 10));
 // ------------------------------------------------------------------ choosing what to show
 function pick() {
   const now = Date.now();
-  if (alarms.length) return 'alarm';                               // an alarm outranks everything, even an open notch
+  const onCall = !!(toast && now < toast.until && toast.call);
+  // An alarm outranks everything, even an open notch. Except a ringing call: that lasts under a minute and would lose
+  // its Answer and Decline, while the alarm waits underneath and comes back the moment the ringing is over.
+  if (alarms.length && !(onCall && !toast.since)) return 'alarm';
   if (open) return 'open';
+  if (onCall) return 'toast';
+  if (drop && now < drop.until) return 'near';                      // a phone was just brought close
+  // moving the sound to the buds also changes the volume, so the volume bar waits for the hello to be seen first
+  if (budsPop && now < budsPop.until && !(hud && now < hud.until && now > budsPop.until - 3500)) return 'buds';
   if (hud && now < hud.until) return 'hud';
   if (toast && now < toast.until) return 'toast';
-  if (budsPop && now < budsPop.until) return 'buds';
   if (notice && now < notice.until) return 'notice';
   if (S.prefs.todo && todoPop && now < todoPop.until) return 'todo';
   if (S.rec.on) return 'rec';
@@ -370,7 +376,7 @@ function chunkLines(P) {
     for (let k = 0; k < words.length; k += size) {
       const w = words.slice(k, k + size).map((x, j, a) => ({ ...x, sp: j < a.length - 1 }));
       const last = w[w.length - 1];
-      out.push({ t: w[0].t, e: last.t + last.d, l: w.map((x) => x.s).join(' '), w });
+      out.push({ t: w[0].t, e: last.t + last.d, l: w.map((x) => x.s).join(' '), w, guess: !ln.w });
     }
   });
   return out;
@@ -437,7 +443,7 @@ $('.ly-share').addEventListener('click', async () => {
   const real = (S.lyrics || []).filter((x) => x.l);
   if (!real.length) return;
   const i = Math.max(0, LyricFX.index(real, posNow() - (S.lyOff || 0) + 0.2));
-  const blob = await window.LyricCard.render(real, i, { title: S.now.title, artist: S.now.artist, artUrl: $('.art > img')?.src || '' }, { look: 'aura', size: 'post' });
+  const blob = await window.LyricCard.render(real, i, { title: S.now.title, artist: S.now.artist, artUrl: $('.art > img')?.src || '' }, { look: 'player', size: 'post' });
   post({ t: 'card', png: await window.LyricCard.toDataUrl(blob) });
 });
 function showOff() { const o = S.lyOff || 0; $('.ly-off').textContent = o ? `${o > 0 ? '+' : ''}${o.toFixed(1)}s` : 'sync'; }
@@ -644,11 +650,17 @@ const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m 
 const byId = (id) => S.inbox.find((x) => String(x.id) === String(id));
 const appLabel = (n) => `${esc(n.app || 'Notification')}${n.src === 'phone' ? '<i class="ph-fill ph-device-mobile"></i>' : ''}`;
 function onToast(m) {
-  clearTimeout(fullT); expandToast(false);
-  S.inbox = [m, ...S.inbox.filter((x) => x.id !== m.id)].slice(0, 30);
-  if (!open || tab !== 'inbox') S.unread++;
-  renderInbox();
-  if (open || replying || m.quiet) return;                    // looking at the notch, typing, or a game is fullscreen: the bell lights up instead
+  const sameCall = !!(m.call && toast?.call && toast.id === m.id);
+  if (!sameCall) { clearTimeout(fullT); expandToast(false); }
+  if (!m.call) {                                              // a call isn't news to keep in the list
+    S.inbox = [m, ...S.inbox.filter((x) => x.id !== m.id)].slice(0, 30);
+    if (!open || tab !== 'inbox') S.unread++;
+    renderInbox();
+  }
+  if (m.call) {                                               // a ringing call takes the stage, even over the open notch
+    if (!sameCall) { if (replying) endReply(); if (open) setOpen(false); }
+  } else if (toast?.call && Date.now() < toast.until) return;  // nothing replaces a call while it is ringing or being talked on
+  else if (open || replying || m.quiet) return;               // looking at the notch, typing, or a game is fullscreen: the bell lights up instead
   const ic = $('.t-ic img');
   if (m.icon) { ic.src = m.icon; ic.hidden = false; } else { ic.removeAttribute('src'); ic.hidden = true; }
   $('.t-app').innerHTML = appLabel(m);
@@ -660,25 +672,90 @@ function onToast(m) {
   $('.v-toast').classList.toggle('call', call);
   $('.t-rep').hidden = !m.reply || call;
   $('.t-decl').hidden = !(call && m.canDecline); $('.t-ans').hidden = !(call && m.canAnswer);
+  const hush = $('.t-sil'), same = toast?.id === m.id && hush.classList.contains('on');       // the phone posts a ringing call again and again
+  hush.hidden = !(call && m.src === 'phone'); hush.classList.toggle('on', same); $('.v-toast').classList.toggle('hushed', same);
   $('.v-toast').classList.toggle('one', !m.body);
-  toast = { id: m.id, call, until: call || inside ? Infinity : Date.now() + (m.reply ? 7000 : 5200) };
+  const talking = call && m.state === 'talking';
+  $('.v-toast').classList.toggle('talking', talking);
+  $('.v-toast').classList.toggle('go', !call);
+  if (talking) { $('.t-decl').hidden = !m.canDecline; $('.t-ans').hidden = true; hush.hidden = true; }
+  // a call card lives as long as the call does (the phone says when it is over); the limits only cover a lost link
+  const since = talking ? (sameCall && toast.since) || Date.now() : 0;
+  toast = { id: m.id, call, rid: m.rid || '', since, until: call ? Date.now() + (talking ? 4 * 3600e3 : 90e3) : inside ? Infinity : Date.now() + (m.reply ? 7000 : 5200) };
+  ringing(call && !talking && !hush.classList.contains('on'));
+  if (talking) callClock();
   refresh();
+}
+
+// ---- a phone brought close ----
+let drop = null;
+document.querySelector('.v-near').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const what = e.target.closest('[data-near]')?.dataset.near;
+  if (what) post({ t: 'near-send', what });
+  drop = null; refresh();
+});
+
+// ---- how long this call has run ----
+let clockT = 0;
+function callClock() {
+  clearInterval(clockT);
+  const say = () => {
+    if (!toast?.since) return clearInterval(clockT);
+    const s = Math.floor((Date.now() - toast.since) / 1000);
+    $('.t-body').textContent = `On call · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  say(); clockT = setInterval(say, 500);
+}
+
+// ---- a soft ring for incoming calls: two quiet bell notes, drawn here so there is no sound file ----
+let audio = null, ringT = 0;
+function chime() {
+  if (!toast?.call || toast.since || Date.now() > toast.until) return ringing(false);
+  audio = audio || new AudioContext();
+  audio.resume();
+  const t0 = audio.currentTime + 0.02;
+  [[659.25, 0], [987.77, 0.22], [830.61, 0.44]].forEach(([hz, at]) => {
+    for (const [mult, loud] of [[1, 0.07], [2.76, 0.012]]) {              // the note and a faint bell partial
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = hz * mult;
+      g.gain.setValueAtTime(0, t0 + at);
+      g.gain.linearRampToValueAtTime(loud, t0 + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + 1.1 / mult);
+      o.connect(g).connect(audio.destination);
+      o.start(t0 + at); o.stop(t0 + at + 1.2);
+    }
+  });
+}
+function ringing(on) {
+  if (on && S.prefs.ring !== false) { if (!ringT) { chime(); ringT = setInterval(chime, 2600); } return; }
+  clearInterval(ringT); ringT = 0;
 }
 $('.t-x').addEventListener('click', (e) => { e.stopPropagation(); if (toast) dismiss(toast.id); endReply(); toast = null; refresh(); });
 const answer = (a) => (e) => {
   e.stopPropagation();
   if (!toast) return;
   post({ t: 'phone-call', id: toast.id, a });
+  ringing(false);
   toast = null; refresh();
   showNotice(a === 'answer' ? 'phone' : 'phone-off', a === 'answer' ? 'Answering on your phone' : 'Call declined', '', 2400);
 };
 $('.t-ans').addEventListener('click', answer('answer'));
+// Silence: the phone stops ringing, the call stays so it can still be answered or declined.
+$('.t-sil').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!toast) return;
+  post({ t: 'phone-call', id: toast.id, a: 'silence' });
+  ringing(false);
+  e.currentTarget.classList.add('on'); $('.v-toast').classList.add('hushed'); $('.t-body').textContent = 'Silenced';
+});
 $('.t-decl').addEventListener('click', answer('decline'));
 $('.t-rep').addEventListener('click', (e) => { e.stopPropagation(); if (toast) startReply(toast.id); });
 $('.v-toast').addEventListener('click', (e) => {
-  if (e.target.closest('.t-x, .t-rep, .t-form, .t-ans, .t-decl') || toast?.call) return;
+  if (e.target.closest('.t-x, .t-rep, .t-form, .t-ans, .t-decl, .t-sil') || toast?.call || !toast) return;
   if (replying) return;
-  toast = null; openTo('inbox');
+  post({ t: 'notif-open', id: String(toast.id) });             // go to where it came from
+  toast = null; refresh();
 });
 function dismiss(id) {
   post({ t: 'toast-dismiss', id });
@@ -798,7 +875,8 @@ function endReply() {
 function sendReply(id, input) {
   const text = input.value.trim();
   if (!text) return false;
-  post({ t: 'phone-reply', id, text });
+  const to = byId(id)?.rid || id;                              // a WhatsApp Web banner is answered through the phone
+  post({ t: 'phone-reply', id: String(to), text });
   input.value = '';
   return true;
 }
@@ -830,7 +908,10 @@ $('.ib-list').addEventListener('click', (e) => {
     $('.ib-form').hidden = false;
     post({ t: 'kbd', on: true });
     setTimeout(() => $('.ib-in').focus({ preventScroll: true }), 60);
+    return;
   }
+  post({ t: 'notif-open', id: String(row.dataset.id) });       // go to where it came from
+  setOpen(false);
 });
 function closeIbReply() { if (ibTarget == null) return; ibTarget = null; $('.ib-form').hidden = true; $('.ib-in').value = ''; post({ t: 'kbd', on: false }); }
 $('.ib-form').addEventListener('submit', (e) => {
@@ -865,40 +946,57 @@ function onStats(m) {
 function renderBattery() {
   const b = S.battery, el = $('#batt');
   el.classList.toggle('none', !b.present);
-  el.classList.toggle('charging', b.plugged);
+  el.classList.toggle('charging', !!b.plugged);
   el.classList.toggle('low', !b.plugged && b.level <= 20);
   $('.batt-v', el).textContent = b.level + '%';
   $('.batt-ic b', el).style.width = Math.max(6, b.level) + '%';
 }
 
 // Earbuds: the lowest of the connected ones on the chip; a buds that connects says hello with its charge.
-let budsKnown = null;
-function onBuds(list, quiet) {
+let budsKnown = null, budsNow = [];
+const greeted = {};
+function onBuds(list, quiet, hello) {
   const el = $('#buds');
+  budsNow = list;
   el.classList.toggle('none', !list.length);
   if (list.length) {
     const b = list.reduce((a, c) => (c.level < a.level ? c : a));
-    el.title = list.map((x) => `${x.name} ${x.level}%${x.via === 'phone' ? ' (phone)' : ''}`).join(' · ');
+    el.title = list.map((x) => `${x.name} ${x.level}%${x.via === 'phone' ? ' (phone)' : ''}`).join(' · ') + ' · click to play the animation';
     el.classList.toggle('low', b.level <= 20);
     $('.batt-v', el).textContent = b.level + '%';
     $('.batt-ic b', el).style.width = Math.max(6, b.level) + '%';
   }
-  const names = new Set(list.map((x) => x.name));
+  const names = new Set(list.map((x) => `${x.name}|${x.via}`));
   if (budsKnown && !quiet) {
-    const fresh = list.find((x) => !budsKnown.has(x.name));
-    if (fresh) showBudsNotice(fresh);
+    const fresh = list.find((x) => !budsKnown.has(`${x.name}|${x.via}`) && (x.via === 'pc' || !list.some((o) => o.name === x.name && o.via === 'pc')));
+    // `hello`: the PC's sound has just moved to them. Connecting does both, so one pair isn't greeted twice in a row
+    const who = (hello && list.find((x) => x.name === hello && x.via === 'pc')) || fresh;
+    if (who && Date.now() - (greeted[who.name] || 0) > 9000) { greeted[who.name] = Date.now(); showBudsNotice(who); }
   }
   budsKnown = names;
 }
+$('#buds').addEventListener('click', (e) => {                      // see it again, any time
+  e.stopPropagation();
+  if (!budsNow.length) return;
+  setOpen(false);
+  showBudsNotice(budsNow.reduce((a, c) => (c.level < a.level ? c : a)));
+});
+let budsAnim = null, budsStop = 0;
 function showBudsNotice(b) {
   const el = $('.v-buds'), lvl = Math.max(0, Math.min(100, b.level | 0));
   el.classList.remove('go');
   $('.bd-name', el).textContent = b.name;
+  $('.bd-sub', el).textContent = b.via === 'phone' ? 'Connected to your phone' : 'Connected to this PC';
+  budsAnim?.stop(); clearTimeout(budsStop);
+  budsAnim = window.BudsFx.play($('.bd-3d', el), window.BudsFx.kind(b.name));
+  $('.bd-art', el).classList.toggle('flat', !budsAnim);
+  budsStop = setTimeout(() => { budsAnim?.stop(); budsAnim = null; }, 7400);        // nothing is drawn once it has gone
   el.style.setProperty('--lvl', lvl);
   el.classList.toggle('low', lvl <= 20);
   const pct = $('.bd-pct', el);
   pct.textContent = '0%';
-  budsPop = { until: Date.now() + 4600 };
+  budsPop = { until: Date.now() + 5800 };
+  post({ t: 'buds-shown', name: b.name });
   refresh();
   void el.offsetWidth;                                          // restart the animations from the start
   el.classList.add('go');
@@ -916,7 +1014,7 @@ function renderPhoneBattery() {
   const b = S.pbat, el = $('#pbat');
   el.classList.toggle('none', !b || !S.phones);
   if (!b) return;
-  el.classList.toggle('charging', b.charging);
+  el.classList.toggle('charging', !!b.charging);
   el.classList.toggle('low', !b.charging && b.level <= 20);
   $('.batt-v', el).textContent = b.level + '%';
   $('.batt-ic b', el).style.width = Math.max(6, b.level) + '%';
@@ -1292,7 +1390,13 @@ window.chrome?.webview?.addEventListener('message', (e) => {
       if (m.plugChanged && m.plugged && m.present) showCharging();
       break;
     case 'phone': S.phones = m.count; S.phoneName = m.name || ''; renderTray(); renderPhoneBattery(); break;
-    case 'buds': onBuds(m.list || [], m.quiet); break;
+    case 'buds': onBuds(m.list || [], m.quiet, m.hello); break;
+    case 'near':
+      drop = { until: Date.now() + 9000 };
+      $('.nr-txt b').textContent = m.name || 'Your phone';
+      $('.nr-txt small').textContent = m.level >= 0 ? `Brought close · ${m.level}%` : 'Brought close';
+      refresh(); setTimeout(refresh, 9100);
+      break;
     case 'pbat': S.pbat = m.level < 0 ? null : { level: m.level, charging: m.charging }; renderPhoneBattery(); break;
     case 'sending': onSending(m.files || []); break;
     case 'todos': S.todos = (m.items || []).filter((t) => !t.done); renderTodos(); break;
@@ -1302,12 +1406,12 @@ window.chrome?.webview?.addEventListener('message', (e) => {
     case 'toast': onToast(m); break;
     case 'toast-gone':                                          // read or cleared on the phone / in Windows
       S.inbox = S.inbox.filter((x) => x.id !== m.id); renderInbox();
-      if (toast?.id === m.id && replying !== m.id) { toast = null; refresh(); }
+      if (toast?.id === m.id && replying !== m.id) { if (toast.call) ringing(false); toast = null; refresh(); }
       break;
     case 'stats': onStats(m); break;
     case 'prefs': onPrefs(m); break;
     case 'cal': S.cal = { events: m.events || [], source: m.source || '', linked: m.linked || 0, loaded: true }; onPrefs({}); buildWeek(); renderEvents(); break;
-    case 'papps': S.apps = m.items || []; renderApps(); break;
+    case 'papps': S.apps = m.items || []; $('.ap-head b').textContent = m.from ? `${m.from} apps` : 'Phone apps'; renderApps(); break;
     case 'papps-changed': if (tab === 'apps' && open) post({ t: 'phone-apps' }); break;
     case 'tray': S.tray = m.items || []; for (const id of [...S.sel]) if (!S.tray.some((i) => i.id === id)) S.sel.delete(id); renderTray(); break;
     case 'drag': onDrag(m); break;

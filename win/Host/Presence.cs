@@ -6,7 +6,8 @@ using System.Threading.Tasks;
 namespace AbxDock.Host;
 
 /// <summary>
-/// "Lock when I leave". The phone counts as here while it is connected, polling, or answers a ping. Once it has been
+/// "Lock when I leave". The main device (see <see cref="DeviceBook"/>) counts as here while it is connected, polling, or
+/// answers a ping; a tablet left on the desk doesn't keep the PC open. Once it has been
 /// seen and then is gone for 90 s, the notch says the PC will lock in 30 s; if it is still gone, the PC locks. It
 /// returning in time cancels it. Never while a game is running. Off unless switched on in the phone's Setup.
 /// </summary>
@@ -35,7 +36,8 @@ public static class Presence
     static async Task Check()
     {
         if (!Store.D.pc.lockAway) { gone = null; warned = false; return; }
-        bool here = Server.PhoneCount > 0 || PhoneHub.Polling || await Answers();
+        var main = DeviceBook.Main;
+        bool here = main != null ? main.Online || await Answers(main.ip) : Server.PhoneCount > 0 || PhoneHub.Polling || await Answers(LastIp);
         if (here)
         {
             seen = true;
@@ -54,10 +56,10 @@ public static class Presence
         }
     }
 
-    static async Task<bool> Answers()
+    static async Task<bool> Answers(IPAddress ip)
     {
-        if (LastIp == null) return false;
-        try { using var p = new Ping(); return (await p.SendPingAsync(LastIp, 1500)).Status == IPStatus.Success; }
+        if (ip == null) return false;
+        try { using var p = new Ping(); return (await p.SendPingAsync(ip, 1500)).Status == IPStatus.Success; }
         catch { return false; }
     }
 }

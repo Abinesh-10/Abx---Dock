@@ -8,8 +8,8 @@ import { getNow } from './nowplaying.js';
 const ui = $('#cardUi'), prev = $('#cuPrev');
 const MAX = 4;
 let lines = [], from = 0, to = 0, meta = {}, blob = null, url = '', busy = 0, timer = 0;
-let look = store.get('abx.cardlook') || 'aura', size = store.get('abx.cardsize') || 'story', tint = 0;
-if (look === 'cover') look = 'aura';
+// a new key: phones remember the old default, and the player look should be what opens now
+let look = store.get('abx.cardlook2') || 'player', size = store.get('abx.cardsize') || 'story', tint = 0;
 
 export const canShare = () => { const ly = getLyrics(); return !!(ly && ly.mode === 'synced' && ly.lines?.some((x) => x.l)); };
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
@@ -67,7 +67,7 @@ function drawControls() {
   $$('#cuLook button').forEach((b) => b.classList.toggle('on', b.dataset.v === look));
   $$('#cuSize button').forEach((b) => b.classList.toggle('on', b.dataset.v === size));
   $$('#cuTint button').forEach((b, k) => b.classList.toggle('on', k === tint));
-  $('#cuTintRow').classList.toggle('off', look === 'dark' || look === 'light');
+  $('#cuTintRow').classList.toggle('off', look === 'dark' || look === 'light' || look === 'player');
   prev.style.aspectRatio = window.LyricCard.SIZES[size].join(' / ');
 }
 async function swatches() {
@@ -76,7 +76,7 @@ async function swatches() {
   $$('#cuLook button i').forEach((i) => i.style.setProperty('--c', list[0]));
   drawControls();
 }
-$('#cuLook').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; look = b.dataset.v; store.set('abx.cardlook', look); buzz(8); drawControls(); draw(); });
+$('#cuLook').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; look = b.dataset.v; store.set('abx.cardlook2', look); buzz(8); drawControls(); draw(); });
 $('#cuSize').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; size = b.dataset.v; store.set('abx.cardsize', size); buzz(8); drawControls(); draw(); });
 $('#cuTint').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; tint = [...b.parentNode.children].indexOf(b); buzz(8); drawControls(); draw(); });
 

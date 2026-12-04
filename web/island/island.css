@@ -43,7 +43,7 @@ img { -webkit-user-drag: none; }
    draw every frame at the screen's full rate (this was most of the island's idle CPU). */
 .v:not(.on), .v:not(.on) * { animation-play-state: paused !important; }
 .v-music { --vw: var(--mw, 292px); --vh: 28px; } .v-rec { --vw: 236px; --vh: 28px; } .v-hud { --vw: 344px; --vh: 58px; }
-.v-buds { --vw: 392px; --vh: 86px; } .v-notice { --vw: var(--nw, 300px); --vh: 28px; } .v-toast { --vw: 432px; --vh: 80px; } .v-open { --vw: 664px; --vh: var(--oh, 216px); }
+.v-buds { --vw: 440px; --vh: 244px; } .v-notice { --vw: var(--nw, 300px); --vh: 28px; } .v-toast { --vw: 432px; --vh: 80px; } .v-open { --vw: 664px; --vh: var(--oh, 216px); }
 
 /* closed rows: left thing, right thing, nothing in the middle (where a camera would be) */
 .v-music, .v-rec, .v-notice { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 0 9px; }
@@ -92,7 +92,16 @@ img { -webkit-user-drag: none; }
 .t-decl, .t-ans { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; font-size: 19px; color: #fff; transition: transform .15s var(--spring), filter .2s; }
 .t-decl { background: #ff453a; } .t-ans { background: #30d158; }
 .t-decl:hover, .t-ans:hover { filter: brightness(1.12); } .t-decl:active, .t-ans:active { transform: scale(.92); }
-.t-decl[hidden], .t-ans[hidden] { display: none; }
+.t-decl[hidden], .t-ans[hidden], .t-sil[hidden] { display: none; }
+.t-decl svg, .t-ans svg, .t-sil svg { width: 21px; height: 21px; fill: currentColor; }
+.t-decl svg { width: 25px; height: 25px; }
+.v-toast.talking .t-ic::after { animation: none; opacity: 1; }
+.v-toast.talking .t-body { color: #30d158; font-variant-numeric: tabular-nums; }
+.v-toast.go { cursor: pointer; }
+.t-sil { width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center; font-size: 18px; color: #fff; background: rgba(255, 255, 255, .16); transition: transform .15s var(--spring), background .2s, color .2s; }
+.t-sil:hover { background: rgba(255, 255, 255, .24); } .t-sil:active { transform: scale(.92); }
+.t-sil.on { background: #fff; color: #111; }
+.v-toast.call.hushed .t-ic::after { animation: none; }
 .v-toast.call .t-x, .v-toast.call .t-rep { display: none; }
 .v-toast.call .t-ic { position: relative; overflow: visible; }
 .v-toast.call .t-ic::after { content: ""; position: absolute; inset: -2px; border-radius: 12px; border: 2px solid #30d158; opacity: 0; animation: ring 1.5s ease-out infinite; }
@@ -257,6 +266,7 @@ img { -webkit-user-drag: none; }
 /* each word is plain inline text (natural spacing and kerning) whose fill is a soft edge sliding through it; no glow, no lift */
 .ly-line .w { display: inline-block; transform: translate3d(0, calc(var(--a, 0) * -.06em), 0); color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat; background-size: 100% 100%;
   background-image: linear-gradient(90deg, var(--ly, #fff) calc(var(--x, -10000) * 1px - .45em), color-mix(in srgb, var(--ly, #fff) 32%, transparent) calc(var(--x, -10000) * 1px + .45em)); }
+.ly-line .w.rtl { background-image: linear-gradient(270deg, var(--ly, #fff) calc(var(--x, -10000) * 1px - .45em), color-mix(in srgb, var(--ly, #fff) 32%, transparent) calc(var(--x, -10000) * 1px + .45em)); }   /* Arabic */
 .ly-line .w.hot { filter: drop-shadow(0 0 2px color-mix(in srgb, var(--ly, #fff) calc(var(--g, 0) * 70%), transparent)) drop-shadow(0 0 7px color-mix(in srgb, var(--ly, #fff) calc(var(--g, 0) * 50%), transparent)); }   /* a held word glows softly, following its letters */
 .ly-next { position: absolute; left: 0; right: 0; top: 40px; height: 18px; font-size: 13px; line-height: 18px; font-weight: 520; letter-spacing: -.004em;
   color: rgba(245, 245, 247, .38); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .45s ease; }
@@ -533,7 +543,7 @@ img { -webkit-user-drag: none; }
 /* phone apps */
 .p-apps { display: flex; flex-direction: column; gap: 8px; }
 .ap-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.ap-head b { font-size: 12.5px; font-weight: 650; margin-right: auto; }
+.ap-head b { font-size: 12.5px; font-weight: 650; margin-right: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ap-find { width: 150px; height: 24px; padding: 0 11px; border-radius: 12px; border: 0; outline: 0; background: var(--tile); color: var(--ink); font: 500 12px var(--font); }
 .ap-find::placeholder { color: var(--dim); }
 .ap-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(auto-fill, 72px); grid-auto-rows: 70px; justify-content: space-between; gap: 2px 4px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
@@ -555,22 +565,21 @@ img { -webkit-user-drag: none; }
 .set-foot .batt { font-size: 12.5px; gap: 6px; }
 .set-foot .batt .batt-lbl { color: var(--dim); font-weight: 500; }
 
-/* ---------------- earbuds connecting (the Apple way) ----------------
-   The island swells into a capsule; the pair drops in one bud after the other, a soft ripple leaves them, the name and
-   "Connected" rise in, and the charge ring draws itself to the level while the number counts up. */
-.v-buds { display: grid; grid-template-columns: 96px minmax(0, 1fr) 58px; align-items: center; column-gap: 6px; padding: 0 20px 0 10px; letter-spacing: 0; }
-.bd-art { position: relative; height: 100%; display: grid; place-items: center; }
-.bd-svg { width: 74px; height: auto; position: relative; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, .55)); overflow: visible; }
-.bud { transform-box: fill-box; transform-origin: 50% 30%; }
-.bd-pulse { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, .55); opacity: 0; }
-.v-buds.go .bud.l { animation: budIn .8s cubic-bezier(.2, 1.35, .3, 1) .05s both; }
-.v-buds.go .bud.r { animation: budIn .8s cubic-bezier(.2, 1.35, .3, 1) .17s both; --dx: 16px; --rot: 26deg; }
-.v-buds.go .bd-pulse { animation: budPulse 1.35s cubic-bezier(.2, .6, .3, 1) .38s both; }
-.v-buds.go .bd-pulse.p2 { animation-delay: .6s; }
-@keyframes budIn { from { opacity: 0; transform: translate(var(--dx, -16px), -16px) rotate(calc(var(--rot, -26deg))) scale(.55); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
-@keyframes budPulse { from { opacity: .55; transform: scale(.5); } to { opacity: 0; transform: scale(1.9); } }
+/* ---------------- earbuds connecting ----------------
+   The island swells into a capsule; the pair spins in as real 3D objects over a bloom of light, the name rises in, and
+   the charge ring draws itself to the level while the number counts up. */
+.v-buds { display: grid; grid-template-columns: minmax(0, 1fr) 52px; grid-template-rows: minmax(0, 1fr) 62px; align-items: center; column-gap: 12px; padding: 0 28px 8px; letter-spacing: 0; }
+#buds { cursor: pointer; }
+.bd-art { position: relative; grid-column: 1 / -1; align-self: stretch; margin: 0 -22px; display: grid; place-items: center; }
+.bd-3d { position: relative; width: 428px; height: 174px; }
+video.bd-film { object-fit: contain; mix-blend-mode: screen; pointer-events: none; }                 /* its black is see-through */
+.bd-flat { display: none; font-size: 40px; color: var(--ink); }
+.bd-art.flat .bd-3d { display: none; } .bd-art.flat .bd-flat { display: block; }
+.bd-glow { position: absolute; left: 50%; top: 52%; width: 340px; height: 160px; margin: -80px 0 0 -170px; border-radius: 50%; background: radial-gradient(closest-side, rgba(196, 210, 238, .30), rgba(150, 170, 215, .10) 58%, transparent); opacity: 0; }
+.v-buds.go .bd-glow { animation: bdGlow 3.4s cubic-bezier(.2, .8, .2, 1) .1s both; }
+@keyframes bdGlow { 0% { opacity: 0; transform: scale(.3); } 22% { opacity: 1; transform: scale(1.25); } 55% { opacity: .55; transform: scale(.95); } 100% { opacity: .7; transform: scale(1); } }
 .bd-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.bd-name { font-size: 15.5px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
+.bd-name { font-size: 17px; font-weight: 650; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
 .bd-sub { font-size: 12.5px; font-weight: 500; color: var(--dim); display: flex; align-items: center; gap: 6px; }
 .bd-sub::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #30d158; box-shadow: 0 0 8px rgba(48, 209, 88, .7); }
 .v-buds.go .bd-name { animation: bdUp .55s cubic-bezier(.2, .9, .25, 1) .22s both; }
@@ -580,7 +589,7 @@ img { -webkit-user-drag: none; }
 .bd-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; }
 .bd-ring circle { fill: none; stroke-width: 3.6; stroke-linecap: round; }
 .bd-ring .trk { stroke: rgba(255, 255, 255, .14); }
-.bd-ring .arc { stroke: #f5f5f7; stroke-dasharray: 113.1; stroke-dashoffset: calc(113.1 * (1 - var(--lvl, 0) / 100)); filter: drop-shadow(0 0 5px rgba(255, 255, 255, .35)); }
+.bd-ring .arc { stroke: url(#bdg); stroke-dasharray: 113.1; stroke-dashoffset: calc(113.1 * (1 - var(--lvl, 0) / 100)); filter: drop-shadow(0 0 5px rgba(52, 220, 120, .55)); }
 .v-buds.low .bd-ring .arc { stroke: #ff453a; filter: drop-shadow(0 0 5px rgba(255, 69, 58, .5)); }
 .v-buds.go .bd-ring .arc { animation: bdRing 1.05s cubic-bezier(.2, .8, .2, 1) .3s both; }
 @keyframes bdRing { from { stroke-dashoffset: 113.1; } }
@@ -593,3 +602,13 @@ img { -webkit-user-drag: none; }
 .ap-grid.few .ap { justify-self: center; align-self: center; }
 .ap-grid.few .ap img, .ap-grid.few .ap i { width: 46px; height: 46px; }
 .ly-line { text-transform: capitalize; }
+
+/* a phone brought close */
+.v-near { --vw: 452px; --vh: 80px; display: flex; align-items: center; gap: 12px; padding: 0 16px; box-sizing: border-box; }
+.nr-ic { width: 46px; height: 46px; flex: none; border-radius: 23px; display: grid; place-items: center; font-size: 24px; background: rgba(255, 255, 255, .12); }
+.nr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.nr-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nr-txt small { font-size: 12px; color: rgba(235, 235, 245, .55); }
+.nr-acts { display: flex; gap: 6px; }
+.nr-acts button { height: 34px; padding: 0 13px; border-radius: 17px; background: rgba(255, 255, 255, .14); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.nr-acts button:hover { background: rgba(255, 255, 255, .24); }

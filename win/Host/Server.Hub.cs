@@ -40,7 +40,7 @@ public static partial class Server
         ip is "127.0.0.1" or "::1" ? "usb" : TailnetAddresses().Count > 0 && System.Net.IPAddress.TryParse(ip, out var a) && IsTailnet(a) ? "tailscale" : "wifi";
 
     static bool fwOk = true; static DateTime fwAt = DateTime.MinValue;
-    public static string PhoneVersion() => Links.Values.Where(l => l.phone && l.ver != "").Select(l => l.ver).FirstOrDefault() ?? "";
+    public static string PhoneVersion() { var name = DeviceBook.Active?.name; return Links.Values.Where(l => l.phone && l.ver != "").OrderByDescending(l => l.name == name).Select(l => l.ver).FirstOrDefault() ?? ""; }
     public static bool Firewalled()
     {
         if (DateTime.UtcNow - fwAt > TimeSpan.FromSeconds(90)) { fwAt = DateTime.UtcNow; _ = Task.Run(() => { try { fwOk = Firewall.Ready(); } catch { } }); }
@@ -49,21 +49,22 @@ public static partial class Server
 
     // ---- files into the Tray / to the phone ----
     /// <summary>
-    /// Sends Tray files to the phone. With the dock page open the page downloads them; with the app closed, its background
+    /// Sends Tray files to the device in use (the one the Send tile names). With the dock page open the page downloads them; with the app closed, its background
     /// service does (through its poll), right away if no page is connected, otherwise if the page hasn't started in a moment.
     /// Returns false when no phone is reachable at all.
     /// </summary>
     public static bool SendFiles(List<ShelfItem> items)
     {
         if (items.Count == 0) return true;
-        if (PhoneCount == 0 && !PhoneHub.Polling) return false;
+        if (DeviceBook.Active is not { Online: true } to) return false;
         var sentAt = DateTime.UtcNow;
-        foreach (var i in items) ToPhones(new { t = "file", i.id, i.name, i.size });
+        var open = to.pages > 0;
+        foreach (var i in items) ToDevice(to.name, new { t = "file", i.id, i.name, i.size });
         _ = Task.Run(async () =>
         {
-            if (PhoneCount > 0) await Task.Delay(3500);
+            if (open) await Task.Delay(3500);
             foreach (var i in items)
-                if (!FetchedSince(i.id, sentAt)) PhoneHub.Broadcast(new { a = "file", id = i.id, name = i.name, size = i.size });
+                if (!FetchedSince(i.id, sentAt)) PhoneHub.BroadcastTo(to.name, new { a = "file", id = i.id, name = i.name, size = i.size });
         });
         return true;
     }
@@ -271,6 +272,10 @@ public static partial class Server
                     await Reply(ctx, 200, new { });
                     return;
                 }
+            case "/api/hub/main" when post:
+                DeviceBook.Choose(S(await Body(ctx), "dev") ?? "");
+                await Reply(ctx, 200, new { });
+                return;
             case "/api/hub/nick" when post:
                 {
                     var b = await Body(ctx);
@@ -315,9 +320,10 @@ public static partial class Server
             case "/api/hub/cast":
                 if (post)
                 {
-                    switch (S(await Body(ctx), "a"))
+                    var cb = await Body(ctx);
+                    switch (S(cb, "a"))
                     {
-                        case "start": Cast.AskStart(); await Ui.Run(() => AbxDock.Hub.CastWindow.Open()); break;
+                        case "start": Cast.AskStart(S(cb, "dev")); await Ui.Run(() => AbxDock.Hub.CastWindow.Open()); break;
                         case "stop": Cast.Stop(); PhoneInput.Stop(); break;
                         case "open": await Ui.Run(() => AbxDock.Hub.CastWindow.Open()); break;
                     }
@@ -350,6 +356,19 @@ public static partial class Server
                     await Reply(ctx, 200, new { name = vit.name, age = vit.age, tiles = vit.tiles });
                     return;
                 }
+            // "bring it close": how it is doing, setting what close means, and seeing the effect without a phone
+            case "/api/hub/near":
+                {
+                    string msg = "";
+                    if (post)
+                    {
+                        var what = S(await Body(ctx), "a");
+                        if (what == "calibrate") msg = await Near.Calibrate();
+                        else if (what == "try") { await Task.Delay(300); TryDrop(); }
+                    }
+                    await Reply(ctx, 200, new { status = Near.Status, threshold = Near.Threshold, calibrated = Store.D.pc.nearRssi != 0, last = Near.Last, msg });
+                    return;
+                }
             case "/api/hub/healthfix" when post:
                 await Reply(ctx, 200, new { msg = await Health.Fix(S(await Body(ctx), "id") ?? "") });
                 return;
@@ -371,7 +390,7 @@ public static partial class Server
         var n = Store.D.notch; var pc = Store.D.pc;
         return new
         {
-            music = n.music, calendar = n.calendar, mirror = n.mirror, stats = n.stats, hud = n.hud, notify = n.notify, fullscreen = n.fullscreen, todo = n.todo, size = n.size,
+            music = n.music, calendar = n.calendar, mirror = n.mirror, stats = n.stats, hud = n.hud, notify = n.notify, ring = n.ring, fullscreen = n.fullscreen, todo = n.todo, size = n.size,
             island = Store.D.island, lockAway = pc.lockAway, callOnAlarm = pc.callOnAlarm, clipKeep = pc.clipKeep, clipboard = pc.clipboard, clipHistory = pc.clipHistory,
             autostart = AbxDock.Tray.AutoStartOn, calendars = n.calendars.Count,
         };
@@ -382,12 +401,19 @@ public static partial class Server
         var (present, level, plugged) = Battery.Read();
         var pb = PhoneHub.PhoneBattery;
         var devs = PhoneHub.Devices();
-        string Nick(string n) => Store.D.pc.nicks.TryGetValue(n, out var v) && v != "" ? v : n;
-        var phones = Links.Values.Where(l => l.phone).OrderBy(l => l.since).Select(l => new
+        var active = DeviceBook.Active;
+        var phones = DeviceBook.Listed().Select(d =>
         {
-            name = Nick(l.name), dev = l.name, tablet = devs.FirstOrDefault(x => x.name == l.name)?.tablet ?? false,
-            battery = devs.FirstOrDefault(x => x.name == l.name) is { level: >= 0 } dv ? new { dv.level, dv.charging } : null,
-            ver = l.ver, route = RouteOf(l.ip), ip = l.ip, since = new DateTimeOffset(l.since).ToUnixTimeMilliseconds(), outdated = l.ver != "" && string.CompareOrdinal(l.ver, AppVersion) < 0,
+            var l = Links.Values.Where(x => x.phone && x.name == d.name).OrderByDescending(x => x.since).FirstOrDefault();
+            var dv = devs.Where(x => x.name == d.name && x.level >= 0).FirstOrDefault();
+            var ver = l?.ver ?? "";
+            return new
+            {
+                name = d.Label, dev = d.name, d.tablet, online = d.Online, main = Store.D.pc.mainDevice == d.name, active = d.Online && d.name == active?.name,
+                battery = dv != null ? new { dv.level, dv.charging } : null,
+                ver, route = l != null ? RouteOf(l.ip) : "", ip = l?.ip ?? d.ip?.ToString() ?? "",
+                since = l != null ? new DateTimeOffset(l.since).ToUnixTimeMilliseconds() : 0, outdated = ver != "" && string.CompareOrdinal(ver, AppVersion) < 0,
+            };
         }).ToList();
         return new
         {

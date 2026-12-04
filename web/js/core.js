@@ -9,6 +9,14 @@ const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; }
 
 // Inside the AbxDock Android app: native token storage (one pairing for every route), real haptics, PC switching.
 export const native = window.AbxNative || null;
+// A browser tab can stay open for days. When the PC says its screens have changed, load the new ones.
+// (The app keeps its own copy and updates it itself.)
+let webv = '';
+on('hello', (m) => {
+  if (native || !m.webv) return;
+  if (webv && webv !== m.webv) location.reload();
+  webv = m.webv;
+});
 
 // Where small things are kept. Inside the app it's the app's own storage: the page's address differs between Wi-Fi,
 // USB and Tailscale, and browser storage belongs to one address, so settings would vanish on a route change.
@@ -31,14 +39,16 @@ export const store = {
 const PREF_KEY = 'abx.prefs';
 export const prefs = {
   mode: 'graphite', accent: 'signal', labels: true, dpi: 1600, accel: true, natural: true, haptics: true,
-  sbIdle: 2, sbFace: 'digital', lyrics: true, minLyr: true, bass: false, lyColor: 'auto', lyCaps: true, lyMotion: 'sweep', bassColor: 'signal', bassStyle: 'corners', game: 'auto', clockFont: 'classic',
+  sbIdle: 2, sbFace: 'digital', lyrics: true, minLyr: true, bass: false, lyColor: 'auto', lyCaps: true, lyMotion: 'sweep', lyLayout: 'player', lySweepAll: true, bassColor: 'signal', bassStyle: 'silk', quake: 2, quakeBuzz: false, game: 'auto', clockFont: 'classic',
   ...safe(() => JSON.parse(store.get(PREF_KEY) || '{}'), {}),
 };
 for (const k of ['theme', 'padSpeed', 'dimMin', 'restMin', 'h24']) delete prefs[k];   // retired settings (12-hour clock is fixed)
+delete prefs.lyGuess;
 // earlier picks: the night look is gone; the old lyric-tint names become colours
 { const old = { cream: '#f1f0eb', warm: '#ffd2b5', cool: '#bcdcff' }[prefs.lyTint]; if (old) prefs.lyColor = old; delete prefs.lyTint; delete prefs.sbNight; }
-if (['aura', 'horizon', 'rails', 'orbit', 'ripple'].includes(prefs.bassStyle)) prefs.bassStyle = 'halo';   // the styles that were replaced
 export const savePrefs = () => store.set(PREF_KEY, JSON.stringify(prefs));
+if (!['silk', 'pulse', 'embers', 'quake'].includes(prefs.bassStyle)) { prefs.bassStyle = 'silk'; savePrefs(); }   // the older styles are gone
+delete prefs.silk;
 if (!prefs.v2) { prefs.clockFont = 'classic'; prefs.v2 = true; savePrefs(); }   // one-time move to the new default clock
 
 export const S = {

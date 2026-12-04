@@ -74,7 +74,8 @@ public static class AdbLink
         if (phoneIp != "")
         {
             await Run(adb, S("tcpip 5555"), 8000);
-            Store.Update(d => d.pc.adbIp = phoneIp);
+            var who = await NameOfSerial(adb, serial);
+            Store.Update(d => { d.pc.adbIp = phoneIp; if (who != "") { if (!d.pc.known.TryGetValue(who, out var k)) d.pc.known[who] = k = new KnownDevice(); k.adbIp = phoneIp; } });
             await Task.Delay(1500);
             await Run(adb, $"connect {phoneIp}:5555", 6000);
         }
@@ -147,23 +148,41 @@ public static class AdbLink
         return v;
     }
 
-    /// <summary>A phone adb can talk to: the cable first, then Wi-Fi (trying the remembered address). Null, with <see cref="Why"/>, if none.</summary>
-    public static async Task<string> Ready(string phoneIp)
+    /// <summary>What the device behind an adb serial calls itself, read the way the app reads it.</summary>
+    static async Task<string> NameOfSerial(string adb, string serial)
+    {
+        var name = (await Run(adb, $"-s {serial} shell settings get global device_name", 5000)).Trim();
+        if (name is "" or "null") name = (await Run(adb, $"-s {serial} shell getprop ro.product.model", 5000)).Trim();
+        return DeviceBook.Clean(name);
+    }
+
+    /// <summary>
+    /// The device in use, as adb can talk to it: the cable first, then Wi-Fi (trying its remembered address). Never another
+    /// device in its place. Null, with <see cref="Why"/>, if it can't be reached.
+    /// </summary>
+    public static async Task<string> Ready(string phoneIp, string device = null)
     {
         var adb = Adb();
         if (adb == "" || !File.Exists(adb)) { note = "adb isn't on this PC"; return null; }
         var devs = await Devices(adb);
         if (devs.Any(d => d.state == "unauthorized")) { note = "Tap Allow on your phone (tick “Always allow”), then try again"; return null; }
-        string pick() => devs.Where(d => d.state == "device").OrderBy(d => d.serial.Contains(':') ? 1 : 0).Select(d => d.serial).FirstOrDefault();
-        var s = pick();
+        var want = DeviceBook.Find(device) ?? DeviceBook.Active;
+        async Task<string> Pick()
+        {
+            foreach (var d in devs.Where(d => d.state == "device").OrderBy(d => d.serial.Contains(':') ? 1 : 0))
+                if (want is not { app: true } || await NameOfSerial(adb, d.serial) == want.name) return d.serial;
+            return null;
+        }
+        var s = await Pick();
         if (s != null) return s;
-        foreach (var ip in new[] { Store.D.pc.adbIp, phoneIp }.Where(x => !string.IsNullOrEmpty(x)).Distinct())
+        var own = want != null && Store.D.pc.known.TryGetValue(want.name, out var k) ? k.adbIp : "";
+        foreach (var ip in new[] { own, want?.ip?.ToString(), Store.D.pc.adbIp, phoneIp }.Where(x => !string.IsNullOrEmpty(x)).Distinct())
         {
             await Run(adb, $"connect {ip}:5555", 6000);
             devs = await Devices(adb);
-            if ((s = pick()) != null) return s;
+            if ((s = await Pick()) != null) return s;
         }
-        note = "Plug the phone in once (USB debugging on); after that it works over Wi-Fi";
+        note = $"Plug {want?.Label ?? "the phone"} in once (USB debugging on); after that it works over Wi-Fi";
         return null;
     }
 

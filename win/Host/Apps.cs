@@ -79,8 +79,58 @@ public static class Apps
         return map;
     }
 
+    /// <summary>An app was installed or removed.</summary>
+    public static event Action Changed;
+    static readonly System.Threading.SemaphoreSlim Loading = new(1, 1);
+    static System.Threading.Timer soon, often;
+    static readonly List<FileSystemWatcher> Watchers = new();
+    static DateTime scannedAt;
+
+    /// <summary>
+    /// Keeps the list in step with the Start menu. Desktop programs add a shortcut there, which is noticed within seconds;
+    /// Store apps add no file, so the list is also re-read every few minutes (not while a game is running).
+    /// </summary>
+    public static void Watch()
+    {
+        soon = new System.Threading.Timer(_ => _ = Refresh(), null, System.Threading.Timeout.Infinite, System.Threading.Timeout.Infinite);
+        often = new System.Threading.Timer(_ => { if (Game.Name == "") _ = Refresh(); }, null, TimeSpan.FromMinutes(3), TimeSpan.FromMinutes(3));
+        foreach (var root in new[] { Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), Environment.GetFolderPath(Environment.SpecialFolder.StartMenu) })
+        {
+            try
+            {
+                var w = new FileSystemWatcher(root) { IncludeSubdirectories = true };
+                // an installer writes several files: wait until it has been quiet for a moment
+                void Later(object s, FileSystemEventArgs e) => soon.Change(4000, System.Threading.Timeout.Infinite);
+                w.Created += Later; w.Deleted += Later; w.Renamed += (s, e) => Later(s, e);
+                w.EnableRaisingEvents = true;
+                Watchers.Add(w);
+            }
+            catch { }
+        }
+    }
+
+    /// <summary>Reads the list again and says so if it changed. <paramref name="ifOlderThan"/> skips a recent scan.</summary>
+    public static async Task Refresh(TimeSpan ifOlderThan = default)
+    {
+        if (DateTime.UtcNow - scannedAt < ifOlderThan || !await Loading.WaitAsync(0)) return;
+        try
+        {
+            var before = All.Select(a => a.id + a.name).ToHashSet();
+            var ids = All.Select(a => a.id).ToHashSet();
+            await Load();
+            if (before.SetEquals(All.Select(a => a.id + a.name))) return;
+            // an icon asked for mid-install may have been remembered as missing
+            foreach (var a in All.Where(a => !ids.Contains(a.id))) try { File.Delete(NonePath(a.id)); } catch { }
+            Changed?.Invoke();
+            _ = Warm();
+        }
+        catch { }
+        finally { Loading.Release(); }
+    }
+
     public static async Task Load()
     {
+        scannedAt = DateTime.UtcNow;
         var raw = await Shell.Run(() =>
         {
             var list = new List<(string, string, string)>();

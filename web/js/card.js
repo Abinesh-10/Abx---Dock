@@ -1,6 +1,8 @@
 // Lyric share card (a classic script shared by the phone and the island: window.LyricCard).
 // One to four lines of a song set large, on a background made from the song's own cover:
-//   aura   the cover melted into a glowing mesh of its colours, with film grain (the default)
+//   player the Standby lyrics screen as a picture: the cover's colours washed behind, cover and song on top, the chosen
+//          lines large and bright, the lines around them faded (the default)
+//   aura   the cover melted into a glowing mesh of its colours, with film grain
 //   solid  one flat colour picked from the cover, the words in a pale or deep tone of the same hue
 //   dark   near-black with a faint glow of the cover's colour
 //   light  warm paper with the same faint glow, dark words
@@ -9,7 +11,7 @@
   const SIZES = { story: [1080, 1920], post: [1080, 1350], square: [1080, 1080] };
   // Geist for everything on the card: drawn for screens, it holds its shape at display sizes with tight tracking
   // (Inter's display cut needs an optical-size setting a canvas can't pass, so large Inter came out heavy and loose).
-  const FONT = '"Geist", "Inter Display", system-ui, -apple-system, "Segoe UI", sans-serif';
+  const FONT = '"Geist", "Inter Display", "Noto Sans Tamil", system-ui, -apple-system, "Segoe UI", sans-serif';
   const MONO = '"Geist Mono", ui-monospace, Consolas, monospace';
 
   const load = (src) => new Promise((res) => {
@@ -177,19 +179,136 @@
     g.restore();
   }
 
+  // ---- the look of the lyrics screen ------------------------------------------------------------------------------
+  const SCREEN = '"Inter Display", "Noto Sans Tamil", "Segoe UI", system-ui, sans-serif';
+  const TAMIL = /[\u0B80-\u0BFF]/, ARABIC = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+  function wash(g, W, H, art, pal) {
+    g.fillStyle = hsl(mix(pal[0], { s: clamp(pal[0].s, 0, 0.45), l: 0.16 })); g.fillRect(0, 0, W, H);
+    if (art) {
+      g.save(); g.filter = 'blur(110px) saturate(1.7)';
+      const big = Math.max(W / art.width, H / art.height) * 1.5;
+      g.drawImage(art, (W - art.width * big) / 2, (H - art.height * big) / 2, art.width * big, art.height * big);
+      g.globalAlpha = 0.55;                                                  // turned about, so the colours drift apart
+      g.translate(W * 0.65, H * 0.7); g.rotate(2.4);
+      const k = Math.max(W / art.width, H / art.height) * 0.9;
+      g.drawImage(art, -art.width * k / 2, -art.height * k / 2, art.width * k, art.height * k);
+      g.restore();
+    }
+    const shade = g.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, 'rgba(0,0,0,.34)'); shade.addColorStop(0.5, 'rgba(0,0,0,.38)'); shade.addColorStop(1, 'rgba(0,0,0,.56)');
+    g.fillStyle = shade; g.fillRect(0, 0, W, H);
+    g.save(); g.globalAlpha = 0.05; g.globalCompositeOperation = 'overlay'; g.fillStyle = g.createPattern(grain(), 'repeat'); g.fillRect(0, 0, W, H); g.restore();
+  }
+
+  // One lyric line as rows at this size. Tamil gets room above and below and no tightening (it would break the letters).
+  // In a mixed line a run of Arabic words stays on one row where it fits, so the phrase isn't split and re-ordered; the
+  // line reads right to left only when it is Arabic through and through.
+  function block(g, text, size, maxW) {
+    const ta = TAMIL.test(text), ar = ARABIC.test(text), s = ta ? size * 0.9 : size;
+    g.font = `${ta ? 700 : 750} ${s}px ${SCREEN}`; setSpacing(g, ta || ar ? 0 : -s * 0.022);
+    const rtl = ar && !ta && !/[A-Za-z]/.test(text);
+    let rows;
+    if (ar && !rtl) {
+      const units = [];
+      for (const w of text.split(/\s+/).filter(Boolean)) {
+        const last = units[units.length - 1];
+        if (last && ARABIC.test(w) && ARABIC.test(last) && !TAMIL.test(w + last) && g.measureText(`${last} ${w}`).width <= maxW) units[units.length - 1] = `${last} ${w}`; else units.push(w);
+      }
+      rows = wrapAt(g, units, maxW);
+    } else rows = wrap(g, text, maxW);
+    return { rows, size: s, lead: s * (ta ? 1.4 : 1.18), ta, ar, rtl, wide: widest(g, text) > maxW };
+  }
+  const tall = (b) => b.rows.length * b.lead;
+
+  function put(g, b, x, y, alpha, blur) {                                     // y: the top of the block
+    g.save();
+    g.font = `${b.ta ? 700 : 750} ${b.size}px ${SCREEN}`; setSpacing(g, b.ta || b.ar ? 0 : -b.size * 0.022);
+    g.fillStyle = `rgba(255,255,255,${alpha})`;
+    if (blur) g.filter = `blur(${blur}px)`;
+    g.direction = b.rtl ? 'rtl' : 'ltr'; g.textAlign = 'left';
+    b.rows.forEach((row, i) => g.fillText(row, x, y + i * b.lead + b.lead * 0.5 + b.size * 0.34));
+    g.restore();
+  }
+
+  function player(g, W, H, lines, from, to, meta, art, pal) {
+    wash(g, W, H, art, pal);
+    const story = H / W > 1.6, square = H === W;
+    const PAD = story ? 96 : square ? 76 : 88, song = songOf(meta);
+
+    // the song, as on the screen held upright: cover, name, singer
+    const A = story ? 232 : square ? 150 : 188, top = story ? 150 : PAD;
+    if (art) {
+      g.save(); g.shadowColor = 'rgba(0,0,0,.4)'; g.shadowBlur = 48; g.shadowOffsetY = 18; round(g, PAD, top, A, A, A * 0.075); g.fillStyle = '#000'; g.fill(); g.restore();
+      g.save(); round(g, PAD, top, A, A, A * 0.075); g.clip(); g.imageSmoothingQuality = 'high';
+      const k = Math.max(A / art.width, A / art.height);
+      g.drawImage(art, PAD + (A - art.width * k) / 2, top + (A - art.height * k) / 2, art.width * k, art.height * k);
+      g.restore();
+    }
+    const tx = art ? PAD + A + 36 : PAD, tw = W - PAD - tx, ts = story ? 50 : square ? 36 : 44, mid = top + A / 2;
+    g.font = `700 ${ts}px ${SCREEN}`; setSpacing(g, TAMIL.test(song.title) ? 0 : -ts * 0.015); g.fillStyle = '#fff';
+    g.fillText(ellipsis(g, song.title, tw), tx, mid - 8);
+    g.font = `500 ${ts * 0.8}px ${SCREEN}`; setSpacing(g, 0); g.fillStyle = 'rgba(255,255,255,.62)';
+    g.fillText(ellipsis(g, song.artist, tw), tx, mid + ts * 0.8 + 8);
+
+    // the words: the chosen lines are the picture, as large as fits; the lines around them are smaller, faded and set well
+    // apart, so each reads as its own line and nothing crowds
+    const maxW = W - PAD * 2, areaTop = top + A + (story ? 90 : 52), areaBot = H - (story ? 220 : square ? 118 : 146), room = areaBot - areaTop;
+    let size = story ? 108 : square ? 78 : 94, mine, total;
+    const gap = () => size * 0.5;
+    for (;;) {
+      mine = lines.slice(from, to + 1).map((x) => block(g, typeset(x.l.trim()), size, maxW));
+      total = mine.reduce((a, b) => a + tall(b), 0) + gap() * (mine.length - 1);
+      if ((total <= room && !mine.some((b) => b.wide)) || size <= 40) break;
+      size -= 3;
+    }
+    const small = Math.max(34, size * 0.6), apart = size * 0.72;
+    const start = areaTop + Math.max(0, room - total) * 0.42;
+    let y = start;
+    for (const b of mine) { put(g, b, PAD, y, 1, 0); y += tall(b) + gap(); }
+    y += apart - gap();
+    for (let i = to + 1, n = 0; i < lines.length && n < (story ? 3 : 2); i++) {
+      if (!lines[i]?.l) continue;
+      const b = block(g, typeset(lines[i].l.trim()), small, maxW);
+      if (y + tall(b) > areaBot) break;
+      put(g, b, PAD, y, [0.34, 0.22, 0.13][n], 1.2 + n * 1.8); y += tall(b) + apart * 0.7; n++;
+    }
+    y = start - apart;
+    for (let i = from - 1, n = 0; i >= 0 && n < 2; i--) {
+      if (!lines[i]?.l) continue;
+      const b = block(g, typeset(lines[i].l.trim()), small, maxW);
+      y -= tall(b);
+      if (y < areaTop - 8) break;
+      put(g, b, PAD, y, [0.28, 0.15][n], 1.8 + n * 2); y -= apart * 0.7; n++;
+    }
+
+    // the mark
+    const markY = H - (story ? 128 : square ? 62 : 74);
+    const sq = (x, c) => { g.fillStyle = c; round(g, x, markY - 13, 11, 11, 3); g.fill(); };
+    sq(PAD, 'rgba(255,255,255,.45)'); sq(PAD + 16, 'rgba(255,255,255,.9)'); sq(PAD + 32, 'rgba(255,255,255,.45)');
+    g.font = `500 21px ${MONO}`; g.fillStyle = 'rgba(255,255,255,.45)'; setSpacing(g, 5); g.fillText('ABXDOCK', PAD + 60, markY - 2); setSpacing(g, 0);
+  }
+
   /**
    * lines: [{ t, l }] real lines; sel: index, or { from, to } (at most four lines); meta: { title, artist, artUrl };
    * opts: look name, or { look, size, tint }. Returns a PNG Blob.
    */
   async function render(lines, sel, meta, opts = {}) {
     if (typeof opts === 'string') opts = { look: opts };
-    const look = { cover: 'aura' }[opts.look] || opts.look || 'aura';
+    const look = { cover: 'aura' }[opts.look] || opts.look || 'player';
     const [W, H] = SIZES[opts.size] || SIZES.post;
     const from = typeof sel === 'number' ? sel : sel.from, to = typeof sel === 'number' ? sel : Math.min(sel.to, sel.from + 3);
     const chosen = lines.slice(from, to + 1).map((x) => (x.l || '').trim()).filter(Boolean);
-    try { await Promise.all([document.fonts.load(`640 90px ${FONT}`), document.fonts.load(`500 40px ${FONT}`), document.fonts.load(`500 24px ${MONO}`)]); } catch {}
+    const sample = chosen.join(' ') + ' ' + (meta.title || '');
+    try { await Promise.all([document.fonts.load(`750 90px "Inter Display"`), document.fonts.load(`700 90px "Noto Sans Tamil"`, TAMIL.test(sample) ? sample : 'அ'), document.fonts.load(`640 90px ${FONT}`), document.fonts.load(`500 40px ${FONT}`), document.fonts.load(`500 24px ${MONO}`)]); } catch {}
     const art = await load(meta.artUrl);
-    const pal = palette(art), sc = scheme(look, pal, opts.tint);
+    const pal = palette(art);
+    if (look === 'player') {
+      const sheet = document.createElement('canvas'); sheet.width = W; sheet.height = H;
+      player(sheet.getContext('2d'), W, H, lines, from, to, meta, art, pal);
+      return new Promise((res) => sheet.toBlob((b) => res(b), 'image/png'));
+    }
+    const sc = scheme(look, pal, opts.tint);
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const g = cv.getContext('2d');
     g.textBaseline = 'alphabetic';

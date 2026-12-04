@@ -8,24 +8,36 @@
 <style>
   /* the splash must paint before anything else loads, so it carries its own styles */
   html, body { background: #0d0d0c; }
-  #splash { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: #0d0d0c; color: #f2f1ec; transition: opacity .45s ease, visibility .45s; font: 500 13px system-ui, sans-serif; }
+  /* The mark's three tiles. While something is being waited for, the orange one trades places along the row: it hops
+     over a neighbour while the neighbour slides underneath. Shared by the splash, pairing and "can't reach" screens. */
+  .tiles { position: relative; width: 62px; height: 16px; color: #f2f1ec; }
+  .tiles i { position: absolute; left: 0; top: 0; width: 16px; height: 16px; border-radius: 4.5px; background: currentColor; }
+  .tiles i:nth-child(1) { background: var(--accent, #ff5b1f); z-index: 1; }
+  .tiles i:nth-child(2) { translate: 23px 0; }
+  .tiles i:nth-child(3) { translate: 46px 0; }
+  .tiles.looking i:nth-child(1) { animation: tHop 3s cubic-bezier(.65, 0, .25, 1) infinite; }
+  .tiles.looking i:nth-child(2) { animation: tDuckA 3s cubic-bezier(.65, 0, .25, 1) infinite; }
+  .tiles.looking i:nth-child(3) { animation: tDuckB 3s cubic-bezier(.65, 0, .25, 1) infinite; }
+  @keyframes tHop { 0%, 9% { translate: 0 0; } 17% { translate: 11.5px -15px; } 25%, 34% { translate: 23px 0; } 42% { translate: 34.5px -15px; }
+    50%, 59% { translate: 46px 0; } 67% { translate: 34.5px -15px; } 75%, 84% { translate: 23px 0; } 92% { translate: 11.5px -15px; } 100% { translate: 0 0; } }
+  @keyframes tDuckA { 0%, 9% { translate: 23px 0; } 25%, 84% { translate: 0 0; } 100% { translate: 23px 0; } }
+  @keyframes tDuckB { 0%, 34% { translate: 46px 0; } 50%, 59% { translate: 23px 0; } 75%, 100% { translate: 46px 0; } }
+
+  #splash { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; background: #0d0d0c; color: #f2f1ec;
+    transition: opacity .32s ease .08s, visibility 0s .4s; font: 500 14px "Geist", system-ui, sans-serif; }
   #splash.off { opacity: 0; visibility: hidden; pointer-events: none; }
-  #splash svg { width: 76px; height: 76px; overflow: visible; }
-  #splash .sp-box { fill: none; stroke: #f2f1ec; stroke-width: 2; stroke-dasharray: 100; stroke-dashoffset: 100; animation: spDraw 1s .1s cubic-bezier(.3, .7, .2, 1) forwards, spBreathe 2.4s 1.2s ease-in-out infinite; transform-origin: 16px 16px; }
-  #splash .sp-sq { fill: #f2f1ec; transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; animation: spPop .5s cubic-bezier(.3, 1.5, .5, 1) forwards, spWave 1.6s 1.4s ease-in-out infinite; }
-  #splash .sp-sq:nth-of-type(2) { animation-delay: .55s, 1.4s; } #splash .sp-sq:nth-of-type(3) { fill: #ff5b1f; animation-delay: .7s, 1.55s; } #splash .sp-sq:nth-of-type(4) { animation-delay: .85s, 1.7s; }
-  #splash b { font-size: 22px; font-weight: 650; letter-spacing: -.02em; opacity: 0; animation: spFade .6s .5s ease forwards; }
-  #splash .sp-say { min-height: 18px; color: #8c8b86; opacity: 0; animation: spFade .6s .9s ease forwards; text-align: center; padding: 0 28px; line-height: 1.5; }
-  #splash .sp-act { display: none; gap: 10px; }
+  #splash .tiles { scale: 1.25; transition: scale .4s cubic-bezier(.5, 0, .8, .4), opacity .3s ease; }
+  #splash.off .tiles { scale: 3.2; opacity: 0; }                 /* ready: the tiles come forward and the dock is behind them */
+  #splash .sp-under { position: absolute; left: 0; right: 0; top: calc(50% + 40px); display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 0 28px; text-align: center; }
+  #splash .sp-say { color: #8c8b86; line-height: 1.5; opacity: 0; animation: spFade .5s 1.4s ease forwards; }   /* a quick open says nothing */
+  #splash .sp-act { display: none; gap: 22px; align-items: center; }
+  #splash.stuck .sp-say { opacity: 1; animation: none; }
   #splash.stuck .sp-act { display: flex; }
-  #splash .sp-act button { height: 42px; padding: 0 20px; border-radius: 21px; border: 0; background: #f2f1ec; color: #000; font: 600 14px system-ui, sans-serif; }
-  #splash .sp-act button + button { background: #232321; color: #f2f1ec; }
-  @keyframes spDraw { to { stroke-dashoffset: 0; } }
-  @keyframes spBreathe { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
-  @keyframes spPop { from { opacity: 0; transform: scale(.2); } to { opacity: 1; transform: scale(1); } }
-  @keyframes spWave { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-2.2px); } }
+  #splash.stuck .tiles i { animation: none; }
+  #splash .sp-act button { height: 44px; padding: 0 24px; border-radius: 22px; border: 0; background: #f2f1ec; color: #000; font: 600 14px "Geist", system-ui, sans-serif; }
+  #splash .sp-act button + button { padding: 0; background: none; color: #f2f1ec; }
   @keyframes spFade { to { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { #splash * { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; } }
+  @media (prefers-reduced-motion: reduce) { .tiles.looking i { animation: none !important; } }
 </style>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg">
@@ -40,10 +52,11 @@
 
 <!-- opening splash: shown until the dock, the pairing screen or the "can't reach" screen takes over -->
 <div id="splash" role="status" aria-live="polite">
-  <svg viewBox="0 0 32 32" aria-hidden="true"><rect class="sp-box" x="2" y="2" width="28" height="28" rx="7.5" pathLength="100"/><rect class="sp-sq" x="7" y="18.5" width="5.2" height="5.2" rx="1.3"/><rect class="sp-sq" x="13.4" y="18.5" width="5.2" height="5.2" rx="1.3"/><rect class="sp-sq" x="19.8" y="18.5" width="5.2" height="5.2" rx="1.3"/></svg>
-  <b>AbxDock</b>
-  <span class="sp-say">Opening…</span>
-  <div class="sp-act"><button id="spRetry">Try again</button><button id="spFind">Find my PC</button></div>
+  <div class="tiles looking" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="sp-under">
+    <span class="sp-say">Opening AbxDock</span>
+    <div class="sp-act"><button id="spRetry">Try again</button><button id="spFind">Find my PC</button></div>
+  </div>
 </div>
 <script>
   // A splash that can't get stuck: if the dock hasn't appeared after a while, say so and offer a way out.
@@ -68,25 +81,28 @@
 
 <!-- ============ PAIR ============ -->
 <section id="pair" hidden>
-  <div class="pair">
-    <div class="pair-brand"><span data-mark></span><h1>AbxDock</h1></div>
-    <p class="cap">Pair with your PC</p>
-    <label class="pinbox" for="pin">
-      <input id="pin" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" aria-label="6-digit PIN">
-      <span></span><span></span><span></span><span></span><span></span><span></span>
-    </label>
-    <p class="pair-hint">The PIN is printed in the AbxDock window on your PC.</p>
-    <p id="pairErr" class="pair-err" role="alert"></p>
+  <div class="gate">
+    <div class="gate-text">
+      <div class="tiles" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>Enter the code on your PC</h1>
+      <p class="gate-sub" id="pairHost">AbxDock shows six digits in its window.</p>
+      <div class="code" id="code" role="status" aria-label="Code entered"><span><b></b></span><span><b></b></span><span><b></b></span><span><b></b></span><span><b></b></span><span><b></b></span></div>
+      <p id="pairErr" class="pair-err" role="alert"></p>
+    </div>
+    <!-- its own number pad: the phone's keyboard would cover half the screen -->
+    <div class="numpad" id="numpad"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="5">5</button><button data-n="6">6</button><button data-n="7">7</button><button data-n="8">8</button><button data-n="9">9</button><span></span><button data-n="0">0</button><button data-n="back" aria-label="Delete"><i class="ph ph-backspace"></i></button></div>
   </div>
 </section>
 
 <!-- ============ CAN'T REACH THE PC (app only) ============ -->
 <section id="offline" hidden>
-  <div class="pair">
-    <div class="pair-brand"><span data-mark></span><h1>AbxDock</h1></div>
-    <p class="cap">Can’t reach your PC</p>
-    <p class="pair-hint">Looking on Wi-Fi, USB and Tailscale. It reconnects by itself as soon as one answers.</p>
-    <div class="off-acts"><button class="key" id="offRetry">Try again</button><button class="key ghost" id="offFind">Find PC</button></div>
+  <div class="gate one">
+    <div class="gate-text">
+      <div class="tiles looking" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>Can’t reach your PC</h1>
+      <p class="gate-sub">Searching your network, USB and Tailscale. It reconnects by itself, even if the PC’s address has changed.</p>
+      <div class="gate-acts"><button class="pill" id="offRetry">Try again</button><button class="textbtn" id="offFind">Enter address</button></div>
+    </div>
   </div>
 </section>
 
@@ -97,7 +113,6 @@
     <button data-view="dock" class="on"><i class="ph ph-squares-four"></i><span>Dock</span></button>
     <button data-view="wins"><i class="ph ph-app-window"></i><span>Windows</span></button>
     <button data-view="screen"><i class="ph ph-monitor-play"></i><span>Screen</span></button>
-    <button data-view="ai"><i class="ph ph-sparkle"></i><span>AI</span></button>
     <button data-view="pad"><i class="ph ph-hand-tap"></i><span>Pad</span></button>
     <button data-view="keys"><i class="ph ph-keyboard"></i><span>Keys</span></button>
     <button data-view="tools"><i class="ph ph-lightning"></i><span>Tools</span></button>
@@ -114,7 +129,7 @@
       <span class="np-txt"><b id="npTitle"></b><span id="npSub"></span></span>
       <span class="np-bar"><i id="npProg"></i></span>
     </button>
-    <span class="buds-chip" id="budsChip" hidden><i class="ph-fill ph-headphones"></i><b></b><span class="mb"><i></i></span></span>
+    <span class="buds-chip" id="budsChip" hidden><i class="ph-fill ph-headphones"></i><i class="ph-fill ph-laptop on-pc" title="Connected to the PC" hidden></i><b></b><span class="mb"><i></i></span></span>
     <span class="grow"></span>
     <div class="meters">
       <div class="meter" id="mCpu"><span class="k">CPU</span><span class="segs"></span><span class="v">--</span></div>
@@ -161,6 +176,11 @@
 
     <!-- PAD -->
     <section class="view" id="v-pad" hidden>
+      <div id="padType" hidden>
+        <input id="padText" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" placeholder="Type on your PC" aria-label="Type on your PC">
+        <button class="key sq" id="padEnter" aria-label="Enter"><i class="ph ph-arrow-elbow-down-left"></i></button>
+        <button class="key sq" id="padClose" aria-label="Close text box"><i class="ph ph-x"></i></button>
+      </div>
       <div id="padSurface">
         <span class="corner tl cap">Trackpad</span>
         <span class="corner tr cap" id="padSpeedLbl">1.4×</span>
@@ -184,6 +204,7 @@
         <button class="key" id="btnL">Left</button>
         <button class="key" id="btnM" aria-label="Middle click"><i class="ph ph-dots-six-vertical"></i></button>
         <button class="key" id="btnR">Right</button>
+        <button class="key" id="typeBtn" aria-label="Text box" aria-pressed="false"><i class="ph ph-textbox"></i></button>
         <div class="dpi">
           <span class="cap">DPI</span>
           <button class="key sq" id="dpiDown" aria-label="Lower DPI"><i class="ph ph-minus"></i></button>
@@ -248,8 +269,10 @@
       <div class="scr-wrap" id="scrWrap">
         <canvas id="scr"></canvas>
         <p class="scr-hint" id="scrHint">Connecting to the PC screen…</p>
-        <div class="scr-bar">
-          <button class="key" id="scrPhone" aria-label="Show this phone on the PC"><i class="ph ph-device-mobile-camera"></i>Phone → PC</button>
+        <div class="scr-bar" id="scrBar">
+          <button class="key sq scr-more" id="scrMore" aria-label="Show the buttons"><i class="ph ph-caret-left"></i></button>
+          <button class="key" id="scrPhone" aria-label="Show this phone on the PC"><i class="ph ph-device-mobile-camera"></i><span>Phone → PC</span></button>
+          <button class="key" id="scrSpace" aria-label="Use this device as a second screen" hidden><i class="ph ph-monitor"></i><span>Second screen</span></button>
           <button class="key sq" id="scrFull" aria-label="Full screen"><i class="ph ph-corners-out"></i></button>
           <button class="key sq" id="scrKbd" aria-label="Type on the PC"><i class="ph ph-keyboard"></i></button>
           <input id="scrType" class="scr-type" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Type on the PC">
@@ -260,7 +283,7 @@
     <!-- AI: a model running on the PC (Ollama) -->
     <section class="view" id="v-ai" hidden>
       <div class="ai">
-        <header class="ai-head"><span class="cap">Assistant</span><span class="mono faint" id="aiState">Checking…</span><button class="key ai-clear" id="aiCall" hidden aria-label="Talk to the assistant"><i class="ph ph-phone-call"></i>Talk</button><button class="key ai-clear" id="aiClear" hidden aria-label="Clear chat"><i class="ph ph-broom"></i>Clear chat</button></header>
+        <header class="ai-head"><button class="key sq ai-back" id="aiBack" aria-label="Back to Tools"><i class="ph ph-caret-left"></i></button><span class="cap">Assistant</span><span class="mono faint" id="aiState">Checking…</span><button class="key ai-clear" id="aiCall" hidden aria-label="Talk to the assistant"><i class="ph ph-phone-call"></i>Talk</button><button class="key ai-clear" id="aiClear" hidden aria-label="Clear chat"><i class="ph ph-broom"></i>Clear chat</button></header>
         <div class="ai-thread" id="aiThread"></div>
         <form class="ai-form" id="aiForm" autocomplete="off">
           <button type="button" class="key sq" id="aiMic" hidden aria-label="Speak"><i class="ph ph-microphone"></i></button>
@@ -326,6 +349,15 @@
         </div></div>
       </section>
 
+      <section class="grp" data-g="link" id="grpLink" hidden>
+        <button class="gh"><i class="ph ph-broadcast"></i><b>Phone &amp; PC</b><em>Bring close, battery, second screen</em><i class="ph ph-caret-down chev"></i></button>
+        <div class="gb"><div class="gi">
+          <div class="row"><span>Bring it close<small class="row-sub" id="nearSub"></small></span><button class="switch" id="nearSw" role="switch" aria-label="Bring it close"></button></div>
+          <div class="row"><span>Keep screen on<small class="row-sub">“While charging” saves the most battery</small></span><div class="seg" id="segScreen"><button data-v="always">Always</button><button data-v="charging">While charging</button></div></div>
+          <div class="row"><span>PC second screen<small class="row-sub">Opens Spacedesk. AbxDock rests while you use it</small></span><button class="key acc" id="spaceBtn"><i class="ph ph-monitor"></i>Open</button></div>
+        </div></div>
+      </section>
+
       <section class="grp" data-g="standby">
         <button class="gh"><i class="ph ph-moon-stars"></i><b>Standby</b><em>Clock, lyrics, colours</em><i class="ph ph-caret-down chev"></i></button>
         <div class="gb"><div class="gi">
@@ -333,6 +365,10 @@
           <div class="row"><span>After no touch for</span><div class="seg" id="segSb"><button data-v="0">Off</button><button data-v="1">1m</button><button data-v="2">2m</button><button data-v="5">5m</button><button data-v="10">10m</button></div></div>
           <div class="row tall"><span>Screen</span><div class="pick" id="segFace">
             <button data-v="digital"><span class="pv"><b class="pv-big">9:41</b></span><small>Big clock</small></button>
+            <button data-v="voice"><span class="pv"><b style="font: 900 24px 'Inter Display'; letter-spacing: -.04em; display: flex; align-items: flex-end; gap: 3px"><span style="display: inline-block; transform: scaleY(1.35); transform-origin: bottom">LA</span><span style="display: inline-block; transform: scaleY(.65); transform-origin: bottom; opacity: .35">LA</span></b></span><small>Voice</small></button>
+            <button data-v="bold"><span class="pv"><b style="font: 800 30px 'Inter Display'; letter-spacing: -.05em; color: #ff9f0a">9:41</b></span><small>Bold</small></button>
+            <button data-v="float"><span class="pv"><b style="font: 1000 30px 'Nunito'; letter-spacing: -.12em"><span style="color: #f4553f">9</span><span style="color: #fb857c">4</span><span style="color: #f4553f">1</span></b></span><small>Float</small></button>
+            <button data-v="world"><span class="pv" style="background: radial-gradient(circle, #cfd8ff 1.1px, transparent 1.6px) 0 0 / 6px 6px"><b style="font: 300 20px 'Inter Display'">9:41</b></span><small>World</small></button>
             <button data-v="analog"><span class="pv"><svg viewBox="0 0 40 40" class="pv-dial"><circle cx="20" cy="20" r="17"/><path d="M20 20V9M20 20l7 4"/></svg><b class="pv-side">TUE<br>20</b></span><small>Dial + date</small></button>
             <button data-v="widgets"><span class="pv pv-col"><b class="pv-mini">9:41</b><i class="pv-l dim"></i><i class="pv-l"></i><i class="pv-l dim"></i></span><small>Music &amp; lyrics</small></button>
           </div></div>
@@ -343,10 +379,12 @@
             <button data-v="thin"><span class="pv" style="font: 200 26px 'Inter Display'; font-feature-settings: 'cv01'">9:41</span><small>Thin</small></button>
           </div></div>
           <div class="row"><span>Lyrics<small class="row-sub">On the Music &amp; lyrics screen</small></span><button class="switch" id="lyrics" role="switch" aria-label="Lyrics"></button></div>
+          <div class="row tall"><span>Music screen<small class="row-sub">Cover and controls beside the lyrics, or the words on their own</small></span><div class="seg" id="segLyLayout"><button data-v="player">Player</button><button data-v="words">Words only</button></div></div>
           <div class="row tall"><span>Lyric motion<small class="row-sub">Follow the singer word by word, or light each line at once</small></span><div class="seg" id="segLyMotion"><button data-v="sweep">Word by word</button><button data-v="line">Line by line</button></div></div>
+          <div class="row"><span>Word by word on every song<small class="row-sub">Where a song has no word timing, the pace is estimated. Off lights those lines whole</small></span><button class="switch" id="lySweepAll" role="switch" aria-label="Word by word on every song"></button></div>
           <div class="row"><span>Capitalise lyrics<small class="row-sub">Each word starts with a capital letter</small></span><button class="switch" id="lyCaps" role="switch" aria-label="Capitalise lyrics"></button></div>
-          <div class="row"><span>Minimal lyrics<small class="row-sub">Fade the clock so the words fill the screen</small></span><button class="switch" id="minLyr" role="switch" aria-label="Minimal lyrics"></button></div>
-          <div class="row"><span>Lyrics &amp; bass line<small class="row-sub" id="colSub">Colours, gradients, styles</small></span><button class="key" id="colBtn"><i class="ph ph-palette"></i>Customise</button></div>
+          <div class="row"><span>Minimal lyrics<small class="row-sub">Words only: fade the clock so they fill the screen</small></span><button class="switch" id="minLyr" role="switch" aria-label="Minimal lyrics"></button></div>
+          <div class="row"><span>Lyrics &amp; visuals<small class="row-sub" id="colSub">Colours, gradients, styles</small></span><button class="key" id="colBtn"><i class="ph ph-palette"></i>Customise</button></div>
         </div></div>
       </section>
 
@@ -385,6 +423,7 @@
         <button class="gh"><i class="ph ph-plugs-connected"></i><b>Connection</b><em id="connSum">Paired PC</em><i class="ph ph-caret-down chev"></i></button>
         <div class="gb"><div class="gi">
           <div class="row"><span>Paired PC<small class="row-sub mono" id="hostName">&mdash;</small></span><button class="key warn" id="forget">Unpair</button></div>
+          <div class="row" id="addrRow" hidden><span>PC address<small class="row-sub">Type it yourself if the dock can’t find the PC</small></span><button class="key" id="pcAddr">Change</button></div>
           <div class="row" id="aboutRow" hidden><span>Connected over</span><span class="mono" id="aboutTxt">&mdash;</span></div>
           <div class="row" id="updRow" hidden><span>App update<small class="row-sub" id="updSub">A newer AbxDock is on your PC</small></span><button class="key acc" id="updBtn">Update</button></div>
         </div></div>
@@ -399,20 +438,26 @@
   <div class="panel setup">
     <header class="phead"><div class="ptitle"><h2>Customise</h2></div><button class="key sq" id="colClose" aria-label="Close"><i class="ph ph-x"></i></button></header>
     <div class="rows">
-      <div class="cat" id="colCat"><button data-v="lyric">Lyric</button><button data-v="bass">Bass line</button></div>
-      <div class="row" id="bassSwRow" hidden><span>Bass line<small class="row-sub">Light at the screen's edge that moves with the bass</small></span><button class="switch" id="bassSw" role="switch" aria-label="Bass line"></button></div>
-      <div class="cprev" id="colPrev"></div>
-      <p class="cname" id="colName"></p>
-      <span class="cap sect" id="colStyleCap">Style</span>
-      <div class="sgrid" id="colStyle"></div>
-      <span class="cap sect" id="colAutoCap">Automatic</span>
-      <div class="cgrid" id="colAutoG"></div>
-      <span class="cap sect">Soft</span>
-      <div class="cgrid" id="colSoft"></div>
-      <span class="cap sect">Strong</span>
-      <div class="cgrid" id="colStrong"></div>
-      <span class="cap sect" id="colGradCap">Gradient</span>
-      <div class="cgrid" id="colGrad"></div>
+      <div class="cat" id="colCat"><button data-v="lyric">Lyric</button><button data-v="bass">Visuals</button></div>
+      <div class="row" id="bassSwRow" hidden><span>Music visuals<small class="row-sub">Light that moves with what the PC is playing</small></span><button class="switch" id="bassSw" role="switch" aria-label="Music visuals"></button></div>
+      <div id="colBody">
+        <div class="cprev" id="colPrev"></div>
+        <div class="sgrid" id="colStyle"></div>
+        <div id="quakeOpts" hidden>
+          <div class="row"><span><small class="row-sub">Shakes only on fast, bass-heavy songs. Calm songs keep a still screen.</small></span></div>
+          <div class="cat cmode" id="quakeLevel"><button data-v="1">Gentle</button><button data-v="2">Hard</button><button data-v="3">Insane</button></div>
+          <div class="row"><span>Vibrate with the bass<small class="row-sub">The phone itself kicks on the deep hits</small></span><button class="switch" id="quakeBuzz" role="switch" aria-label="Vibrate with the bass"></button></div>
+        </div>
+        <span class="cap sect">Colour</span>
+        <div class="cat cmode" id="colMode"></div>
+        <p class="cname" id="colName"></p>
+        <div class="cpick" id="colPick">
+          <div class="cfrom" id="colFrom"></div>
+          <input type="range" class="chue" id="colHue" min="0" max="359" aria-label="Colour">
+          <input type="range" class="ctone" id="colTone" min="0" max="100" aria-label="Soft to strong">
+        </div>
+        <div class="cgrid gr" id="colGrad"></div>
+      </div>
     </div>
   </div>
 </aside>
@@ -455,15 +500,20 @@
 
 <!-- ============ STANDBY ============ -->
 <div id="standby" hidden aria-label="Standby clock. Tap to wake, swipe to change face.">
+  <canvas id="sbWash" width="96" height="96" aria-hidden="true"></canvas>
   <canvas id="sbBass" aria-hidden="true"></canvas>
   <div class="sb-stage" id="sbStage">
-    <div class="sb-status" id="sbStatus" hidden><span class="sb-off" hidden>PC not connected</span><span class="sb-bolt" aria-hidden="true"><svg viewBox="0 0 10 14"><path d="M6 0 0 8h4l-1 6 7-9H6z"/></svg></span><b></b><span class="sb-batt" aria-hidden="true"><i></i></span></div>
+    <div class="sb-status" id="sbStatus" hidden><span class="sb-off" hidden>PC not connected</span><time id="sbMiniClock"></time><span class="sb-bolt" aria-hidden="true"><svg viewBox="0 0 10 14"><path d="M6 0 0 8h4l-1 6 7-9H6z"/></svg></span><b></b><span class="sb-batt" aria-hidden="true"><i></i></span></div>
     <section class="sb-face sb-digital" data-face="digital">
       <div class="sb-date" id="sbDateD"></div>
       <div class="sb-time" id="sbTimeD"></div>
       <div class="sb-tick"><i id="sbSecD"></i></div>
       <div class="sb-np" id="sbNpD"></div>
     </section>
+    <section class="sb-face sb-voice" data-face="voice" aria-label="Lyrics"></section>
+    <section class="sb-face sb-clk sb-bold" data-face="bold"><svg aria-label="Time"></svg></section>
+    <section class="sb-face sb-clk sb-float" data-face="float"><svg aria-label="Time"></svg></section>
+    <section class="sb-face sb-clk sb-world" data-face="world"><svg aria-label="Time"></svg></section>
     <section class="sb-face sb-analog" data-face="analog">
       <svg class="sb-dial" id="sbDial" viewBox="0 0 400 400" aria-hidden="true"></svg>
       <div class="sb-cal">
@@ -482,9 +532,12 @@
       <div class="sb-card sb-widget" id="sbWidget"></div>
     </section>
   </div>
+  <button class="sb-share sb-sync" id="sbSync" aria-label="Lyric timing" hidden><i class="ph ph-timer"></i></button>
+  <div class="sb-syncpill" id="sbSyncPill" hidden><button data-by="-0.25">Earlier</button><button data-by="0" aria-label="Reset"><b>In time</b></button><button data-by="0.25">Later</button></div>
   <button class="sb-share" id="sbShare" aria-label="Share a lyric" hidden><i class="ph ph-export"></i></button>
+  <button class="sb-share sb-layout" id="sbLayout" aria-label="Switch between player and words only"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H11l-4.5 4v-4A2.5 2.5 0 0 1 4 13.5z"/><path d="M9.6 8.4c-1 .3-1.4 1.1-1.4 2.2M15 8.4c-1 .3-1.4 1.1-1.4 2.2" /><circle cx="8.7" cy="10.9" r=".9" fill="currentColor" stroke="none"/><circle cx="14.1" cy="10.9" r=".9" fill="currentColor" stroke="none"/></svg></button>
   <section class="sb-game" id="sbGame" aria-hidden="true"></section>
-  <div class="sb-dots" id="sbDots"><i></i><i></i><i></i></div>
+  <div class="sb-dots" id="sbDots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
 </div>
 
 <div id="alarmUi" hidden role="alertdialog" aria-label="Reminder">
@@ -521,7 +574,7 @@
       <p class="cu-hint" id="cuHint">Tap a line</p>
       <div class="cu-lines" id="cuLines"></div>
       <div class="cu-row"><span>Look</span><div class="cu-looks" id="cuLook">
-        <button data-v="aura"><i class="lk aura"></i>Aura</button><button data-v="solid"><i class="lk solid"></i>Solid</button><button data-v="dark"><i class="lk dark"></i>Dark</button><button data-v="light"><i class="lk light"></i>Light</button>
+        <button data-v="player"><i class="lk player"></i>Player</button><button data-v="aura"><i class="lk aura"></i>Aura</button><button data-v="solid"><i class="lk solid"></i>Solid</button><button data-v="dark"><i class="lk dark"></i>Dark</button><button data-v="light"><i class="lk light"></i>Light</button>
       </div></div>
       <div class="cu-row" id="cuTintRow"><span>Colour</span><div class="cu-tints" id="cuTint"></div></div>
       <div class="cu-row"><span>Size</span><div class="cu-seg" id="cuSize"><button data-v="story">Story</button><button data-v="post">Post</button><button data-v="square">Square</button></div></div>
@@ -534,8 +587,16 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="sendBar" role="status" aria-live="polite" hidden><span class="sb-name"></span><span class="sb-pct"></span><i class="sb-line"><b></b></i></div>
 
+<!-- earbuds just connected: they spin in over whatever is on screen; a tap sends them away -->
+<div id="budsPop" role="status" hidden>
+  <div class="bp-art"><span class="bp-glow"></span><canvas></canvas><i class="ph-fill ph-headphones"></i></div>
+  <b class="bp-name"></b>
+  <span class="bp-sub"></span>
+  <div class="bp-batt"><span class="bp-bar"><i></i></span><em></em></div>
+</div>
 <script src="/js/lyricfx.js"></script>
 <script src="/js/card.js"></script>
+<script src="/js/budsfx.js"></script>
 <script type="module" src="/js/main.js"></script>
 </body>
 </html>

@@ -14,8 +14,10 @@ function act(parent, { icon, name, hint, fill, cls = '', run }) {
   return b;
 }
 
-act($('#grpCapture'), { icon: 'camera', name: 'Screenshot', hint: 'Main screen · saved on PC', run: () => shot() });
+act($('#grpCapture'), { icon: 'camera', name: 'Screenshot', hint: 'Saved on PC', run: () => shot() });
 const recordBtn = act($('#grpCapture'), { icon: 'record', name: 'Record screen', hint: 'Silent MP4', fill: true, cls: 'rec', run: () => toggleRec() });
+// the assistant lives here, beside the other things you ask the PC to do
+act($('#grpCapture'), { icon: 'sparkle', name: 'Assistant', hint: 'AI on your PC', run: () => document.dispatchEvent(new CustomEvent('abx-open', { detail: 'ai' })) });
 
 const W = $('#grpWin');
 [

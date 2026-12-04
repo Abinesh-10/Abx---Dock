@@ -21,6 +21,14 @@ function push() {
   api('diag', { tag: 'clip-send', n: t.length }).catch(() => {});
   api('clipboard', { text: t }).then(() => toast('Sent to PC', 1200)).catch(() => {});
 }
+// asked for by hand: sent even if it was sent before
+export function sendClip() {
+  if (!native?.getClip) return;
+  const t = read();
+  if (!t || t.length > 40000) return toast('Nothing to send: the clipboard is empty');
+  last = t;
+  api('clipboard', { text: t }).then(() => toast('Sent to PC', 1200)).catch(() => toast('Couldn’t reach the PC'));
+}
 // the clipboard as it already is when the app opens is not news
 setTimeout(() => { last = read() || last; }, 1500);
 // the app calls this each time it comes to the front (a WebView doesn't report that to the page by itself)

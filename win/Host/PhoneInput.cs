@@ -24,7 +24,7 @@ public static class PhoneInput
     {
         lock (Gate) if (sh is { HasExited: false }) return true;
         var adb = AdbLink.Adb();
-        var s = await AdbLink.Ready(Presence.LastIp?.ToString() ?? "");
+        var s = await AdbLink.Ready(Presence.LastIp?.ToString() ?? "", Cast.From);
         if (s == null) return false;
         var wm = await AdbLink.Run(adb, $"-s {s} shell wm size", 6000);
         var m = Regex.Matches(wm, @"(\d+)x(\d+)").Cast<Match>().LastOrDefault();       // "Override size" (if any) comes after "Physical size"

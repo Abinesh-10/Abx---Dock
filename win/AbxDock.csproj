@@ -17,6 +17,7 @@
     <Version>0.4.0</Version>
     <InvariantGlobalization>false</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>  <!-- leaves the libraries' documentation files out of the install -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>  <!-- DPI awareness is set in app.manifest on purpose (WPF owns the window) -->
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>

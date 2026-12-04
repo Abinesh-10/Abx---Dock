@@ -1,0 +1,95 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Windows.Devices.Bluetooth.Advertisement;
+
+namespace AbxDock.Host;
+
+/// <summary>
+/// "Bring it close": hears the short Bluetooth hello a paired phone says while AbxDock is on its screen, and notices when
+/// it suddenly arrives very strong, which happens when the phone is held against this PC. Listening runs only while such
+/// a phone is connected, and never connects to or pairs with anything.
+/// </summary>
+public static class Near
+{
+    const ushort Company = 0xFFFF;
+    public static event Action<string> Close;                    // the phone's hello number
+    static BluetoothLEAdvertisementWatcher watcher;
+    static readonly object Gate = new();
+
+    sealed class State { public readonly Queue<(long at, int rssi)> Strong = new(); public bool Armed = true; public long Fired, Heard; }
+    static readonly Dictionary<string, State> Phones = new();
+    static List<int> calibrating;
+
+    /// <summary>How strong the hello must arrive to count as "against the PC" (dBm, closer to 0 is stronger).</summary>
+    public static int Threshold => Store.D.pc.nearRssi is var v and < -15 and > -80 ? v : -42;
+    /// <summary>"listening", "off" (no phone asks for it) or "no-bluetooth".</summary>
+    public static string Status { get; private set; } = "off";
+    public static int Last { get; private set; }
+
+    public static void Listen(bool on)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (on && watcher == null)
+                {
+                    var w = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Passive };
+                    w.AdvertisementFilter.Advertisement.ManufacturerData.Add(new BluetoothLEManufacturerData { CompanyId = Company });
+                    w.Received += (_, e) => Received(e);
+                    w.Stopped += (_, e) => { if (e.Error != Windows.Devices.Bluetooth.BluetoothError.Success) { Status = "no-bluetooth"; lock (Gate) watcher = null; } };
+                    w.Start();
+                    watcher = w;
+                    Status = "listening";
+                }
+                else if (!on && watcher != null) { watcher.Stop(); watcher = null; Status = "off"; Phones.Clear(); }
+            }
+            catch (Exception e) { watcher = null; Status = "no-bluetooth"; Server.Diag("near: " + e.Message); }
+        }
+    }
+
+    static void Received(BluetoothLEAdvertisementReceivedEventArgs e)
+    {
+        var data = e.Advertisement.ManufacturerData.FirstOrDefault(m => m.CompanyId == Company);
+        if (data == null || data.Data.Length != 8) return;
+        var bytes = new byte[8];
+        using (var r = Windows.Storage.Streams.DataReader.FromBuffer(data.Data)) r.ReadBytes(bytes);
+        if (bytes[0] != 'A' || bytes[1] != 'B' || bytes[2] != 'X' || bytes[3] != '1') return;
+        var id = Convert.ToHexString(bytes, 4, 4).ToLowerInvariant();
+        string hit = null;
+        lock (Gate)
+        {
+            var now = Environment.TickCount64;
+            var rssi = e.RawSignalStrengthInDBm;
+            if (!Phones.TryGetValue(id, out var p)) Phones[id] = p = new State();
+            Last = rssi;
+            calibrating?.Add(rssi);
+            if (now - p.Heard > 3000) p.Armed = true;                  // came back after being away
+            p.Heard = now;
+            if (rssi >= Threshold) p.Strong.Enqueue((now, rssi));
+            else if (rssi < Threshold - 12) { p.Armed = true; p.Strong.Clear(); }      // taken away again: ready for the next time
+            while (p.Strong.Count > 0 && now - p.Strong.Peek().at > 900) p.Strong.Dequeue();
+            // three strong ones inside a second: one stray reflection doesn't set it off
+            if (p.Armed && p.Strong.Count >= 3 && now - p.Fired > 6000) { p.Armed = false; p.Fired = now; p.Strong.Clear(); hit = id; }
+        }
+        if (hit != null && calibrating == null) Close?.Invoke(hit);
+    }
+
+    /// <summary>Hold the phone where you will tap it: five seconds of readings set what "close" means on this PC.</summary>
+    public static async Task<string> Calibrate()
+    {
+        lock (Gate) { if (watcher == null) return "Turn on “Bring it close” on the phone and keep AbxDock open, then try again"; calibrating = new List<int>(); }
+        await Task.Delay(5000);
+        List<int> got;
+        lock (Gate) { got = calibrating; calibrating = null; }
+        if (got == null || got.Count < 5) return "Couldn’t hear the phone. Check Bluetooth is on, and AbxDock is open on it";
+        var sorted = got.OrderBy(x => x).ToList();
+        var typical = sorted[sorted.Count / 2];
+        var threshold = Math.Clamp(typical - 6, -70, -20);
+        Store.Update(d => d.pc.nearRssi = threshold);
+        Server.Diag($"near: calibrated, held close reads {typical} dBm, threshold {threshold}");
+        return "Set. Bring the phone to that spot to greet this PC";
+    }
+}

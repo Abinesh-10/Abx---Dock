@@ -52,6 +52,22 @@ object Discovery {
     fun find(timeoutMs: Long = 1600): List<Pc> {
         val found = LinkedHashMap<String, Pc>()
         hello("127.0.0.1", 7878, 450)?.let { found["usb"] = it.copy(usb = true) }
+        shout(timeoutMs) { found[it.ip] = it; false }
+        return found.values.toList()
+    }
+
+    /**
+     * The paired PC, wherever it is now: shouts on the network and returns the moment the PC with certificate [fp]
+     * answers. This is what survives the router handing the PC a new address.
+     */
+    fun seek(fp: String, timeoutMs: Long): Pc? {
+        var mine: Pc? = null
+        shout(timeoutMs) { if (it.fp == fp) mine = it; mine != null }
+        return mine
+    }
+
+    /** Sends "ABXDOCK?" everywhere and hands each answer to [onAnswer] until it says stop or the time is up. */
+    private fun shout(timeoutMs: Long, onAnswer: (Pc) -> Boolean) {
         runCatching {
             DatagramSocket().use { s ->
                 s.broadcast = true
@@ -70,14 +86,13 @@ object Discovery {
                         val j = JSONObject(String(p.data, 0, p.length))
                         if (j.optString("app") != "abxdock") continue
                         val ip = p.address.hostAddress ?: continue
-                        found[ip] = Pc.fromHello(j, ip)
+                        if (onAnswer(Pc.fromHello(j, ip))) return@use
                     } catch (_: SocketTimeoutException) {
                         if (!resent && System.currentTimeMillis() > end - timeoutMs / 2) { shout(); resent = true }   // one retry for lossy Wi-Fi
                     } catch (_: Exception) { }
                 }
             }
         }
-        return found.values.toList()
     }
 
     /** A typed-in address (a Wi-Fi IP, a Tailscale IP or name): ask that PC directly. */

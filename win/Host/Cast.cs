@@ -34,6 +34,8 @@ public static class Cast
     static DateTime liveSince;
     public static bool Live => live;
     public static event Action<bool> LiveChanged;
+    /// <summary>The device whose screen is being (or was last) mirrored: clicks in the window go to it.</summary>
+    public static string From { get; private set; } = "";
 
     public static object State() => new { live, since = live ? new DateTimeOffset(liveSince).ToUnixTimeMilliseconds() : 0, viewers = Viewers.Count };
 
@@ -42,6 +44,8 @@ public static class Cast
     {
         ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>()!.MaxRequestBodySize = null;
         ctx.Features.Get<Microsoft.AspNetCore.Server.Kestrel.Core.Features.IHttpMinRequestBodyDataRateFeature>()!.MinDataRate = null;     // a still screen sends little
+        var from = DeviceBook.NameOf(ctx.Request.Headers["x-token"].ToString()) ?? "";
+        if (from != From) { From = from; PhoneInput.Stop(); }
         live = true; liveSince = DateTime.UtcNow; meta = config = null;
         LiveChanged?.Invoke(true);
         var s = ctx.Request.Body;
@@ -143,6 +147,6 @@ public static class Cast
     }
 
     /// <summary>Ask the phone to start (it shows a notification: Android needs a tap on the phone) or stop.</summary>
-    public static void AskStart() => PhoneHub.Broadcast(new { a = "cast-start" });
+    public static void AskStart(string device = null) => PhoneHub.BroadcastTo(string.IsNullOrEmpty(device) ? DeviceBook.Active?.name : device, new { a = "cast-start" });
     public static void Stop() => PhoneHub.Broadcast(new { a = "cast-stop" });
 }

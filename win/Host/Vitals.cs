@@ -40,14 +40,12 @@ public static class Game
 
     static void Scan()
     {
+        // the process list is read once and every game looked up in it (it used to be read once per game, 29 times a scan)
+        var running = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in Process.GetProcesses()) { running.Add(p.ProcessName); p.Dispose(); }
         string name = "", exe = "";
         foreach (var (proc, label) in Known)
-        {
-            var found = Process.GetProcessesByName(proc);
-            bool any = found.Length > 0;
-            foreach (var f in found) f.Dispose();
-            if (any) { name = label; exe = proc + ".exe"; break; }
-        }
+            if (running.Contains(proc)) { name = label; exe = proc + ".exe"; break; }
         if (name == Name) return;
         Name = name; Exe = exe;
         Changed?.Invoke(name);

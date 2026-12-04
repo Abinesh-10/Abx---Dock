@@ -54,7 +54,7 @@ function progress() {
   $('#npCur').textContent = fmt(c);
   $('#npDur').textContent = d ? fmt(d) : '--:--';
 }
-setInterval(progress, 500);
+setInterval(() => { if (!document.hidden) progress(); }, 500);
 
 on('now', (m) => {
   const same = st.active && m.active && st.title === m.title && st.artist === m.artist && st.playing === m.playing;
@@ -66,12 +66,19 @@ on('now', (m) => {
 });
 
 // Flip the play state immediately on press; the next poll confirms it.
-$$('[data-key="playpause"]').forEach((b) => b.addEventListener('pointerdown', () => {
+export function flipPlaying() {
   if (!st.active) return;
   st.pos = position(); recvAt = performance.now(); corr = 0;
   st.playing = !st.playing;
   draw();
-}));
+}
+// Likewise for a jump to another point of the song: the screen moves at once, without waiting for the player's report.
+export function seekTo(seconds) {
+  if (!st.active) return;
+  st.pos = seconds; recvAt = performance.now(); corr = 0;
+  progress();
+}
+$$('[data-key="playpause"]').forEach((b) => b.addEventListener('pointerdown', flipPlaying));
 
 $('#np').addEventListener('click', () => { $('#npPanel').hidden = false; });
 $('#npClose').addEventListener('click', () => { $('#npPanel').hidden = true; });

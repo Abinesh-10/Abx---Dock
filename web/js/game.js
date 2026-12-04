@@ -112,6 +112,7 @@ setInterval(song, 1000);
 // ---- when to show ----
 export const gameWanted = () => prefs.game === 'on' || force > Date.now() || (prefs.game === 'auto' && gameOn);
 function show(v) {
+  v = !!v;                                                          // toggle() would flip on undefined
   if (v === shown) return;
   shown = v;
   root.classList.toggle('gaming', v);

@@ -45,12 +45,13 @@ public sealed class LyricResult
 
 /// <summary>
 /// Finds lyrics for the playing song: lrclib.net first, NetEase as a fallback (both free, no key).
-/// Only the title, artist, album and length are sent. Lyrics are only ever English letters or Tamil script.
+/// Only the title, artist, album and length are sent. Lyrics are shown in English letters, Tamil script and Arabic (for the
+/// Arabic lines some songs have); a copy that is mostly in another script is a translation or a dub, and is never shown.
 /// </summary>
 public static class Lyrics
 {
     const string Lrclib = "https://lrclib.net/api", Netease = "https://music.163.com/api";
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(6) };
+    static readonly HttpClient Http = Web.Client(6);
     static readonly ConcurrentDictionary<string, (LyricResult r, DateTime at)> Cache = new();
     static readonly JsonSerializerOptions Json = new();
 
@@ -115,8 +116,19 @@ public static class Lyrics
         ["malayalam"] = (0x0D00, 0x0D7F), ["kannada"] = (0x0C80, 0x0CFF), ["bengali"] = (0x0980, 0x09FF), ["punjabi"] = (0x0A00, 0x0A7F) };
     static bool HasScript(string s, (int lo, int hi) r) => s.Any(c => c >= r.lo && c <= r.hi);
 
-    // ---- English letters (English, romanised Tamil) or Tamil script only ----
-    static bool OkLetter(char c) => c <= 0x024F || (c >= 0x1E00 && c <= 0x1EFF) || (c >= 0x0B80 && c <= 0x0BFF);
+    // ---- the scripts that are shown: English letters, Tamil, Arabic ----
+    static bool IsArabic(char c) => (c >= 0x0600 && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB50 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF);
+    static bool IsTamil(char c) => c >= 0x0B80 && c <= 0x0BFF;
+    static bool OkLetter(char c) => c <= 0x024F || (c >= 0x1E00 && c <= 0x1EFF) || IsTamil(c) || IsArabic(c);
+    static double Share(string text, Func<char, bool> of)
+    {
+        int all = 0, hit = 0;
+        foreach (var c in text ?? "") if (char.IsLetter(c)) { all++; if (of(c)) hit++; }
+        return all == 0 ? 0 : (double)hit / all;
+    }
+    static string Untimed(string lrc) => Regex.Replace(lrc ?? "", @"\[[^\]]*\]", "");
+    static bool InTamil(string text) => Share(Untimed(text), IsTamil) > 0.5;
+    static bool InEnglishLetters(string text) => Share(Untimed(text), c => c <= 0x024F) > 0.9;
     static double ForeignShare(string text)
     {
         int all = 0, ok = 0;
@@ -124,7 +136,7 @@ public static class Lyrics
         return all == 0 ? 0 : 1 - (double)ok / all;
     }
     static bool KeepLine(string l) => string.IsNullOrEmpty(l) || ForeignShare(l) < 0.35;          // drop lines mostly in another script
-    static readonly Regex ForeignRun = new(@"(?=\p{L})[^\u0000-ɏḀ-ỿ஀-௿]+");
+    static readonly Regex ForeignRun = new(@"(?=\p{L})[^\u0000-\u024F\u1E00-\u1EFF\u0B80-\u0BFF\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]+");
     static string TidyLine(string l)                                                               // strip stray foreign words from kept lines
     {
         l = ForeignRun.Replace(l, "");
@@ -145,25 +157,62 @@ public static class Lyrics
         return outp.OrderBy(x => x.t).ToList();
     }
 
-    // Search strings, best first. Handles "Artist - Song" video titles and "Song | Movie | Composer" tails.
+    static string Flat(string s) => new string((s ?? "").ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+    static string Bare(string s) => Regex.Replace(s ?? "", @"\s*[(\[].*?[)\]]", "").Trim();
+    static string WithoutSong(string s) => s != null && s.EndsWith(" song", StringComparison.OrdinalIgnoreCase) && s.Length > 7 ? s[..^5] : null;
+    static bool Upload(string title, string artist) => Titles.IsUpload(title, artist) || Titles.Parts(title).Count > 1;
+
+    // Search strings, best first. A clean song name (Spotify and the like) is searched as given; an upload headline is
+    // searched part by part, since the song can be any of the first few.
     static List<Query> Queries(string title, string artist)
     {
-        var raw = CleanTitle(title);
         var outp = new List<Query>();
         void Add(string t, string a, bool hint = false)
         {
             t = (t ?? "").Trim(); a = (a ?? "").Trim();
-            if (t != "" && !outp.Any(q => q.t == t && q.a == a)) outp.Add(new Query(t, a, hint));
+            if (t.Length > 1 && !outp.Any(q => q.t == t && q.a == a)) outp.Add(new Query(t, a, hint));
         }
         var art = CleanArtist(artist);
-        var dash = Regex.Match(raw, @"^(.+?)\s[-–—]\s(.+)$");
-        var bare = Regex.Replace(raw, @"\s*[(\[].*?[)\]]", "").Trim();
-        Add(raw, art); Add(bare, art);
-        if (dash.Success) { Add(dash.Groups[2].Value, dash.Groups[1].Value); Add(dash.Groups[1].Value, art); Add(Regex.Replace(dash.Groups[1].Value, @"\s*[(\[].*?[)\]]", ""), ""); }
-        Add(bare, "");
-        // The movie and composer after the bars narrow a common song name down to the right one (search hints only).
-        foreach (var x in Regex.Split(title ?? "", @"\s[|｜]\s").Skip(1).Select(x => x.Trim()).Where(x => x != "" && x.Length < 40).Take(4)) Add($"{bare} {x}", "", true);
-        return outp.Take(8).ToList();
+        if (!Upload(title, artist))
+        {
+            var raw = CleanTitle(title);
+            Add(raw, art); Add(Bare(raw), art); Add(Bare(raw), "");
+        }
+        else
+        {
+            if (Titles.IsLabel(artist)) art = "";                                   // "Sony Music South" sings nothing
+            var parts = Titles.Parts(title).Select(Bare).Where(x => x.Length > 1 && Flat(x) != Flat(art)).Take(4).ToList();
+            if (parts.Count == 0) parts.Add(Bare(CleanTitle(title)));
+            // "Munbe Vaa Song" is usually "Munbe Vaa"; a "Love Song" really is one, so both are kept, the shorter first
+            if (WithoutSong(parts[0]) is { } shorter) parts.Insert(0, shorter);
+            if (art != "") Add(parts[0], art);
+            foreach (var p in parts.Take(3)) Add(p, "");
+            // two parts together ("Naa Ready LEO") narrow a common name down to the right one
+            if (parts.Count > 1) Add($"{parts[0]} {parts[1]}", "", true);
+            if (parts.Count > 2) { Add($"{parts[1]} {parts[2]}", "", true); Add($"{parts[0]} {parts[2]}", "", true); }
+        }
+        return outp.Take(7).ToList();
+    }
+
+    /// <summary>The names the playing song could go by. Parts that are plainly people (singers, composers) are left out.</summary>
+    static List<string> Wants(string title, string artist, HashSet<string> people)
+    {
+        var all = Queries(title, artist).Where(q => !q.hint).Select(q => q.t)
+            .Concat(Titles.Parts(title).Take(4)).Append(CleanTitle(title)).Select(BaseName)
+            .Where(x => x != "" && !(Titles.IsLabel(artist) && Flat(x) == Flat(artist))).Distinct().ToList();
+        all.AddRange(all.Select(WithoutSong).Where(x => x != null && !all.Contains(x)).ToList());
+        if (people == null) return all;
+        var songs = all.Where(x => !people.Contains(Flat(x))).ToList();
+        return songs.Count > 0 ? songs : all;
+    }
+
+    // A source's own entry is sometimes a headline too ("Imagine Dragons - Whatever It Takes"): the song is the other half.
+    static string NameOf(Cand c)
+    {
+        var m = Regex.Match(c.track ?? "", @"^(.+?)\s[-–—]\s(.+)$");
+        var who = Flat(c.artist);
+        if (m.Success && who != "" && Flat(m.Groups[1].Value) is var left && left != "" && (who.StartsWith(left) || left.StartsWith(who))) return BaseName(m.Groups[2].Value);
+        return BaseName(c.track);
     }
 
     // ---- sources ----
@@ -301,30 +350,39 @@ public static class Lyrics
     // ---- scoring: lower is better, +∞ means "a different song" ----
     static readonly Regex Version = new(@"\b(unplugged|remix|live|acoustic|reprise|slowed|sped up|reverb|lofi|lo-fi|cover|karaoke|instrumental|8d|extended|mashup)\b", I);
     static readonly HashSet<string> Filler = new() { "from", "original", "motion", "picture", "soundtrack", "single", "version" };
-    static double Score(Cand c, string title, string artist, string album, double dur)
+    static bool Within(string a, string b) => $" {a} ".Contains($" {b} ");                       // whole words only
+    static double Score(Cand c, string title, string artist, string album, double dur, HashSet<string> people = null)
     {
         if (c.synced == "" && c.plain == "" && !c.instrumental) return double.PositiveInfinity;
-        var body = Regex.Replace(c.synced != "" ? c.synced : c.plain, @"\[[^\]]*\]", "");
+        var body = Untimed(c.synced != "" ? c.synced : c.plain);
         var foreign = ForeignShare(body);
         if (foreign > 0.3) return double.PositiveInfinity;                            // mostly another language/script: never show it
-        var wants = Queries(title, artist).Where(q => !q.hint).Select(q => BaseName(q.t)).Where(x => x != "").ToList();
-        var got = BaseName(c.track);
+        if (Share(body, IsArabic) > 0.45 && Share(title, IsArabic) == 0) return double.PositiveInfinity;   // an Arabic translation
+        var wants = Wants(title, artist, people);
+        var got = NameOf(c);
         if (got == "") return double.PositiveInfinity;
         double s = 0;
         if (wants.Contains(got)) s += 0;
-        else if (wants.Any(w => w.Contains(got) || got.Contains(w))) s += 12;
+        else if (wants.Any(w => Within(w, got) || Within(got, w))) s += 12;
         else return double.PositiveInfinity;
-        // Artist: any of its words anywhere in what the player said — except words of the song name itself.
+        // Only part of the name matches ("Superstar" inside "Superstar Rajinikanth"): in a headline, that needs the singer too.
+        bool partial = s > 0;
+        // Something besides the name must vouch for it: its artist, or its movie or album, named by the player.
         var meta = $"{title} {artist} {album}".ToLowerInvariant();
-        var own = new HashSet<string>(wants.SelectMany(w => w.Split(' ')));
+        var own = new HashSet<string>(got.Split(' '));
         bool artistOk = Words(c.artist).Any(w => !own.Contains(w) && meta.Contains(w));
+        bool albumOk = Words($"{c.album} {c.track}").Any(w => !own.Contains(w) && !Langs.Contains(w) && !Filler.Contains(w) && meta.Contains(w));
+        bool exactCut = dur > 0 && c.dur > 0 && Math.Abs(c.dur - dur) <= 3;
         if (!artistOk && c.synced == "") return double.PositiveInfinity;            // someone else's song, nothing to vouch for it
-        if (!artistOk) s += 40;
+        // an upload headline holds many names: with nothing to vouch and another length, it is some other song
+        if (Upload(title, artist) && !artistOk && !albumOk && !exactCut) return double.PositiveInfinity;
+        if (partial && !artistOk && Upload(title, artist)) return double.PositiveInfinity;
+        if (!artistOk) s += albumOk ? 15 : 40;
         if (foreign > 0) s += 15;
         var ver = Version.Match(c.track);                                              // a remix/live cut has different timing
         bool sameLength = dur > 0 && c.dur > 0 && Math.Abs(c.dur - dur) <= 2;                   // a live cut that is exactly as long as what's playing is that cut
         if (ver.Success && !sameLength && !meta.Contains(ver.Groups[1].Value.ToLowerInvariant())) s += 25;
-        if (Words($"{c.album} {c.track}").Any(w => !own.Contains(w) && !Langs.Contains(w) && !Filler.Contains(w) && meta.Contains(w))) s -= 10;   // movie named in the title
+        if (albumOk) s -= 10;                                                                  // movie named in the title
         if (dur > 0 && c.dur > 0) { var d = Math.Abs(c.dur - dur); s += d <= 2 ? 0 : Math.Min(40, d * 2.5); }   // timing only fits the same cut
         if (c.synced == "") s += 18;
         else
@@ -339,7 +397,7 @@ public static class Lyrics
                 s += Math.Max(0, 0.9 - cover / len) * 80;
             }
         }
-        var lang = Langs.FirstOrDefault(l => meta.Contains(l));
+        var lang = Langs.FirstOrDefault(l => $"{title} {album}".ToLowerInvariant().Contains(l));      // not the channel ("7clouds Hindi")
         if (lang != null)
         {
             var text = c.track + " " + (c.synced != "" ? c.synced : c.plain)[..Math.Min(1500, (c.synced != "" ? c.synced : c.plain).Length)];
@@ -477,6 +535,95 @@ public static class Lyrics
         }
     }
 
+    static readonly Regex NotSung = new(@"[^\p{L}\p{M}\p{N}]+", RegexOptions.Compiled);
+    static string Squash(string s) => NotSung.Replace((s ?? "").ToLowerInvariant(), "");            // \p{M} keeps Tamil vowel signs
+
+    /// <summary>
+    /// Real word timing for line-timed lyrics, borrowed line by line. A word-timed copy that doesn't fit the whole cut
+    /// (another edit, a missing verse) still has the singer's pace inside each line: where it holds exactly the same words,
+    /// that pace (a held "youuu" included) is laid onto our line's own, trusted start time. Lines with no match stay as
+    /// they are and are lit whole: better than guessing words.
+    /// </summary>
+    static void Borrow(List<LyricLine> lines, IEnumerable<List<LyricLine>> sources)
+    {
+        foreach (var src in sources)
+        {
+            var flat = new List<LyricWord>();
+            var endsLine = new HashSet<LyricWord>();
+            foreach (var l in src) if (l.w is { Count: > 0 }) { flat.AddRange(l.w); endsLine.Add(l.w[^1]); }
+            var keys = flat.Select(w => Squash(w.s)).ToList();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var line = lines[i];
+                if (line.w != null || line.t == null) continue;
+                var want = Squash(line.l);
+                if (want.Length < 2) continue;
+                int from = -1, to = 0; double off = double.MaxValue;
+                for (int a = 0; a < flat.Count; a++)
+                {
+                    if (keys[a].Length == 0 || !want.StartsWith(keys[a], StringComparison.Ordinal)) continue;
+                    var got = ""; int b = a;
+                    while (b < flat.Count && got.Length < want.Length && want.StartsWith(got + keys[b], StringComparison.Ordinal)) got += keys[b++];
+                    // a chorus comes round several times: take the singing of it that sits nearest to ours
+                    if (got == want && Math.Abs(flat[a].t - line.t.Value) < Math.Abs(off)) { from = a; to = b; off = flat[a].t - line.t.Value; }
+                }
+                if (from < 0 || Math.Abs(off) > 30) continue;
+                var run = flat.GetRange(from, to - from);
+                var next = lines.Skip(i + 1).FirstOrDefault(x => x.t > line.t)?.t ?? line.t.Value + 12;
+                var length = run[^1].t + run[^1].d - run[0].t;
+                var room = next - line.t.Value + 0.4;
+                if (length <= 0 || length > room * 1.35) continue;                 // sung much slower than ours: another performance
+                var squeeze = Math.Min(1, room / length);
+                var own = line.l.Split(' ', StringSplitOptions.RemoveEmptyEntries);   // keep our spelling when the words pair up one to one
+                bool pairs = own.Length == run.Count && own.Select(Squash).SequenceEqual(run.Select(w => Squash(w.s)));
+                line.w = run.Select((w, k) => new LyricWord
+                {
+                    s = pairs ? own[k] : w.s,
+                    t = Math.Round(line.t.Value + (w.t - run[0].t) * squeeze, 3),
+                    d = Math.Round(w.d * squeeze, 3),
+                    sp = k < run.Count - 1 && (pairs || w.sp || endsLine.Contains(w)),
+                }).ToList();
+                line.e = line.w[^1].t + line.w[^1].d;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The words can't be compared across scripts, but a line that starts at the same instant and has the same number of
+    /// words as one in an English-letters copy is the same line sung: its word times carry over.
+    /// </summary>
+    static void BorrowByPlace(List<LyricLine> lines, IEnumerable<List<LyricLine>> sources)
+    {
+        foreach (var src in sources)
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var line = lines[i];
+                if (line.w != null || line.t == null || Share(line.l, IsTamil) < 0.5) continue;
+                var other = src.Where(x => x.w is { Count: > 0 } && x.t != null && Math.Abs(x.t.Value - line.t.Value) <= 0.7).OrderBy(x => Math.Abs(x.t.Value - line.t.Value)).FirstOrDefault();
+                if (other == null || Share(other.l, IsTamil) > 0) continue;
+                var spoken = new List<(double t, double end)>();
+                bool open = false;
+                foreach (var w in other.w)
+                {
+                    if (open) spoken[^1] = (spoken[^1].t, w.t + w.d); else spoken.Add((w.t, w.t + w.d));
+                    open = !w.sp;
+                }
+                var own = line.l.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (own.Length < 2 || own.Length != spoken.Count) continue;
+                var next = lines.Skip(i + 1).FirstOrDefault(x => x.t > line.t)?.t ?? line.t.Value + 12;
+                if (spoken[^1].end - spoken[0].t > next - line.t.Value + 0.6) continue;
+                line.w = own.Select((s, k) => new LyricWord { s = s, t = Math.Round(line.t.Value + spoken[k].t - spoken[0].t, 3), d = Math.Round(spoken[k].end - spoken[k].t, 3), sp = k < own.Length - 1 }).ToList();
+                line.e = line.w[^1].t + line.w[^1].d;
+            }
+    }
+
+    // What is shown on screen is a tidied title; the search wants the whole headline the player sent.
+    static readonly ConcurrentDictionary<string, (string t, string a)> Raw = new();
+    public static void Remember(string title, string artist, string rawTitle, string rawArtist) =>
+        Raw[$"{title}|{artist}".ToLowerInvariant()] = (rawTitle ?? "", rawArtist ?? "");
+    static (string t, string a) RawOf(string title, string artist) =>
+        Raw.TryGetValue($"{title}|{artist}".ToLowerInvariant(), out var r) && r.t != "" ? r : (title, artist);
+
     // One search per song at a time, shared by the island and the phone; its quick first answer, if it has one.
     static readonly ConcurrentDictionary<string, (Task<LyricResult> full, TaskCompletionSource<LyricResult> early)> Running = new();
 
@@ -487,11 +634,12 @@ public static class Lyrics
     /// </summary>
     public static async Task<LyricResult> Find(string title, string artist, string album, double dur)
     {
-        var key = $"{title}|{artist}".ToLowerInvariant();
+        var (head, channel) = RawOf(title, artist);
+        var key = $"{head}|{channel}".ToLowerInvariant();
         var run = Running.GetOrAdd(key, k =>
         {
             var early = new TaskCompletionSource<LyricResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var full = Task.Run(() => FindBase(title, artist, album, dur, early));
+            var full = Task.Run(() => FindBase(head, channel, album, dur, early));
             full.ContinueWith(t => Running.TryRemove(k, out var gone), TaskScheduler.Default);
             return (full, early);
         });
@@ -533,6 +681,8 @@ public static class Lyrics
         Cand refCut = null; double refCutScore = double.PositiveInfinity;              // best lrclib timing for exactly the cut that's playing
         var all = new List<(Cand c, double s)>();
         var gate = new object();
+        bool upload = Upload(title, artist);
+        double slack = upload ? 8 : 4;                       // a video often ends a few seconds after the song does
         void Consider(List<Cand> cands)
         {
             lock (gate) foreach (var c in cands)
@@ -575,12 +725,29 @@ public static class Lyrics
         await Race(qs.Select(q => FromLrclib(q, album, dur)).Concat(plain.Select(q => FromKugou(q, dur))), 10000);
         if (bestScore > 20 || best?.synced is null or "") await Race(qs.Take(3).Select(FromNetease), 7000);
 
+        // With every result in, the names that turn out to be singers are no longer taken for song names: score again.
+        void Rank()
+        {
+            var people = all.SelectMany(x => Regex.Split(x.c.artist ?? "", @"[,&、/;•·]| and | et ").Select(Flat).Where(n => n.Length > 2).Distinct())
+                .GroupBy(n => n).Where(g => g.Count() >= 3).Select(g => g.Key).ToHashSet();
+            all = all.Select(x => (x.c, s: Score(x.c, title, artist, album, dur, people))).ToList();
+            best = null; bestScore = double.PositiveInfinity; refSynced = null; refScore = double.PositiveInfinity; refCut = null; refCutScore = double.PositiveInfinity;
+            foreach (var (c, s) in all)
+            {
+                if (s < bestScore) { best = c; bestScore = s; }
+                if (c.src != "lrclib" || string.IsNullOrEmpty(c.synced)) continue;
+                if (s < refScore) { refSynced = c.synced; refScore = s; }
+                if (s < 70 && (dur <= 0 || c.dur <= 0 || Math.Abs(c.dur - dur) <= 3) && s < refCutScore) { refCut = c; refCutScore = s; }
+            }
+        }
+        Rank();
+
         // Word-timed lyrics are only used when they are sung at the same moments as the cut that is playing. Kugou sometimes
         // files another edit under the same name (a verse missing, a longer intro), which drifts out of step mid-song; the
         // crowd-synced lrclib copy of this exact length is the yardstick. A constant offset (a video's longer intro) is fixed.
         bool verified = false;
         if (refCut == null && all.Any(x => x.c.krc != null))
-            try { var (_, cs) = await FromLrclib(qs[0], album, dur).WaitAsync(TimeSpan.FromSeconds(4)); Consider(cs); } catch { }
+            try { var (_, cs) = await FromLrclib(qs[0], album, dur).WaitAsync(TimeSpan.FromSeconds(4)); Consider(cs); Rank(); } catch { }
         if (refCut != null)
         {
             var refLines = ParseLrc(refCut.synced);
@@ -599,11 +766,20 @@ public static class Lyrics
             else if (best?.krc != null) best = refCut;               // no word-timed version fits: the line-timed one that does
         }
 
+        // A Tamil song reads in Tamil. Where a Tamil-script copy of this song exists, it is shown instead of one spelled out
+        // in English letters (English words inside Tamil lines are fine).
+        if (best is { instrumental: false } && InEnglishLetters(best.synced != "" ? best.synced : best.plain))
+        {
+            var tamil = all.Where(x => x.s < 70 && x.c.synced != "" && InTamil(x.c.synced) && (dur <= 0 || x.c.dur <= 0 || Math.Abs(x.c.dur - dur) <= slack))
+                .OrderBy(x => x.s).Select(x => x.c).FirstOrDefault();
+            if (tamil != null) { best = tamil; bestScore = Math.Min(bestScore, 60); verified = false; }
+        }
+
         var result = new LyricResult();
         if (best != null && bestScore < 70)
         {
             var synced = LinesOf(best.synced);
-            bool close = verified || dur <= 0 || best.dur <= 0 || Math.Abs(best.dur - dur) <= 4;         // timings only fit the same cut
+            bool close = verified || dur <= 0 || best.dur <= 0 || Math.Abs(best.dur - dur) <= slack;     // timings only fit the same cut
             if (best.instrumental) result.mode = "instrumental";
             else if (best.krc != null && close)
             {
@@ -623,7 +799,14 @@ public static class Lyrics
                 result.lines = text.Split('\n').Select(l => Regex.Replace(l, @"^\[[^\]]*\]", "").Trim()).Where(KeepLine).Select(l => new LyricLine { l = TidyLine(l) }).ToList();
             }
             result.track = best.track; result.artist = best.artist; result.src = best.src;
-            if (result.mode == "synced") result.cdur = verified && dur > 0 ? dur : best.dur;
+            if (result.mode == "synced" && !result.words)
+            {
+                var timedCopies = all.Where(x => x.c.krc != null && x.s < 70).OrderBy(x => x.s).Select(x => x.c.krc).ToList();
+                Borrow(result.lines, timedCopies);
+                BorrowByPlace(result.lines, timedCopies);
+                result.words = result.lines.Any(l => l.w != null);
+            }
+            if (result.mode == "synced") result.cdur = (verified || upload) && dur > 0 ? dur : best.dur;
         }
         if (result.mode == "none" && busy) return new LyricResult { retry = true };      // try again soon, don't remember the miss
         Cache[key] = (result, DateTime.UtcNow);

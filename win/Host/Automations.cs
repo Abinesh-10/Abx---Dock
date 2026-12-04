@@ -30,7 +30,7 @@ public sealed class Automation
 /// </summary>
 public static class Automations
 {
-    static bool? phone, charging, game, phoneLow, pcLow;
+    static bool? phone, charging, game;
     static DateTime phoneGoneAt = DateTime.MinValue;
     static string lastMinute = "";
 

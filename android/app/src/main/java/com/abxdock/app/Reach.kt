@@ -6,8 +6,8 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Finds the way to the paired PC that works right now: the USB cable, any of its Wi-Fi/Ethernet addresses, or its
- * Tailscale address (when both devices are on the same tailnet, that one works from any network: office Wi-Fi, mobile
+ * Finds the way to the paired PC that works right now: the USB cable, any of its Wi-Fi/Ethernet addresses, an address it
+ * has only just been given (found by asking the network), or its Tailscale address (when both devices are on the same tailnet, that one works from any network: office Wi-Fi, mobile
  * data). All are asked at once and only an answer carrying the paired certificate counts, so a stranger at an old
  * address is never taken for the PC.
  */
@@ -18,16 +18,18 @@ object Reach {
      */
     fun find(pc: Pc, timeoutMs: Int = 2500): Pc? {
         val routes = (listOf("127.0.0.1", pc.ip) + pc.addrs).filter { it.isNotBlank() }.distinct()
-        val pool = Executors.newFixedThreadPool(routes.size)
+        val pool = Executors.newFixedThreadPool(routes.size + 1)
         val done = ExecutorCompletionService<Pc?>(pool)
         for (ip in routes) done.submit {
             val local = ip == "127.0.0.1"
             Discovery.hello(ip, pc.http, if (local) 700 else timeoutMs)?.takeIf { it.fp == pc.fp }?.let { if (local) it.copy(usb = true) else it }
         }
+        // Every address above may be stale: routers hand out new ones. So the network is asked too, at the same time.
+        done.submit { Discovery.seek(pc.fp, timeoutMs.toLong()) }
         try {
             var tail: Pc? = null
             var deadline = System.currentTimeMillis() + timeoutMs + 300
-            for (n in routes.indices) {
+            for (n in 0..routes.size) {
                 val left = deadline - System.currentTimeMillis()
                 if (left <= 0) break
                 val got = runCatching { done.poll(left, TimeUnit.MILLISECONDS)?.get() }.getOrNull() ?: continue

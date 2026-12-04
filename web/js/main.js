@@ -2,7 +2,7 @@ import { $, $$, S, prefs, savePrefs, setToken, api, connect, disconnect, key, re
 import { render, saveLayout } from './dock.js';
 import './library.js';
 import './pad.js';
-import './nowplaying.js';
+import { getNow } from './nowplaying.js';
 import './keys.js';
 import { resizeSign } from './sign.js';
 import './tools.js';
@@ -13,13 +13,14 @@ import { startAi } from './ai.js';
 import { startLocal, stopLocal } from './local.js';
 import { loadRoutines } from './routines.js';
 import { enterStandby, bumpIdle, setFace, setClockFont } from './standby.js';
-import { SOFT, STRONG, GRADS, BASS_STYLES, nameOf, gradOf } from './palette.js';
+import { GRADS, BASS_STYLES, gradOf, pickColour, placeOf } from './palette.js';
 import { emitGame, previewGame, fpsState, fpsAllow } from './game.js';
 import './clip.js';
 import './cardui.js';
 import './alarm.js';
 import './reminders.js';
 import './send.js';
+import './near.js';
 import './phonestatus.js';
 import './buds.js';
 
@@ -35,41 +36,61 @@ function applyLook() {
 applyLook();
 
 // ---------- pairing ----------
-const pinIn = $('#pin'), boxes = $$('.pinbox span');
+const slots = $$('#code span');
+let pin = '', pairing = false;
 function drawPin() {
-  const v = pinIn.value.replace(/\D/g, '').slice(0, 6);
-  if (v !== pinIn.value) pinIn.value = v;
-  boxes.forEach((b, i) => {
-    b.textContent = v[i] || '';
-    b.classList.toggle('fill', !!v[i]);
-    b.classList.toggle('cur', i === v.length && document.activeElement === pinIn);
+  slots.forEach((s, i) => {
+    if (pin[i]) s.firstChild.textContent = pin[i];            // a deleted digit keeps its text while it sinks away
+    s.classList.toggle('fill', !!pin[i]);
   });
 }
 async function pair() {
+  pairing = true;
   $('#pairErr').textContent = '';
-  const r = await fetch('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: pinIn.value }) }).catch(() => null);
-  if (!r) { $('#pairErr').textContent = 'Can’t reach the PC. Is the host running?'; return; }
-  if (r.status === 429) { $('#pairErr').textContent = 'Too many tries. Wait a minute.'; return; }
-  if (!r.ok) {
-    $('.pinbox').classList.remove('bad'); void $('.pinbox').offsetWidth; $('.pinbox').classList.add('bad');
-    $('#pairErr').textContent = 'That PIN doesn’t match.';
-    pinIn.value = ''; drawPin();
-    return;
-  }
-  setToken((await r.json()).token);
-  boot();
+  const r = await fetch('/api/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }) }).catch(() => null);
+  const fail = (msg) => {
+    $('#pairErr').textContent = msg;
+    $('#code').classList.add('bad');
+    setTimeout(() => { $('#code').classList.remove('bad'); pin = ''; drawPin(); pairing = false; }, 460);
+  };
+  if (!r) return fail('Can’t reach the PC. Is AbxDock running on it?');
+  if (r.status === 429) return fail('Too many tries. Wait a minute.');
+  if (!r.ok) { buzz(40); return fail('That code doesn’t match.'); }
+  const { token } = await r.json();
+  $('#code').classList.add('ok');
+  buzz(16);
+  setTimeout(() => { pairing = false; setToken(token); boot(); }, 560);
 }
-pinIn.addEventListener('input', () => { $('.pinbox').classList.remove('bad'); drawPin(); if (pinIn.value.length === 6) pair(); });
-pinIn.addEventListener('focus', drawPin);
-pinIn.addEventListener('blur', drawPin);
+function typePin(k) {
+  if (pairing) return;
+  if (k === 'back') pin = pin.slice(0, -1); else if (pin.length < 6) pin += k;
+  $('#pairErr').textContent = '';
+  drawPin();
+  if (pin.length === 6) pair();
+}
+$('#numpad').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { buzz(8); typePin(b.dataset.n); } });
+addEventListener('keydown', (e) => {
+  if ($('#pair').hidden) return;
+  if (/^[0-9]$/.test(e.key)) typePin(e.key); else if (e.key === 'Backspace') typePin('back');
+});
 
 function showPair() {
   window.abxSplash?.off();
   disconnect(); setToken('');
-  $('#app').hidden = true; $('#pair').hidden = false;
-  pinIn.value = ''; drawPin(); pinIn.focus();
+  $('#app').hidden = true; $('#offline').hidden = true; $('#pair').hidden = false;
+  pin = ''; pairing = false; $('#code').classList.remove('ok', 'bad'); drawPin();
+  fetch('/api/hello').then((r) => r.json()).then((j) => { if (j.host) $('#pairHost').textContent = `Open AbxDock on ${j.host}. It shows six digits.`; }).catch(() => {});
 }
 on('unauth', showPair);
+
+// The dock was rearranged on another device: show the same here (not while a finger is moving a tile).
+on('layout', async () => {
+  if (document.querySelector('.ghost') || !$('#drawer').hidden) return;
+  const lay = await api('layout').then((r) => r.json()).catch(() => null);
+  if (!lay || (JSON.stringify(lay.layout) === JSON.stringify(S.layout) && lay.per_page === S.perPage)) return;
+  S.layout = lay.layout; S.perPage = lay.per_page || 8;
+  render();
+});
 
 // ---------- can't reach the PC ----------
 // Inside the app the UI opens even when the PC doesn't answer. Then it says so, and keeps looking on every route
@@ -77,14 +98,21 @@ on('unauth', showPair);
 let offT = 0, booting = false;
 function showOffline() {
   window.abxSplash?.off();
+  const first = $('#offline').hidden;
   $('#app').hidden = true; $('#pair').hidden = true; $('#offline').hidden = false;
-  if (native) { startLocal(); enterStandby(); }            // no PC: the phone still has its own Standby, with its own music
+  // No PC: the phone still has its own Standby, with its own music. Entered once only: if every retry brought it back,
+  // it would cover this screen and "Enter address" could never be pressed.
+  if (native) { startLocal(); if (first) enterStandby(); }
   clearTimeout(offT);
   offT = setTimeout(() => { native?.reroute?.(); boot(); }, 5000);
 }
 window.onRoute = (ok) => { if (ok && !$('#offline').hidden) boot(); };
 $('#offRetry').onclick = () => { buzz(8); clearTimeout(offT); native?.reroute?.(); boot(); };
 $('#offFind').onclick = () => { buzz(8); native?.findPc?.(); };
+if (native?.findPc) {
+  $('#addrRow').hidden = false;
+  $('#pcAddr').onclick = () => { buzz(8); native.findPc(); };
+}
 
 // ---------- boot ----------
 const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
@@ -173,7 +201,9 @@ function show(name) {
     if (me && v.hidden) { v.classList.remove('enter'); void v.offsetWidth; v.classList.add('enter'); }
     v.hidden = !me;
   });
-  $$('#rail [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
+  const tab = name === 'ai' ? 'tools' : name;                        // the assistant is part of Tools
+  $$('#rail [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === tab));
+  document.dispatchEvent(new CustomEvent('abx-view', { detail: name }));
   if (name === 'dock') { render(); loadRoutines(); }
   if (name === 'wins') startWins(); else stopWins();
   if (name === 'screen') startScreen(); else stopScreen();
@@ -181,20 +211,23 @@ function show(name) {
   if (name === 'sign') requestAnimationFrame(resizeSign);
 }
 $('#rail').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) show(b.dataset.view); });
+document.addEventListener('abx-open', (e) => show(e.detail));
+$('#aiBack').onclick = () => show('tools');
 
 // ---------- setup ----------
 const sheet = $('#settings');
 const mark = (seg, val) => $$('button', seg).forEach((b) => b.classList.toggle('on', b.dataset.v === String(val)));
-const SWITCHES = ['natural', 'haptics', 'labels', 'lyrics', 'lyCaps', 'minLyr'];
+const SWITCHES = ['natural', 'haptics', 'labels', 'lyrics', 'lyCaps', 'minLyr', 'lySweepAll'];
 function sync() {
   mark($('#segMode'), prefs.mode); mark($('#segPer'), S.perPage); mark($('#segSb'), prefs.sbIdle); mark($('#segFace'), prefs.sbFace); mark($('#segClock'), prefs.clockFont);
-  mark($('#segGame'), prefs.game); mark($('#segLyMotion'), prefs.lyMotion || 'sweep');
+  mark($('#segGame'), prefs.game); mark($('#segLyMotion'), prefs.lyMotion || 'sweep'); mark($('#segLyLayout'), prefs.lyLayout || 'player');
+  $('#minLyr').closest('.row').hidden = prefs.lyLayout !== 'words';
   for (const k of SWITCHES) $('#' + k).classList.toggle('on', !!prefs[k]);
   for (const k of ['lockAway', 'clipSync']) $('#' + k).classList.toggle('on', !!S.pcPrefs?.[k === 'clipSync' ? 'clipboard' : k]);
   $$('#accents button').forEach((b) => b.classList.toggle('on', b.dataset.a === prefs.accent));
-  $('#colSub').textContent = `Lyrics ${colourName(prefs.lyColor, 'Cover')} · Bass ${BASS_STYLES.find((b) => b[0] === prefs.bassStyle)?.[1] || 'Corners'}`;
+  $('#colSub').textContent = `Lyrics ${colourName(prefs.lyColor, 'Cover')} · Visuals ${BASS_STYLES.find((b) => b[0] === prefs.bassStyle)?.[1] || 'Silk'}`;
 }
-const colourName = (v, auto) => (v === 'auto' || v === 'signal' ? auto : gradOf(v)?.[0] || nameOf(v)?.[0] || 'Custom');
+const colourName = (v, auto) => (v === 'auto' || v === 'signal' ? auto : v === '#ffffff' ? 'White' : gradOf(v)?.[0] || 'Custom');
 Object.entries(ACCENTS).forEach(([a, c]) => {
   const b = document.createElement('button');
   b.dataset.a = a; b.style.background = c; b.setAttribute('aria-label', a);
@@ -209,6 +242,7 @@ seg('#segFace', (v) => setFace(v));
 seg('#segClock', (v) => setClockFont(v));
 seg('#segGame', (v) => { prefs.game = v; savePrefs(); emitGame(); });
 seg('#segLyMotion', (v) => { prefs.lyMotion = v; savePrefs(); });
+seg('#segLyLayout', (v) => { prefs.lyLayout = v; savePrefs(); sync(); });
 for (const k of SWITCHES) {
   $('#' + k).onclick = () => { prefs[k] = !prefs[k]; savePrefs(); sync(); if (k === 'labels') render(); };
 }
@@ -247,62 +281,94 @@ $('#fpsBtn').onclick = async () => {
   toast(ok ? 'Allowed. Sign out of Windows and back in once to finish' : 'Windows didn’t allow it', 4500); syncFps();
 };
 
-// ---------- colours: lyric text and bass line, each with soft and strong tones ----------
+// ---------- colours: the lyric text and the visuals ----------
 const colors = $('#colors');
 let colTab = 'lyric';
-const AUTO_CHIP = { lyric: ['auto', 'Match the song’s cover', 'cover'], bass: ['signal', 'Your Signal colour', 'sig'] };
-function drawColors() {
-  mark($('#colCat'), colTab);
-  $('#bassSwRow').hidden = colTab !== 'bass';
-  $('#bassSw').classList.toggle('on', !!prefs.bass);
-  $('#colors').classList.toggle('bass-off', colTab === 'bass' && !prefs.bass);
-  const key = colTab === 'lyric' ? 'lyColor' : 'bassColor', cur = prefs[key], [autoV, autoLabel, autoCls] = AUTO_CHIP[colTab];
-  const chip = ([name, hex]) => `<button data-c="${hex}" class="${hex === cur ? 'on' : ''}" aria-label="${name}" style="background:${hex}"></button>`;
-  $('#colAutoCap').textContent = colTab === 'lyric' ? 'Automatic' : 'Automatic';
-  $('#colAutoG').innerHTML = `<button data-c="${autoV}" class="${autoCls}${cur === autoV ? ' on' : ''}" aria-label="${autoLabel}"></button><span class="cauto">${autoLabel}</span>`;
-  const lyr = colTab === 'lyric';
-  $('#colStyleCap').hidden = $('#colStyle').hidden = lyr;
-  $('#colGradCap').hidden = $('#colGrad').hidden = !lyr;
-  $('#colGrad').classList.add('gr');
-  $('#colGrad').innerHTML = GRADS.map(([name, [a, b, c]]) => `<button data-c="g:${name}" class="grad${cur === 'g:' + name ? ' on' : ''}" aria-label="${name}" style="background:linear-gradient(120deg,${a},${b},${c})"></button>`).join('');
-  $('#colStyle').innerHTML = BASS_STYLES.map(([id, label]) => `<button data-s="${id}" class="${prefs.bassStyle === id ? 'on' : ''}" aria-label="${label}">${styleIcon(id)}<span>${label}</span></button>`).join('');
-  $('#colStyle').style.setProperty('--sc', prefs.bassColor && prefs.bassColor !== 'signal' ? prefs.bassColor : 'var(--accent)');
-  $('#colSoft').innerHTML = SOFT.map(chip).join('');
-  $('#colStrong').innerHTML = STRONG.map(chip).join('');
-  const hit = nameOf(cur), gr = gradOf(cur);
-  $('#colName').textContent = gr ? `${gr[0]} · gradient` : hit ? `${hit[0]} · ${hit[2]}` : autoLabel;
-  const c = hit ? hit[1] : gr ? gr[1][0] : null;
-  $('#colPrev').classList.toggle('grad', !!gr);
-  if (gr) gr[1].forEach((v, i) => $('#colPrev').style.setProperty('--g' + (i + 1), v));
-  $('#colPrev').dataset.k = colTab;
-  $('#colPrev').style.setProperty('--pc', c || (colTab === 'bass' ? 'var(--accent)' : '#fff'));
-  $('#colPrev').classList.toggle('auto', !c && colTab === 'lyric');
-  $('#colPrev').innerHTML = colTab === 'lyric'
-    ? '<p><span class="lit">Let her go</span> <span class="dim">and you let it</span></p>'
-    : styleIcon(prefs.bassStyle, true);
+const keyOf = () => (colTab === 'lyric' ? 'lyColor' : 'bassColor');
+const MODES = { lyric: [['cover', 'Cover'], ['white', 'White'], ['pick', 'Pick'], ['grad', 'Gradient']], bass: [['cover', 'Cover'], ['pick', 'Pick']] };
+const modeOf = (v) => (v === 'auto' || v === 'signal' ? 'cover' : colTab === 'lyric' && v === '#ffffff' ? 'white' : gradOf(v) ? 'grad' : 'pick');
+function setColour(v) { prefs[keyOf()] = v; savePrefs(); sync(); }
+
+// the sample at the top, and the line under the switch: all that changes while a bar is being dragged
+function preview() {
+  const cur = prefs[keyOf()], mode = modeOf(cur), gr = gradOf(cur), prev = $('#colPrev');
+  const plain = mode === 'pick' || mode === 'white' ? cur : null;
+  prev.dataset.k = colTab;
+  prev.classList.toggle('grad', !!gr);
+  prev.classList.toggle('auto', mode === 'cover' && colTab === 'lyric');
+  if (gr) gr[1].forEach((v, i) => prev.style.setProperty('--g' + (i + 1), v));
+  prev.style.setProperty('--pc', plain || (gr ? gr[1][0] : colTab === 'bass' ? 'var(--accent)' : '#fff'));
+  $('#colStyle').style.setProperty('--sc', plain || 'var(--accent)');
+  $('#colName').textContent = { cover: 'Follows each song’s cover', white: 'Plain white', pick: 'Your colour', grad: gr ? `${gr[0]} gradient` : '' }[mode];
+  $('#colTone').style.setProperty('--h', $('#colHue').value);
 }
-// A tiny drawing of each bass style: the screen as a rounded outline, the light in the style's own place.
+function drawColors() {
+  const lyr = colTab === 'lyric', cur = prefs[keyOf()], mode = modeOf(cur);
+  mark($('#colCat'), colTab);
+  $('#bassSwRow').hidden = lyr;
+  $('#bassSw').classList.toggle('on', !!prefs.bass);
+  $('#colors').classList.toggle('bass-off', !lyr && !prefs.bass);
+  $('#colStyle').hidden = lyr;
+  $('#colStyle').innerHTML = BASS_STYLES.map(([id, label]) => `<button data-s="${id}" class="${prefs.bassStyle === id ? 'on' : ''}" aria-label="${label}">${styleIcon(id)}<span>${label}</span></button>`).join('');
+  $('#quakeOpts').hidden = lyr || prefs.bassStyle !== 'quake';
+  mark($('#quakeLevel'), prefs.quake || 2);
+  $('#quakeBuzz').classList.toggle('on', !!prefs.quakeBuzz);
+  $('#colMode').innerHTML = MODES[colTab].map(([id, label]) => `<button data-m="${id}" class="${mode === id ? 'on' : ''}">${label}</button>`).join('');
+  $('#colPick').hidden = mode !== 'pick';
+  $('#colGrad').hidden = mode !== 'grad';
+  $('#colGrad').innerHTML = GRADS.map(([name, [a, b, c]]) => `<button data-c="g:${name}" class="grad${cur === 'g:' + name ? ' on' : ''}" aria-label="${name}" style="background:linear-gradient(120deg,${a},${b},${c})"></button>`).join('');
+  if (mode === 'pick') {
+    const at = placeOf(colTab, cur);
+    $('#colHue').value = at.h; $('#colTone').value = Math.round(at.t * 100);
+    fromCover();
+  }
+  $('#colPrev').innerHTML = lyr ? '<p><span class="lit">Let her go</span> <span class="dim">and you let it</span></p>' : styleIcon(prefs.bassStyle, true);
+  preview();
+}
+// the colours of the song playing now, ready to tap
+async function fromCover() {
+  const box = $('#colFrom'), url = getNow().artUrl;
+  box.hidden = true;
+  if (!url || !window.LyricCard) return;
+  const found = (await window.LyricCard.swatches(url)).map((c) => +c.match(/[\d.]+/)[0]).slice(0, 5);
+  const t = $('#colTone').value / 100, own = colTab;
+  box.innerHTML = `<span>From this song</span>${found.map((h) => `<button data-h="${h}" style="background:${pickColour(own, h, t)}" aria-label="Colour from the cover"></button>`).join('')}`;
+  box.hidden = !found.length;
+}
+const fromBars = () => { setColour(pickColour(colTab, +$('#colHue').value, $('#colTone').value / 100)); preview(); };
+$('#colHue').oninput = fromBars;
+$('#colTone').oninput = fromBars;
+// A tiny drawing of each style: where its light sits on the screen.
 function styleIcon(id, big) {
   const w = big ? 220 : 64, h = big ? 110 : 40, sw = big ? 3.2 : 2.4, r = big ? 14 : 8, i = big ? 12 : 4;
-  const arms = `<path d="M${i} ${h * .42}V${i + r}a${r} ${r} 0 0 1 ${r}-${r}h${w * .2}"/><path d="M${w - i} ${h * .42}V${i + r}a${r} ${r} 0 0 0-${r}-${r}h-${w * .2}"/><path d="M${i} ${h * .58}V${h - i - r}a${r} ${r} 0 0 0 ${r} ${r}h${w * .2}"/><path d="M${w - i} ${h * .58}V${h - i - r}a${r} ${r} 0 0 1-${r} ${r}h-${w * .2}"/>`;
   const wave = (y0, amp, op) => `<path d="M${i} ${y0} C${w * .2} ${y0 - amp} ${w * .3} ${y0 - amp} ${w * .5} ${y0} S${w * .8} ${y0 + amp} ${w - i} ${y0}" opacity="${op}"/>`;
+  const dot = (x2, y2, r2, op = 1) => `<circle cx="${w * x2}" cy="${h * y2}" r="${sw * r2}" fill="currentColor" stroke="none" opacity="${op}"/>`;
   const body = {
-    corners: arms,
-    halo: `<rect x="${i}" y="${i}" width="${w - 2 * i}" height="${h - 2 * i}" rx="${r + 4}" stroke-width="${sw * 1.25}"/><rect x="${i - sw * 1.6}" y="${i - sw * 1.6}" width="${w - 2 * i + sw * 3.2}" height="${h - 2 * i + sw * 3.2}" rx="${r + 6}" opacity=".25"/>`,
-    waves: wave(h - i - h * .08, h * .1, 1) + wave(h - i - h * .22, h * .09, .5) + wave(h - i - h * .36, h * .08, .25),
-    aurora: `<circle cx="${w * .22}" cy="${h - i}" r="${h * .3}" fill="currentColor" stroke="none" opacity=".32"/><circle cx="${w * .5}" cy="${h - i + 2}" r="${h * .36}" fill="currentColor" stroke="none" opacity=".42"/><circle cx="${w * .78}" cy="${h - i}" r="${h * .3}" fill="currentColor" stroke="none" opacity=".32"/>`,
-  }[id] || arms;
+    silk: wave(h * .7, h * .2, 1) + wave(h * .7, -h * .16, .55) + wave(h * .7, h * .08, .3),
+    pulse: `<rect x="${w * .36}" y="${h * .28}" width="${w * .28}" height="${h * .44}" rx="${r * .6}" fill="currentColor" stroke="none"/><rect x="${w * .27}" y="${h * .16}" width="${w * .46}" height="${h * .68}" rx="${r * 1.6}" opacity=".55"/><rect x="${w * .17}" y="${i}" width="${w * .66}" height="${h - 2 * i}" rx="${r * 2.6}" opacity=".22"/>`,
+    embers: dot(.18, .82, 1.3) + dot(.31, .58, .8, .7) + dot(.44, .86, 1.7) + dot(.52, .4, .7, .45) + dot(.63, .7, 1.1, .85) + dot(.72, .26, .6, .3) + dot(.82, .84, 1.4) + dot(.38, .2, .55, .3),
+    quake: `<path d="M${i} ${h * .5}H${w * .27}L${w * .34} ${h * .26}L${w * .43} ${h * .82}L${w * .52} ${h * .12}L${w * .6} ${h * .72}L${w * .68} ${h * .5}H${w - i}"/><path d="M${w * .16} ${h * .18}Q${w * .08} ${h * .5} ${w * .16} ${h * .82}M${w * .84} ${h * .18}Q${w * .92} ${h * .5} ${w * .84} ${h * .82}" opacity=".45"/>`,
+  }[id] || '';
   return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round">${body}</g></svg>`;
 }
+$('#quakeLevel').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { prefs.quake = +b.dataset.v; savePrefs(); drawColors(); buzz(10); } });
+$('#quakeBuzz').onclick = () => { prefs.quakeBuzz = !prefs.quakeBuzz; savePrefs(); drawColors(); buzz(40); };
 $('#bassSw').onclick = () => { prefs.bass = !prefs.bass; savePrefs(); sync(); drawColors(); buzz(8); };
 $$('#colCat button').forEach((b) => { b.onclick = () => { colTab = b.dataset.v; drawColors(); buzz(6); }; });
 colors.addEventListener('click', (e) => {
-  const st = e.target.closest('button[data-s]');
-  if (st) { prefs.bassStyle = st.dataset.s; savePrefs(); drawColors(); sync(); buzz(8); return; }
-  const b = e.target.closest('button[data-c]');
-  if (!b) return;
-  prefs[colTab === 'lyric' ? 'lyColor' : 'bassColor'] = b.dataset.c;
-  savePrefs(); drawColors(); sync(); buzz(8);
+  const st = e.target.closest('button[data-s]'), md = e.target.closest('button[data-m]'), c = e.target.closest('button[data-c]'), from = e.target.closest('button[data-h]');
+  if (e.target.closest('#quakeOpts')) return;                       // it handles its own buttons
+  if (st) { prefs.bassStyle = st.dataset.s; savePrefs(); sync(); drawColors(); buzz(8); return; }
+  else if (c) setColour(c.dataset.c);
+  else if (from) { $('#colHue').value = from.dataset.h; setColour(pickColour(colTab, +from.dataset.h, $('#colTone').value / 100)); }
+  else if (md) {
+    const m = md.dataset.m;
+    if (m === 'cover') setColour(colTab === 'lyric' ? 'auto' : 'signal');
+    else if (m === 'white') setColour('#ffffff');
+    else if (m === 'grad') setColour(gradOf(prefs[keyOf()]) ? prefs[keyOf()] : `g:${GRADS[0][0]}`);
+    else if (modeOf(prefs[keyOf()]) !== 'pick') setColour(pickColour(colTab, 215, 0.45));
+  } else return;
+  drawColors(); buzz(8);
 });
 $('#colBtn').onclick = () => { drawColors(); colors.hidden = false; };
 $('#colClose').onclick = () => { colors.hidden = true; };

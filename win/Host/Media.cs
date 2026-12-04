@@ -17,9 +17,20 @@ public static class Media
 {
     static GlobalSystemMediaTransportControlsSessionManager manager;
     public static NowPlaying Current { get; private set; } = new(false);
+    static DateTime sampledAt;
+    /// <summary>
+    /// <see cref="Current"/> with the position moved on to this instant. Whoever joins between two looks (a phone opening
+    /// the dock) must not get a position up to a second old: the lyrics would run that far behind until the next resync.
+    /// </summary>
+    public static NowPlaying Live => Current is { active: true, playing: true } c
+        ? c with { pos = c.dur > 0 ? Math.Min(c.dur, c.pos + (DateTime.UtcNow - sampledAt).TotalSeconds) : c.pos + (DateTime.UtcNow - sampledAt).TotalSeconds }
+        : Current;
     public static byte[] Art { get; private set; }
     public static string ArtType { get; private set; } = "image/jpeg";
     static string artKey = "", sig = "";
+    static DateTime thumbAt;
+    static string thumbId = "";
+    static byte[] thumb; static string thumbType = "image/jpeg";     // the cover as Windows hands it out
     static double lastPos; static DateTime lastAt; static bool lastPlaying; static int jump;
     public static event Action<NowPlaying> Changed;      // fires on any change, and every ~5 s while playing to resync clocks
 
@@ -27,21 +38,42 @@ public static class Media
     sealed record PhoneTrack(bool active, string title, string artist, string album, string app, bool playing, double pos, double dur, DateTime at, string artKey);
     static PhoneTrack phone;
     static byte[] phoneArt; static string phoneArtType = "image/jpeg";
+    // what each device is playing; the one shown (and controlled) is picked from these
+    sealed class Heard { public PhoneTrack track; public byte[] art; public string type = "image/jpeg"; }
+    static readonly System.Collections.Generic.Dictionary<string, Heard> devices = new();
+    /// <summary>The device whose song is shown when <see cref="Source"/> is "phone".</summary>
+    public static string PhoneDevice { get; private set; } = "";
     /// <summary>"pc" or "phone": where the song now shown is actually playing (controls go there).</summary>
     public static string Source { get; private set; } = "pc";
 
-    public static void FromPhone(System.Text.Json.JsonElement b)
+    public static void FromPhone(string dev, System.Text.Json.JsonElement b)
+    {
+        lock (devices)
+        {
+            if (!devices.TryGetValue(dev, out var d)) devices[dev] = d = new Heard();
+            Take(d, b);
+            var main = DeviceBook.Active?.name;
+            // a device that is playing, then the one in use, then the one already shown
+            var best = devices.Where(x => x.Value.track != null && DateTime.UtcNow - x.Value.track.at < TimeSpan.FromSeconds(25))
+                .OrderByDescending(x => x.Value.track.playing).ThenByDescending(x => x.Key == main).ThenByDescending(x => x.Key == PhoneDevice).FirstOrDefault();
+            phone = best.Value?.track;
+            if (best.Value != null) { PhoneDevice = best.Key; phoneArt = best.Value.art; phoneArtType = best.Value.type; }
+        }
+    }
+
+    static void Take(Heard d, System.Text.Json.JsonElement b)
     {
         string S(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() ?? "" : "";
         double D(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.Number ? v.GetDouble() : 0;
         bool Flag(string k) => b.TryGetProperty(k, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True;
-        if (!Flag("active")) { phone = null; return; }
+        if (!Flag("active")) { d.track = null; return; }
         var artKey = S("artKey");
         var art = S("art");
-        if (art.Length > 0 && art.Length < 600_000) { try { phoneArt = Convert.FromBase64String(art); phoneArtType = phoneArt.Length > 0 && phoneArt[0] == 0x89 ? "image/png" : "image/jpeg"; } catch { } }
-        else if (artKey == "") phoneArt = null;
+        if (art.Length > 0 && art.Length < 600_000) { try { d.art = Convert.FromBase64String(art); d.type = d.art.Length > 0 && d.art[0] == 0x89 ? "image/png" : "image/jpeg"; } catch { } }
+        else if (artKey == "") d.art = null;
         var (title, artist) = Tidy(S("title"), S("artist"));
-        phone = new PhoneTrack(true, title, artist, S("album"), S("app"), Flag("playing"), D("pos"), D("dur"), DateTime.UtcNow, artKey);
+        Lyrics.Remember(title, artist, S("title"), S("artist"));
+        d.track = new PhoneTrack(true, title, artist, S("album"), S("app"), Flag("playing"), D("pos"), D("dur"), DateTime.UtcNow, artKey);
     }
 
     static bool PhoneIsTheSource(NowPlaying pc) =>
@@ -103,7 +135,14 @@ public static class Media
         var parts = Dash.Split(title);
         if (parts.Length > 1)
         {
-            var kept = parts.Where((x, i) => i == 0 || !Noise.IsMatch(x)).ToList();
+            // "Naa Ready Song Video" loses its upload words and stays; "Remastered 2011" or "Live" goes altogether
+            string Keep(string x)
+            {
+                if (!Noise.IsMatch(x)) return x;
+                var s = Titles.StripJunk(x);
+                return s != x.Trim() && s.Length > 1 && !Noise.IsMatch(s) && !Regex.IsMatch(s, @"^\d+$") ? s : "";
+            }
+            var kept = parts.Select((x, i) => i == 0 ? x : Keep(x)).Where(x => x != "").ToList();
             title = string.Join(" - ", kept);
             parts = kept.ToArray();
         }
@@ -116,7 +155,25 @@ public static class Media
             { artist = left.Length >= artist.Length ? left : artist; title = right; }
         }
         title = Regex.Replace(title, @"\s{2,}", " ").Trim(' ', '-', '–', '—');
+        if (Titles.StripJunk(title) is { Length: > 1 } clean) title = clean;
         return (TitleCase(title), TitleCase(artist));
+    }
+
+    // The last few covers by name. A screen asks for the one it was told about, which may no longer be the newest; handing
+    // it the newest instead would be remembered under the wrong name for a day.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (byte[] data, string type)> Covers = new();
+    static readonly System.Collections.Concurrent.ConcurrentQueue<string> CoverOrder = new();
+    static void Keep(string name, byte[] data, string type)
+    {
+        if (!Covers.TryAdd(name, (data, type))) return;
+        CoverOrder.Enqueue(name);
+        while (CoverOrder.Count > 8 && CoverOrder.TryDequeue(out var old)) Covers.TryRemove(old, out _);
+    }
+    public static bool CoverNamed(string name, out byte[] data, out string type)
+    {
+        var found = Covers.TryGetValue(name ?? "", out var c);
+        (data, type) = found ? c : (Art, ArtType);
+        return found;
     }
 
     static async Task Poll()
@@ -130,7 +187,9 @@ public static class Media
             var pb = s.GetPlaybackInfo();
             var tl = s.GetTimelineProperties();
             var key = $"{p.Title}|{p.Artist}|{p.AlbumTitle}|{s.SourceAppUserModelId}";
-            if (p.Thumbnail != null && key != artKey)
+            // Windows announces a song's title before its picture, sometimes by many seconds, and until then hands out the
+            // last song's. So the picture is not read once: it is looked at again for as long as the song plays.
+            if (p.Thumbnail != null && (key != artKey || DateTime.UtcNow - thumbAt > TimeSpan.FromSeconds(2)))
             {
                 try
                 {
@@ -139,8 +198,14 @@ public static class Media
                     await r.LoadAsync((uint)st.Size);
                     var buf = new byte[st.Size];
                     r.ReadBytes(buf);
-                    Art = buf; ArtType = buf.Length > 0 && buf[0] == 0x89 ? "image/png" : "image/jpeg";
-                    artKey = key;
+                    thumbAt = DateTime.UtcNow;
+                    if (key != artKey || thumb == null || !buf.AsSpan().SequenceEqual(thumb))
+                    {
+                        thumb = buf; thumbType = buf.Length > 0 && buf[0] == 0x89 ? "image/png" : "image/jpeg";
+                        thumbId = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(buf))[..12];
+                        Art = thumb; ArtType = thumbType;
+                        artKey = key;
+                    }
                 }
                 catch { }
             }
@@ -154,9 +219,20 @@ public static class Media
             if (lastAt != default && playing == lastPlaying && Math.Abs(pos - (lastPos + (playing ? (now - lastAt).TotalSeconds : 0))) > 1.0) jump++;
             lastPos = pos; lastAt = now; lastPlaying = playing;
             var (title, artist) = Tidy(p.Title ?? "", p.Artist ?? "");
+            Lyrics.Remember(title, artist, p.Title, p.Artist);
+            // Windows' small cover shows at once; a sharp copy of the same picture takes its place when one is found.
+            var cover = "";
+            if (p.Thumbnail != null && artKey == key)
+            {
+                var picture = $"{key}|{thumbId}";                            // named by its content: a new picture, a new address
+                HdArt.Request(picture, title, artist, thumb);
+                var hd = HdArt.Get(picture);
+                Art = hd ?? thumb; ArtType = hd != null ? "image/jpeg" : thumbType;
+                cover = Apps.Fnv(hd != null ? picture + "|hd" : picture);
+                Keep(cover, Art, ArtType);
+            }
             n = new(true, title, artist, p.AlbumTitle ?? "", AppLabel(s.SourceAppUserModelId ?? ""),
-                pb.PlaybackStatus.ToString(), playing, Math.Max(0, pos), Math.Max(0, dur),
-                p.Thumbnail != null && artKey == key ? Apps.Fnv(key) : "");
+                pb.PlaybackStatus.ToString(), playing, Math.Max(0, pos), Math.Max(0, dur), cover);
         }
         Source = "pc";
         if (PhoneIsTheSource(n))
@@ -165,7 +241,7 @@ public static class Media
             double ppos = ph.pos + (ph.playing ? (DateTime.UtcNow - ph.at).TotalSeconds : 0);
             if (ph.dur > 0) ppos = Math.Min(ppos, ph.dur);
             var pkey = $"phone|{ph.title}|{ph.artist}|{ph.album}|{ph.artKey}";
-            if (phoneArt != null) { Art = phoneArt; ArtType = phoneArtType; artKey = pkey; }
+            if (phoneArt != null) { Art = phoneArt; ArtType = phoneArtType; artKey = pkey; Keep(Apps.Fnv(pkey), Art, ArtType); }
             var nowPos = Math.Max(0, ppos);
             if (lastAt != default && ph.playing == lastPlaying && Math.Abs(nowPos - (lastPos + (ph.playing ? (DateTime.UtcNow - lastAt).TotalSeconds : 0))) > 1.0) jump++;
             lastPos = nowPos; lastAt = DateTime.UtcNow; lastPlaying = ph.playing;
@@ -173,6 +249,7 @@ public static class Media
             Source = "phone";
         }
         Current = n;
+        sampledAt = DateTime.UtcNow;
         var newSig = $"{n.active}|{n.title}|{n.artist}|{n.album}|{n.app}|{n.status}|{n.dur}|{n.art}|{Math.Round(n.pos / 5)}|{jump}";
         if (newSig != sig) { sig = newSig; Changed?.Invoke(n); }
     }
@@ -194,12 +271,12 @@ public static class Media
     }
 
     // ---- control from the Island ----
-    public static async Task Toggle() { if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "toggle" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TryTogglePlayPauseAsync(); }
-    public static async Task Next() { if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "next" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipNextAsync(); }
-    public static async Task Prev() { if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "prev" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipPreviousAsync(); }
+    public static async Task Toggle() { if (Source == "phone") { PhoneHub.BroadcastTo(PhoneDevice, new { a = "media", cmd = "toggle" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TryTogglePlayPauseAsync(); }
+    public static async Task Next() { if (Source == "phone") { PhoneHub.BroadcastTo(PhoneDevice, new { a = "media", cmd = "next" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipNextAsync(); }
+    public static async Task Prev() { if (Source == "phone") { PhoneHub.BroadcastTo(PhoneDevice, new { a = "media", cmd = "prev" }); return; } var s = manager?.GetCurrentSession(); if (s != null) await s.TrySkipPreviousAsync(); }
     public static async Task Seek(double seconds)
     {
-        if (Source == "phone") { PhoneHub.Broadcast(new { a = "media", cmd = "seek", v = seconds }); return; }
+        if (Source == "phone") { PhoneHub.BroadcastTo(PhoneDevice, new { a = "media", cmd = "seek", v = seconds }); return; }
         var s = manager?.GetCurrentSession();
         if (s != null) await s.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(Math.Max(0, seconds)).Ticks);
     }

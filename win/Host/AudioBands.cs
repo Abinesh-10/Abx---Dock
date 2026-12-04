@@ -6,12 +6,17 @@ namespace AbxDock.Host;
 
 /// <summary>
 /// Listens to what the PC is playing (WASAPI loopback on the default speakers) and reports how strong the bass is, about
-/// 60 times a second. Only a low-passed level leaves this class: the audio itself is never stored or sent anywhere.
+/// 60 times a second, with 24 loudness levels from low to high. Only these levels leave this class: the audio itself is
+/// never stored or sent anywhere.
 /// It runs only while something (the phone's lyric screen) is subscribed.
 /// </summary>
 public static class AudioBands
 {
-    public static event Action<float, float> Frame;              // (bass 0..1, kick 0..1)
+    public static event Action<float, float, byte[]> Frame;      // (bass 0..1, kick 0..1, 24 bands low to high, 0..99)
+    /// <summary>True while what is playing is fast and led by its bass: the only time the Quake visual shakes.</summary>
+    public static bool Heavy { get; private set; }
+    static bool wasHeavy;
+    static long saidAt;
     static Thread worker;
     static volatile bool run;
     static int users;
@@ -65,6 +70,8 @@ public static class AudioBands
         float y1 = 0, y2 = 0, y3 = 0, y4 = 0, env = 0.05f, slow = 0, prev = 0;
         double acc = 0; int n = 0, hop = Math.Max(1, sr / 60);
         long lastCheck = Environment.TickCount64;
+        var spectrum = new Spectrum(sr);
+        var groove = new Groove(sr);
 
         while (run)
         {
@@ -87,6 +94,8 @@ public static class AudioBands
                         }
                         x /= ch;
                     }
+                    spectrum.Add(x);
+                    groove.Add(x);
                     y1 += a * (x - y1); y2 += a * (y1 - y2); y3 += a * (y2 - y3); y4 += a * (y3 - y4);
                     acc += y4 * y4;
                     if (++n >= hop)
@@ -100,7 +109,8 @@ public static class AudioBands
                         slow += (b - slow) * 0.05f;
                         float kick = Math.Clamp((b - Math.Max(prev, slow)) * 3.0f, 0, 1);   // sudden rise = a hit
                         prev = b;
-                        Frame?.Invoke(b, kick);
+                        Judge(groove);
+                        Frame?.Invoke(b, kick, spectrum.Read());
                     }
                 }
                 cap.ReleaseBuffer(got);
@@ -114,7 +124,86 @@ public static class AudioBands
         }
         try { client.Stop(); } catch { }
         Marshal.FreeCoTaskMem(fmt);
-        Frame?.Invoke(0, 0);
+        Heavy = false;
+        Frame?.Invoke(0, 0, new byte[Spectrum.Bands]);
+    }
+
+    // noted in the log now and then, so the thresholds can be tuned against songs that were really played
+    static void Judge(Groove g)
+    {
+        Heavy = g.Heavy;
+        var t = Environment.TickCount64;
+        if (g.Share == 0 || (Heavy == wasHeavy && t - saidAt < 20_000)) return;
+        wasHeavy = Heavy; saidAt = t;
+        Server.Diag(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"quake: {(Heavy ? "shaking" : "calm")}, bass share {g.Share:0.00}, kicks {g.Rate:0.0}/s, \"{Media.Current.title}\""));
+    }
+
+    /// <summary>The last 2048 samples as 24 loudness levels, spaced the way we hear pitch.</summary>
+    sealed class Spectrum
+    {
+        public const int Bands = 24, N = 2048;
+        readonly float[] ring = new float[N], re = new float[N], im = new float[N], window = new float[N];
+        readonly int[] edge = new int[Bands + 1];
+        int at;
+        float loudest = -30;                                          // follows the song, so quiet ones still move
+
+        public Spectrum(int sampleRate)
+        {
+            for (int i = 0; i < N; i++) window[i] = 0.5f - 0.5f * (float)Math.Cos(2 * Math.PI * i / (N - 1));
+            for (int b = 0; b <= Bands; b++)
+                edge[b] = Math.Clamp((int)(45 * Math.Pow(11000.0 / 45, (double)b / Bands) * N / sampleRate), 1, N / 2 - 1);
+        }
+
+        public void Add(float x) { ring[at] = x; at = (at + 1) % N; }
+
+        public byte[] Read()
+        {
+            for (int i = 0; i < N; i++) { re[i] = ring[(at + i) % N] * window[i]; im[i] = 0; }
+            Fft(re, im);
+            var db = new float[Bands];
+            float top = -120;
+            for (int b = 0; b < Bands; b++)
+            {
+                float power = 0;
+                for (int i = edge[b]; i <= Math.Max(edge[b], edge[b + 1] - 1); i++) power = Math.Max(power, re[i] * re[i] + im[i] * im[i]);
+                // music has far less energy up high: lift it a little per step so the whole row can dance
+                db[b] = 10 * (float)Math.Log10(power / (N * N / 16f) + 1e-12f) + b * 0.9f;
+                top = Math.Max(top, db[b]);
+            }
+            loudest = Math.Max(Math.Max(top, loudest - 0.08f), -42);
+            var levels = new byte[Bands];
+            for (int b = 0; b < Bands; b++) levels[b] = (byte)(99 * Math.Clamp((db[b] - (loudest - 34)) / 34, 0, 1));
+            return levels;
+        }
+
+        static void Fft(float[] re, float[] im)
+        {
+            for (int i = 1, j = 0; i < N; i++)
+            {
+                int bit = N >> 1;
+                for (; (j & bit) != 0; bit >>= 1) j ^= bit;
+                j ^= bit;
+                if (i < j) { (re[i], re[j]) = (re[j], re[i]); (im[i], im[j]) = (im[j], im[i]); }
+            }
+            for (int len = 2; len <= N; len <<= 1)
+            {
+                double step = -2 * Math.PI / len;
+                float wr = (float)Math.Cos(step), wi = (float)Math.Sin(step);
+                for (int i = 0; i < N; i += len)
+                {
+                    float cr = 1, ci = 0;
+                    for (int k = 0; k < len / 2; k++)
+                    {
+                        int u = i + k, v = u + len / 2;
+                        float tr = re[v] * cr - im[v] * ci, ti = re[v] * ci + im[v] * cr;
+                        re[v] = re[u] - tr; im[v] = im[u] - ti;
+                        re[u] += tr; im[u] += ti;
+                        (cr, ci) = (cr * wr - ci * wi, cr * wi + ci * wr);
+                    }
+                }
+            }
+        }
     }
 
     [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
