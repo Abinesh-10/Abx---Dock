@@ -30,7 +30,7 @@ public static partial class Server
     {
         if (!NearIds.TryGetValue(id, out var ws) || !Clients.TryGetValue(ws, out var gate)) return;
         var name = Names.TryGetValue(ws, out var n) && n != "" ? n : "Phone";
-        Diag($"near: {name} brought close");
+        Diag($"near: {name} brought close ({Near.Last} dBm, close is {Near.Threshold})");
         _ = SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "near", pc = Host }));
         Dropped?.Invoke(name);
     }

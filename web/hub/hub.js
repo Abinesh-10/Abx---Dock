@@ -469,7 +469,7 @@ async function action(a, el) {
     else if (a === 'tpl') { const t = S.auto.templates[+el.dataset.i]; view.auto = { when: t.when, whenValue: t.whenValue, days: t.days, act: t.act, actValue: t.actValue, name: t.name }; paint(true); }
     else if (a === 'find') { await api('hub/find', { a: 'ring', dev: el.dataset.dev }); toast('Ringing your phone. Open AbxDock or tap Stop on it to silence', 4000); }
     else if (a === 'callme') { await api('hub/callme', { dev: el.dataset.dev }); toast('Calling your phone…'); }
-    else if (a === 'near-cal') { S.near = { ...S.near, msg: 'Hold the phone against the PC, right where you will tap it, for five seconds…' }; paint(true); S.near = await api('hub/near', { a: 'calibrate' }); paint(true); }
+    else if (a === 'near-cal') { S.near = { ...S.near, msg: 'Hold the phone against the PC, right where you will tap it, for eight seconds…' }; paint(true); S.near = await api('hub/near', { a: 'calibrate' }); paint(true); }
     else if (a === 'near-try') { await api('hub/near', { a: 'try' }); }
     else if (a === 'add-for') { view.addFor = el.dataset.v; paint(true); }
     else if (a === 'main') { await api('hub/main', { dev: el.dataset.dev }); toast(el.dataset.dev ? 'The PC now follows this device' : 'The PC chooses by itself again'); await refresh(true); }

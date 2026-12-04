@@ -20,6 +20,8 @@ public static class Near
 
     // Only distance counts, never a timer: a phone fires once as it arrives close, and can fire again only after it has
     // been seen clearly away. "Close" is judged on the middle of its last few readings, so one stray strong one does nothing.
+    // The PC catches only a hello or two a second (its Bluetooth radio is shared with earbud audio), in bursts, so the
+    // readings of the last three seconds are used, and two are enough.
     sealed class State { public readonly Queue<(long at, int rssi)> Recent = new(); public bool Armed; }
     const int Floor = -50;        // "close" can never mean weaker than this: at arm’s length a phone reads about -55 to -70
     const int Away = 10;          // this many dB under "close" counts as taken away
@@ -43,6 +45,7 @@ public static class Near
                 if (on && watcher == null)
                 {
                     var w = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Passive };
+                    w.SignalStrengthFilter.SamplingInterval = TimeSpan.Zero;      // every hello it catches, not one now and then
                     w.AdvertisementFilter.Advertisement.ManufacturerData.Add(new BluetoothLEManufacturerData { CompanyId = Company });
                     w.Received += (_, e) => Received(e);
                     w.Stopped += (_, e) => { if (e.Error != Windows.Devices.Bluetooth.BluetoothError.Success) { Status = "no-bluetooth"; lock (Gate) watcher = null; } };
@@ -74,10 +77,10 @@ public static class Near
             if (!Phones.TryGetValue(id, out var p)) Phones[id] = p = new State();
             calibrating?.Add(rssi);
             p.Recent.Enqueue((now, rssi));
-            while (p.Recent.Count > 7 || now - p.Recent.Peek().at > 1500) p.Recent.Dequeue();   // the last moment only
-            if (p.Recent.Count < 4) return;
+            while (p.Recent.Count > 9 || now - p.Recent.Peek().at > 3000) p.Recent.Dequeue();   // the last moment only
+            if (p.Recent.Count < 2) return;
             var sorted = p.Recent.Select(r => r.rssi).OrderBy(x => x).ToList();
-            var level = sorted[sorted.Count / 2];
+            var level = sorted[(sorted.Count - 1) / 2];                  // the middle one, or the weaker of two
             Last = level;
             if (level < Threshold - Away) p.Armed = true;               // clearly away: the next arrival counts
             else if (p.Armed && level >= Threshold) { p.Armed = false; hit = id; }
@@ -85,14 +88,15 @@ public static class Near
         if (hit != null && calibrating == null) Close?.Invoke(hit);
     }
 
-    /// <summary>Hold the phone where you will tap it: five seconds of readings set what "close" means on this PC.</summary>
+    /// <summary>Hold the phone where you will tap it: eight seconds of readings set what "close" means on this PC.</summary>
     public static async Task<string> Calibrate()
     {
         lock (Gate) { if (watcher == null) return "Turn on “Bring it close” on the phone and keep AbxDock open, then try again"; calibrating = new List<int>(); }
-        await Task.Delay(5000);
+        await Task.Delay(8000);
         List<int> got;
         lock (Gate) { got = calibrating; calibrating = null; }
-        if (got == null || got.Count < 5) return "Couldn’t hear the phone. Check Bluetooth is on, and AbxDock is open on it";
+        Server.Diag($"near: calibrating heard {got?.Count ?? 0} hellos");
+        if (got == null || got.Count < 3) return "Couldn’t hear the phone. Keep AbxDock open on it with Bluetooth on, and try again";
         var sorted = got.OrderBy(x => x).ToList();
         var typical = sorted[sorted.Count / 2];
         if (typical < Floor - 2) return $"That reads like arm’s length ({typical} dBm). Hold the phone right against the PC, then calibrate again";
