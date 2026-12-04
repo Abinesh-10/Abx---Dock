@@ -10,6 +10,7 @@ const MIN = 60e3;
 
 // ------------------------------------------------------------------ icons: one family, drawn here (24 px grid, 1.7 stroke)
 const PATHS = {
+  info: '<path d="M12 11v7M12 6.5v.2"/>',
   devices: '<rect x="2.5" y="4" width="14" height="10" rx="2"/><path d="M6.5 18h6M9.5 14v4"/><rect x="18" y="8.5" width="3.5" height="9" rx="1"/>',
   clipboard: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.5M8.5 11h7M8.5 15h5"/>',
   files: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>',
@@ -67,7 +68,7 @@ const ROUTE = { wifi: 'Wi-Fi', tailscale: 'Tailscale', usb: 'USB cable' };
 
 // ------------------------------------------------------------------ state
 const S = { health: null, st: null, clip: [], files: [], todos: [], phone: null, conn: null, ai: null, cals: [], auto: null, wol: null, fail: 0 };
-const view = { dd: '', rename: '', pair: { open: false, addr: '', code: '', connect: '', msg: '' }, auto: { when: 'phone-in', whenValue: '', days: 'daily', act: 'notify', actValue: '', name: '' }, clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
+const view = { dd: '', rename: '', pair: { open: false, addr: '', code: '', connect: '', msg: '' }, auto: { when: 'phone-in', whenValue: '', days: 'daily', act: 'notify', actValue: '', name: '' }, addFor: 'phone', clipQ: '', clipF: 'all', clipSel: '', phoneQ: '', day: 'Today', clearArmed: 0 };
 
 // ------------------------------------------------------------------ pages
 const pg = $('#pg');
@@ -156,21 +157,23 @@ function renderDevices() {
   const pcCard = `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4bb')}</div><div class="dev-n"><b>${esc(pc.name)}</b><span>This PC</span></div><span class="chip ok"><i></i>Online</span></div>
     <div class="dev-chips"><span class="chip">AbxDock ${esc(st.version)}</span>${st.game ? `<span class="chip warn"><i></i>Gaming: ${esc(st.game)}</span>` : ''}</div>
     ${pc.present ? meter(pc.level, pc.plugged) : '<div class="meter"><div class="m"><b>Plugged in</b><span>No battery</span></div></div>'}
-    ${buds('pc')}</article>`;
+    ${buds('pc')}
+    <div class="dev-acts"><button class="btn sm" data-act="downloads">${ic('folder')}Received</button><button class="btn sm" data-act="captures">${ic('open')}Captures</button></div></article>`;
 
   const phoneCard = (name, sub, p, first) => {
-    const dev = p?.dev || '', bat = p ? p.battery : st.battery, online = p ? p.online : true;
+    const dev = p?.dev || '', online = p ? p.online : true;
+    const behind = !online && st.linked && st.phones.length === 1;          // linked in the background, app not on screen
+    const bat = p ? p.battery || (st.phones.length === 1 ? st.battery : null) : st.battery;
     const nm = view.rename && view.rename === dev
       ? `<input class="field keep" id="nick" value="${esc(name)}" maxlength="30" aria-label="Device name" style="height:30px;width:100%">`
       : `<b>${esc(name)}</b>`;
-    return `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo(p?.tablet ? '1f4f1' : '1f4f1')}</div><div class="dev-n">${nm}<span>${esc(sub)}${dev ? ` · <button class="link" data-act="rename" data-dev="${esc(dev)}">${view.rename === dev ? 'Save' : 'Rename'}</button>` : ''}</span></div>${online ? '<span class="chip ok"><i></i>Online</span>' : '<span class="chip">Away</span>'}</div>
-    <div class="dev-chips">${p?.main ? '<span class="chip ok"><i></i>Main</span>' : ''}${p?.active ? '<span class="chip">PC is using this</span>' : ''}${p?.route ? `<span class="chip">${ROUTE[p.route] || 'Linked'}</span>` : ''}${p?.outdated ? '<span class="chip warn"><i></i>Update available</span>' : ''}</div>
-    ${bat ? meter(bat.level, bat.charging) : ''}
+    return `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo(p?.tablet ? '1f4f1' : '1f4f1')}</div><div class="dev-n">${nm}<span>${esc(sub)}${dev ? ` · <button class="link" data-act="rename" data-dev="${esc(dev)}">${view.rename === dev ? 'Save' : 'Rename'}</button>` : ''}</span></div>${online ? '<span class="chip ok"><i></i>Online</span>' : behind ? '<span class="chip ok" title="Linked in the background"><i></i>Linked</span>' : '<span class="chip">Away</span>'}</div>
+    <div class="dev-chips">${p ? `<button class="chip pick ${p.main ? 'ok' : ''}" data-act="main" data-dev="${esc(p.main ? '' : dev)}" title="${p.main ? 'Click to let the PC choose again' : 'The PC will follow this device'}">${p.main ? '<i></i>Main' : 'Use as main'}</button>` : ''}${p?.active ? '<span class="chip">PC is using this</span>' : ''}${p?.route ? `<span class="chip">${ROUTE[p.route] || 'Linked'}</span>` : ''}${p?.outdated ? '<span class="chip warn"><i></i>Update available</span>' : ''}</div>
+    ${bat ? meter(bat.level, bat.charging) : `<p class="dev-idle">Waiting for its battery level.</p>`}
     ${buds('phone', dev)}
-    ${p ? `<button class="btn sm ${p.main ? 'ghost' : ''}" data-act="main" data-dev="${esc(p.main ? '' : dev)}">${p.main ? 'Stop using as main' : 'Use as main'}</button>` : ''}
     <div class="dev-acts"><button class="btn sm" data-act="mirror-air" data-dev="${esc(dev)}">${ic('cast')}Mirror</button><button class="btn sm" data-act="find" data-dev="${esc(dev)}">${ic('find')}Find</button><button class="btn sm" data-act="callme" data-dev="${esc(dev)}">${ic('call')}Call</button></div></article>`;
   };
-  let phones = st.phones.map((p, i) => phoneCard(p.name, `${p.tablet ? 'Tablet' : 'Phone'}${p.ver ? ' · AbxDock ' + p.ver : ''}`, p, i === 0)).join('');
+  let phones = st.phones.map((p, i) => phoneCard(p.name, p.tablet ? 'Tablet' : 'Phone', p, i === 0)).join('');
   if (!phones && st.linked) phones = phoneCard('Your phone', 'Linked in the background', null, true);
   if (!phones) phones = `<article class="card dev"><div class="empty" style="padding:24px 8px">${emo('1f4f1')}<b>No phone connected</b><span>Open AbxDock on your phone, or add it with the PIN on the right.</span></div></article>`;
 
@@ -185,24 +188,30 @@ function renderDevices() {
   ].join('') : '';
 
   const pr = view.pair;
-  const pairCard = `<div class="sec"><h2>Connect without a cable</h2><div class="card pairc">${cn?.hotspot ? `<p><b>This PC is using your phone’s hotspot.</b> Android doesn’t allow Wireless debugging while it shares a hotspot, so that switch won’t turn on. Plug the phone in with USB <b>once</b>: AbxDock then sets it up and keeps the link wireless over the hotspot, so the cable isn’t needed again until the phone restarts. Or put both devices on the same Wi-Fi router and use the steps here.</p><button class="btn sm" data-act="pair-open">Use the Wi-Fi steps anyway</button>${pr.open ? '' : ''}` : ''}${(!cn?.hotspot || pr.open) ? (pr.open ? `
+  const pairCard = `<div class="sec"><h2>Connect without a cable</h2><div class="card pairc">${cn?.hotspot ? `<p><b>This PC is on your phone’s hotspot.</b> Android keeps Wireless debugging off there. Plug in with USB once, and the link stays wireless until the phone restarts.</p><button class="btn sm" data-act="pair-open">Use the Wi-Fi steps anyway</button>${pr.open ? '' : ''}` : ''}${(!cn?.hotspot || pr.open) ? (pr.open ? `
     <ol class="steps"><li>On the phone: Settings → Developer options → <b>Wireless debugging</b> → on.</li><li>Tap <b>Pair device with pairing code</b>. It shows an address and a 6-digit code.</li><li>Type them here.</li></ol>
     <div class="pair-f keep"><input class="field keep" id="pAddr" placeholder="Pairing address, like 192.168.1.5:37123" value="${esc(pr.addr)}" autocomplete="off" spellcheck="false"><input class="field keep" id="pCode" placeholder="6-digit code" value="${esc(pr.code)}" maxlength="6" inputmode="numeric" autocomplete="off"><input class="field keep" id="pConn" placeholder="Connect address, only if asked" value="${esc(pr.connect)}" autocomplete="off" spellcheck="false"></div>
     <div class="dev-acts"><button class="btn primary sm" data-act="pair-go">Pair and set up</button><button class="btn ghost sm" data-act="pair-close">Cancel</button></div>${pr.msg ? `<p class="pmsg">${esc(pr.msg)}</p>` : ''}`
     : `<p>No USB cable needed. Android’s Wireless debugging pairs this PC with your phone once; AbxDock then sets the phone up for the background.</p><button class="btn sm" data-act="pair-open">Set up wirelessly</button>`) : ''}</div></div>`;
   const nr = S.near;
-  const nearCard = nr ? `<div class="sec"><h2>Bring it close</h2><div class="card pairc"><p>Hold your phone against this PC (with AbxDock open on it) and both light up, then offer to send things across. Turn it on in the phone: Setup, Phone &amp; PC.${nr.status === 'no-bluetooth' ? ' <b>Bluetooth on this PC isn’t available.</b>' : ''}</p>
-    <div class="dev-acts"><button class="btn sm" data-act="near-cal">${nr.calibrated ? 'Calibrate again' : 'Calibrate'}</button><button class="btn ghost sm" data-act="near-try">See the effect</button></div>${nr.msg ? `<p class="pmsg">${esc(nr.msg)}</p>` : ''}</div></div>` : '';
-  const rail = cn ? `<aside class="rail"><div class="card"><h2>Add a device</h2><div class="pin" aria-label="Pairing PIN">${cn.pin.split('').map((d) => `<span>${esc(d)}</span>`).join('')}</div>
-    <p>Install AbxDock from one of these addresses, open it, and enter the PIN.</p>
-    <div class="addr">${cn.addrs.map((a) => `<button data-copy="${esc(a + '/app')}" title="Copy the install link"><span>${esc(a.replace('http://', ''))}/app</span><small>Copy</small></button>`).join('') || '<p>No network found.</p>'}</div>
-    ${cn.addrs.length ? `<p class="web-l">Or use it in any browser tab, for example on a Spacedesk screen:</p>
-    <div class="webs">${cn.addrs.map((a) => `<div class="web-a keep"><input class="field keep" readonly value="${esc(a)}" aria-label="AbxDock address" onfocus="this.select()" onclick="this.select()" spellcheck="false"><button class="btn sm" data-copy="${esc(a)}">Copy</button></div>`).join('')}</div>` : ''}
-    <button class="btn" data-act="newpin">New PIN</button></div></aside>` : '';
+  const nearCard = nr ? `<div class="sec"><h2>Bring it close</h2><div class="card pairc"><p>Hold your phone against this PC, with AbxDock open on it, to send things across. Turn it on in the phone under Setup, Phone &amp; PC.${nr.status === 'no-bluetooth' ? ' <b>Bluetooth on this PC isn’t available.</b>' : ''}</p>
+    ${nr.msg ? `<p class="pmsg">${esc(nr.msg)}</p>` : ''}<div class="dev-acts"><button class="btn sm" data-act="near-cal">${nr.calibrated ? 'Calibrate again' : 'Calibrate'}</button><button class="btn ghost sm" data-act="near-try">See the effect</button></div></div></div>` : '';
+  // one card for adding: scan or copy, then the PIN. The phone gets the build that can send notifications and calls
+  const tail = view.addFor === 'phone' ? '/app/full' : '/app';
+  const short = (a) => esc(a.replace('http://', ''));
+  const link = (label, url) => `<div class="lk"><div class="lk-t"><span>${label}</span><b title="${esc(url)}">${short(url)}</b></div><button class="ib" data-copy="${esc(url)}" title="Copy" aria-label="Copy the ${label.toLowerCase()} address">${ic('copy')}</button></div>`;
+  const rail = cn ? `<aside class="rail"><div class="card add"><h2>Add a device</h2>
+    ${cn.addrs.length ? `<div class="seg" role="group" aria-label="What you are adding"><button data-act="add-for" data-v="phone" class="${view.addFor === 'phone' ? 'on' : ''}">Phone</button><button data-act="add-for" data-v="tablet" class="${view.addFor === 'tablet' ? 'on' : ''}">Tablet</button></div>
+    <div class="qr">${qrSvg(cn.addrs[0] + tail)}</div>
+    <p>Scan it with the ${view.addFor}’s camera to install, then enter this PIN.</p>` : '<p>No network found. Connect this PC to Wi-Fi, then come back.</p>'}
+    <div class="pin" aria-label="Pairing PIN">${cn.pin.split('').map((d) => `<span>${esc(d)}</span>`).join('')}</div>
+    ${cn.addrs.length ? `<div class="links">${cn.addrs.map((a) => link('Install the app', a + tail) + link('Open in a browser', a)).join('')}</div>
+    <p class="small">The browser address works in any tab, such as on a Spacedesk screen.</p>` : ''}
+    <button class="link newpin" data-act="newpin">Make a new PIN</button></div></aside>` : '';
 
   const which = st.phones.length > 1 || st.phones.some((p) => p.main) ? '<p class="dev-note">The notch, Tray, phone apps, battery and mirroring follow your main device. While it is away they use the other one. With none chosen, a phone comes before a tablet.</p>' : '';
   return `<div class="cols"><div><div class="sec"><h2>Your devices</h2><div class="devs">${pcCard}${phones}</div>${which}</div>
-    <div class="sec"><h2>Connection health</h2><div class="card health">${rows}</div></div>${nearCard}${pairCard}</div>${rail}</div>`;
+    <div class="sec"><h2>Connection health</h2><div class="card health">${rows}</div></div><div class="duo">${nearCard}${pairCard}</div></div>${rail}</div>`;
 }
 
 // ------------------------------------------------------------------ Clipboard (list + detail)
@@ -308,7 +317,7 @@ setInterval(async () => {
 function renderHealth() {
   const H = S.health; if (!H) return '<div class="empty"><b>Checking…</b><span>Testing the assistant, the network and your phone. This takes a few seconds.</span></div>';
   const groups = [...new Set(H.checks.map((c) => c.group))];
-  const dot = (s) => `<span class="dotc ${s === 'ok' ? 'ok' : s === 'bad' ? 'bad' : s === 'warn' ? 'warn' : ''}">${ic(s === 'ok' ? 'check' : s === 'info' ? 'plus' : s === 'bad' ? 'x' : 'plus')}</span>`;
+  const dot = (s) => { const k = s === 'ok' || s === 'bad' || s === 'warn' ? s : 'info'; return `<span class="dotc ${k}">${ic({ ok: 'check', bad: 'x', warn: 'plus', info: 'info' }[k])}</span>`; };
   const vit = vitalsHtml(H.vitals);
   return `<div class="wrap">${vit}${groups.map((g) => `<div class="sec"><h2>${esc(g)}</h2><div class="card health">${H.checks.filter((c) => c.group === g).map((c) => `<div class="hl">${dot(c.state)}<div class="tx"><b>${esc(c.title)}</b><span>${esc(c.detail)}</span></div>${c.fix ? `<button class="btn sm" data-act="hfix" data-id="${esc(c.fix)}">Fix</button>` : ''}</div>`).join('')}</div></div>`).join('')}</div>`;
 }
@@ -368,7 +377,7 @@ function renderSettings() {
   const cals = S.cals.map((c) => `<div class="cal"><span>${esc(c.host)}</span><button class="btn ghost sm" data-act="cal-del" data-i="${c.i}">Remove</button></div>`).join('');
   return `<div class="grid2"><div class="stack">
     <section class="card group"><h2>Dynamic Island</h2>
-      ${sw('island', 'Show the island', 'The small bar at the top of your screen')}${sw('music', 'Music', 'Now playing, lyrics and controls')}${sw('calendar', 'Calendar', 'Events in the open island')}${sw('notify', 'Notifications', 'Windows banners in the island')}${sw('ring', 'Call ringtone', 'A soft chime when your phone rings')}${sw('todo', 'Reminders', 'Heads-ups and the alarm')}
+      ${sw('island', 'Show the island', 'The small bar at the top of your screen')}${sw('music', 'Music', 'Now playing, lyrics and controls')}${sw('calendar', 'Calendar', 'Events in the open island')}${sw('notify', 'Notifications', 'Windows banners in the island')}${sw('todo', 'Reminders', 'Heads-ups and the alarm')}
       ${sw('mirror', 'Camera mirror', 'A quick look at yourself')}${sw('stats', 'CPU and memory', 'Live numbers in the open island')}${sw('hud', 'Volume pop-up', 'Replaces the Windows one')}${sw('fullscreen', 'Hide in fullscreen', 'Games and video stay clear')}</section>
     <section class="card group"><h2>Calendars</h2>${cals}<div class="pad-row keep"><div class="line"><input class="field keep" id="calUrl" placeholder="Paste a Google or Outlook iCal link" autocomplete="off" spellcheck="false"><button class="btn" data-act="cal-add">Add</button></div><small>Google Calendar: settings, your calendar, “Secret address in iCal format”. Outlook: publish calendar, ICS link.</small></div></section>
   </div><div class="stack">
@@ -462,6 +471,7 @@ async function action(a, el) {
     else if (a === 'callme') { await api('hub/callme', { dev: el.dataset.dev }); toast('Calling your phone…'); }
     else if (a === 'near-cal') { S.near = { ...S.near, msg: 'Hold the phone where you will tap it, and keep it there for five seconds…' }; paint(true); S.near = await api('hub/near', { a: 'calibrate' }); paint(true); }
     else if (a === 'near-try') { await api('hub/near', { a: 'try' }); }
+    else if (a === 'add-for') { view.addFor = el.dataset.v; paint(true); }
     else if (a === 'main') { await api('hub/main', { dev: el.dataset.dev }); toast(el.dataset.dev ? 'The PC now follows this device' : 'The PC chooses by itself again'); await refresh(true); }
     else if (a === 'rename') {
       const dev = el.dataset.dev;

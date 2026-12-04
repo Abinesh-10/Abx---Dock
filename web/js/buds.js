@@ -21,7 +21,7 @@ function hello(b) {
     pct.textContent = Math.round(lvl * (1 - Math.pow(1 - k, 3))) + '%';
     if (k < 1 && !pop.hidden) requestAnimationFrame(count);
   })(performance.now());
-  away = setTimeout(bye, 6000);
+  away = setTimeout(bye, 5400);
 }
 function bye() {
   clearTimeout(away);

@@ -111,6 +111,18 @@ class MainActivity : Activity() {
     }
     fun setScreenMode(mode: String) { prefs.edit().putString("screenOn", if (mode == "charging") "charging" else "always").apply(); applyScreen() }
 
+    // Bluetooth turned on or off while the dock is on screen: the hello follows at once, and the page updates its switch
+    private val bluetooth = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            when (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, -1)) {
+                android.bluetooth.BluetoothAdapter.STATE_ON -> NearBeacon.start(this@MainActivity)
+                android.bluetooth.BluetoothAdapter.STATE_TURNING_OFF, android.bluetooth.BluetoothAdapter.STATE_OFF -> NearBeacon.stop(this@MainActivity)
+                else -> return
+            }
+            js("window.onNearAllowed && window.onNearAllowed()")
+        }
+    }
+
     // Behind another app (a second-screen viewer, say) the page stops entirely: no timers, no animation.
     override fun onStart() {
         super.onStart()
@@ -119,12 +131,14 @@ class MainActivity : Activity() {
             addAction(android.content.Intent.ACTION_POWER_CONNECTED); addAction(android.content.Intent.ACTION_POWER_DISCONNECTED)
         })
         applyScreen()
+        registerReceiver(bluetooth, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED))
         NearBeacon.start(this)
     }
     override fun onStop() {
         super.onStop()
         NearBeacon.stop(this)
         runCatching { unregisterReceiver(power) }
+        runCatching { unregisterReceiver(bluetooth) }
         if (!inCall) { web.onPause(); web.pauseTimers() }
     }
 

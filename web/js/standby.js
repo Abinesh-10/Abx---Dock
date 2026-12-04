@@ -9,9 +9,8 @@ import { bassWanted } from './bassfx.js';
 import { gradOf } from './palette.js';
 import { openCard, canShare } from './cardui.js';
 import { CLOCKS, paintClock, cycleTint } from './clocks.js';
-import { voiceTick, voiceRest, voiceReset, cycleVoice, voicePrinted, voiceKeep } from './voice.js';
 
-export const FACES = ['digital', 'voice', ...CLOCKS, 'analog', 'widgets'];
+export const FACES = ['digital', ...CLOCKS, 'analog', 'widgets'];
 const root = $('#standby'), stage = $('#sbStage'), dots = $('#sbDots');
 let active = false, raf = 0, lyrTimer = 0, shiftTimer = 0, dotsTimer = 0, lastSec = -1, widgetKey = '';
 
@@ -329,7 +328,7 @@ function lyricTick() {
 // lyrics while a song plays. Otherwise the screen is looked at a few times a second, or once as each second turns over.
 let tickT = 0;
 function schedule() {
-  const face = prefs.sbFace, lively = face === 'widgets' || face === 'voice';
+  const face = prefs.sbFace, lively = face === 'widgets';
   const n = lively ? getNow() : null;
   if (!root.classList.contains('gaming') && (face === 'analog' || (lively && n.active && n.playing))) raf = requestAnimationFrame(frame);
   else tickT = setTimeout(frame, lively ? 200 : 1004 - (Date.now() % 1000));
@@ -339,14 +338,13 @@ function redraw() { lastSec = -1; if (active) frame(); }
 function frame() {
   cancelAnimationFrame(raf); clearTimeout(tickT);
   schedule();
-  if (root.classList.contains('gaming')) return voiceRest();       // the game readout covers the clock: nothing to draw under it
+  if (root.classList.contains('gaming')) return;                   // the game readout covers the clock: nothing to draw under it
   const d = new Date();
   const face = prefs.sbFace;
   if (face === 'analog') {
     const s = d.getSeconds() + d.getMilliseconds() / 1000, m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
     rot('#sbS', s * 6); rot('#sbM', m * 6); rot('#sbH', h * 30);
   }
-  if (face === 'voice') voiceTick(parts(d).text);
   if (face === 'widgets') { lyricTick(); if (root.classList.contains('player')) player.paint($('#sbWidget')); }
   const sec = d.getSeconds();
   if (sec === lastSec) return;
@@ -369,8 +367,6 @@ function frame() {
     $('#sbMo').textContent = d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
     $('#sbMiniTime').textContent = text + (ap ? ' ' + ap : '');
     setHTML($('#sbNpA'), npLine(n));
-  } else if (face === 'voice') {
-    // drawn every frame, above
   } else if (CLOCKS.includes(face)) {
     paintClock(face, d, text, ap);
   } else {
@@ -387,13 +383,11 @@ function frame() {
 function shift() { stage.style.transform = ''; }
 
 function showFace(name, announce = true) {
-  if (name === 'solar') name = 'voice';                            // the sky screen gave its place to Voice
   if (!FACES.includes(name)) name = 'digital';
   prefs.sbFace = name; savePrefs();
   $$('.sb-face').forEach((f) => f.classList.toggle('on', f.dataset.face === name));
   [...dots.children].forEach((d, i) => d.classList.toggle('on', FACES[i] === name));
   lastSec = -1; widgetKey = '';
-  if (name === 'voice') voiceReset(); else voiceRest();
   if (active) queueMicrotask(redraw);
   if (announce) { dots.classList.add('show'); clearTimeout(dotsTimer); dotsTimer = setTimeout(() => dots.classList.remove('show'), 2200); }
 }
@@ -434,7 +428,7 @@ export function enterStandby() {
   frame();
   shiftTimer = setInterval(shift, 60000);
   // Backup for phones that throttle animation frames (battery saver): keep lyrics in time regardless.
-  lyrTimer = setInterval(() => { if (prefs.sbFace === 'widgets') lyricTick(); else if (prefs.sbFace === 'voice') voiceTick(parts(new Date()).text); }, 250);
+  lyrTimer = setInterval(() => { if (prefs.sbFace === 'widgets') lyricTick(); }, 250);
 }
 export function exitStandby() {
   if (!active) return;
@@ -442,7 +436,6 @@ export function exitStandby() {
   document.dispatchEvent(new Event('abx-standby'));
   clearInterval(powerT);
   bassWanted(false);
-  voiceRest();
   cancelAnimationFrame(raf);
   clearTimeout(tickT);
   clearInterval(shiftTimer);
@@ -463,7 +456,6 @@ root.addEventListener('pointerdown', (e) => {
   downLine = e.target.closest?.('.pl .lyr p[data-k]') || null;
   clearTimeout(holdT);
   if (e.target.closest?.('.lyr') && canShare()) holdT = setTimeout(() => { gx = null; openCard(); }, 450);
-  else if (prefs.sbFace === 'voice' && voicePrinted()) holdT = setTimeout(() => { gx = null; voiceKeep(); }, 550);
 });
 root.addEventListener('pointermove', (e) => { if (gx !== null && Math.hypot(e.clientX - gx, e.clientY - gy) > 14) clearTimeout(holdT); });
 root.addEventListener('pointerup', (e) => {
@@ -474,10 +466,6 @@ root.addEventListener('pointerup', (e) => {
   if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
     const i = FACES.indexOf(prefs.sbFace);
     showFace(FACES[(i + (dx < 0 ? 1 : -1) + FACES.length) % FACES.length]);
-    buzz(8);
-  } else if (Math.abs(dy) > 60 && prefs.sbFace === 'voice') {
-    cycleVoice(dy < 0 ? 1 : -1);
-    redraw();
     buzz(8);
   } else if (Math.abs(dy) > 60 && cycleTint(prefs.sbFace, dy < 0 ? 1 : -1)) {      // up or down: the next colour
     redraw();

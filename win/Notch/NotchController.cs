@@ -137,7 +137,7 @@ public sealed class NotchController : IDisposable
     {
         if (!h.Showing || Game.Name != "") return;
         var fx = DropFx.Play();
-        await Task.Delay(900);
+        await Task.Delay(550);
         var pb = PhoneHub.PhoneBattery;
         h.Post(new { t = "near", name, level = pb?.level ?? -1 });
         await fx;
@@ -236,7 +236,7 @@ public sealed class NotchController : IDisposable
 
     void PushPrefs() => h.Post(new
     {
-        t = "prefs", P.music, P.calendar, P.mirror, P.stats, P.color, P.size, P.hud, P.notify, P.fullscreen, P.todo, P.todoLead, P.ring,
+        t = "prefs", P.music, P.calendar, P.mirror, P.stats, P.color, P.size, P.hud, P.notify, P.fullscreen, P.todo, P.todoLead,
         linked = P.calendars.Count, notifyOk = toasts.Allowed || !P.notify,
     });
 
@@ -457,7 +457,6 @@ public sealed class NotchController : IDisposable
                 case "stats": p.stats = v.GetBoolean(); break;
                 case "hud": p.hud = v.GetBoolean(); break;
                 case "notify": p.notify = v.GetBoolean(); break;
-                case "ring": p.ring = v.GetBoolean(); break;
                 case "fullscreen": p.fullscreen = v.GetBoolean(); break;
                 case "todo": p.todo = v.GetBoolean(); break;
                 case "todoLead": p.todoLead = v.ValueKind == JsonValueKind.Number && v.GetInt32() is 5 or 15 or 30 ? v.GetInt32() : 15; break;

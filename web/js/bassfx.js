@@ -15,25 +15,15 @@ let ph = 0, b = 0, pk = 0, x = 0, v = 0, W = 0, H = 0, dpr = 1, rgb = '255,255,2
 const N = 24, level = new Float32Array(N), goal = new Float32Array(N);
 let hit = 0, hitAt = 0;                                            // a new kick: its strength, until a style takes it
 let heavy = true, heavyAmt = 0;                                    // the PC's word on whether this music is fast and bass-led
-// Others that need the sound levels without the visuals (the Voice screen) share the one subscription.
-let levels = false, levelsTo = null;
-export function onLevels(fn) { levelsTo = fn; }
-export function levelsWanted(v2) {
-  v2 = !!v2;
-  if (v2 === levels) return;
-  levels = v2;
-  send({ t: 'bass', on: want || levels });
-}
 on('bass', (m) => {
-  if (levels && m.s) levelsTo?.(m.s);
   b = m.b || 0; pk = Math.max(pk, Math.min(1, (m.k || 0) * 1.15)); heard = performance.now();
   heavy = m.h === undefined ? true : !!m.h;
   if (m.s) for (let i = 0; i < N; i++) goal[i] = (m.s[i] || 0) / 99;
   if (m.k > 0.3 && heard - hitAt > 170) { hit = Math.min(1, m.k); hitAt = heard; }
 });
 // With the app out of sight (screen off, another app in front) the PC stops sending: 60 messages a second for nothing.
-document.addEventListener('visibilitychange', () => { if (want || levels) send({ t: 'bass', on: !document.hidden }); });
-on('link', (up) => { if (up && (want || levels)) send({ t: 'bass', on: true }); });
+document.addEventListener('visibilitychange', () => { if (want) send({ t: 'bass', on: !document.hidden }); });
+on('link', (up) => { if (up && want) send({ t: 'bass', on: true }); });
 
 function size() {
   dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -399,7 +389,7 @@ export function bassWanted(v2) {
   want = v2;
   cv = cv || document.getElementById('sbBass');
   if (!cv) return;
-  send({ t: 'bass', on: want || levels });
+  send({ t: 'bass', on: want });
   if (v2) { g = g || cv.getContext('2d'); W = 0; last = 0; cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); }
   else { cancelAnimationFrame(raf); raf = 0; b = pk = x = v = hit = 0; level.fill(0); goal.fill(0); rings = []; sparks = []; beat(0); stopQuake(); if (g) g.clearRect(0, 0, W, H); }
 }

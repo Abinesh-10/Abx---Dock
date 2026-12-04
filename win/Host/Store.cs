@@ -93,7 +93,6 @@ public sealed class NotchPrefs
     public string size { get; set; } = "m";           // s | m | l
     public bool hud { get; set; } = true;             // replace the Windows volume pop-up
     public bool notify { get; set; } = true;          // show Windows notifications in the notch
-    public bool ring { get; set; } = true;            // a soft ringtone for incoming phone calls
     public bool fullscreen { get; set; } = true;      // step aside for fullscreen games and video
     public bool todo { get; set; } = true;            // a to-do that's coming up shows on the closed notch
     public int todoLead { get; set; } = 15;           // ... this many minutes before it's due (5, 15 or 30)

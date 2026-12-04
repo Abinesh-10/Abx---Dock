@@ -572,7 +572,7 @@ img { -webkit-user-drag: none; }
 #buds { cursor: pointer; }
 .bd-art { position: relative; grid-column: 1 / -1; align-self: stretch; margin: 0 -22px; display: grid; place-items: center; }
 .bd-3d { position: relative; width: 428px; height: 174px; }
-video.bd-film { object-fit: contain; mix-blend-mode: screen; pointer-events: none; }                 /* its black is see-through */
+video.bd-film { object-fit: contain; pointer-events: none; }                 /* the film is see-through itself */
 .bd-flat { display: none; font-size: 40px; color: var(--ink); }
 .bd-art.flat .bd-3d { display: none; } .bd-art.flat .bd-flat { display: block; }
 .bd-glow { position: absolute; left: 50%; top: 52%; width: 340px; height: 160px; margin: -80px 0 0 -170px; border-radius: 50%; background: radial-gradient(closest-side, rgba(196, 210, 238, .30), rgba(150, 170, 215, .10) 58%, transparent); opacity: 0; }

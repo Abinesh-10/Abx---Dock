@@ -390,7 +390,7 @@ public static partial class Server
         var n = Store.D.notch; var pc = Store.D.pc;
         return new
         {
-            music = n.music, calendar = n.calendar, mirror = n.mirror, stats = n.stats, hud = n.hud, notify = n.notify, ring = n.ring, fullscreen = n.fullscreen, todo = n.todo, size = n.size,
+            music = n.music, calendar = n.calendar, mirror = n.mirror, stats = n.stats, hud = n.hud, notify = n.notify, fullscreen = n.fullscreen, todo = n.todo, size = n.size,
             island = Store.D.island, lockAway = pc.lockAway, callOnAlarm = pc.callOnAlarm, clipKeep = pc.clipKeep, clipboard = pc.clipboard, clipHistory = pc.clipHistory,
             autostart = AbxDock.Tray.AutoStartOn, calendars = n.calendars.Count,
         };

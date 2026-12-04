@@ -78,7 +78,7 @@ public partial class App : Application
                 case "callOnAlarm": Store.Update(d => d.pc.callOnAlarm = B()); return true;
                 case "clipboard": Store.Update(d => d.pc.clipboard = B()); return true;
                 case "clipHistory": Store.Update(d => d.pc.clipHistory = B()); if (!B()) Clip.Clear(); return true;
-                case "music": case "calendar": case "mirror": case "stats": case "hud": case "notify": case "ring": case "fullscreen": case "todo": case "size":
+                case "music": case "calendar": case "mirror": case "stats": case "hud": case "notify": case "fullscreen": case "todo": case "size":
                     if (notchCtl != null) notchCtl.SetPref(k, v); else AbxDock.Notch.NotchController.WritePref(k, v);
                     return true;
             }

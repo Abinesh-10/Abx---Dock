@@ -43,8 +43,9 @@ public static class Near
                     w.Start();
                     watcher = w;
                     Status = "listening";
+                    Server.Diag("near: listening for a phone brought close");
                 }
-                else if (!on && watcher != null) { watcher.Stop(); watcher = null; Status = "off"; Phones.Clear(); }
+                else if (!on && watcher != null) { watcher.Stop(); watcher = null; Status = "off"; Phones.Clear(); Server.Diag("near: stopped listening"); }
             }
             catch (Exception e) { watcher = null; Status = "no-bluetooth"; Server.Diag("near: " + e.Message); }
         }

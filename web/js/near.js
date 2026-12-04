@@ -75,5 +75,5 @@ function greet(pc) {
 }
 on('near', (m) => {
   native?.dropFx?.();                                  // the ripple of light, drawn by the app over this whole screen
-  setTimeout(() => greet(m.pc), 750);                  // the card arrives as the wave passes the middle
+  setTimeout(() => greet(m.pc), 450);                  // the card arrives as the wave passes the middle
 });

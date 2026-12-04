@@ -708,7 +708,8 @@ function callClock() {
   say(); clockT = setInterval(say, 500);
 }
 
-// ---- a soft ring for incoming calls: two quiet bell notes, drawn here so there is no sound file ----
+// ---- a soft ring for incoming calls: quiet bell notes, drawn here so there is no sound file. It plays through Windows like
+// any other sound, so the laptop's volume and mute are the only controls ----
 let audio = null, ringT = 0;
 function chime() {
   if (!toast?.call || toast.since || Date.now() > toast.until) return ringing(false);
@@ -728,7 +729,7 @@ function chime() {
   });
 }
 function ringing(on) {
-  if (on && S.prefs.ring !== false) { if (!ringT) { chime(); ringT = setInterval(chime, 2600); } return; }
+  if (on) { if (!ringT) { chime(); ringT = setInterval(chime, 2600); } return; }
   clearInterval(ringT); ringT = 0;
 }
 $('.t-x').addEventListener('click', (e) => { e.stopPropagation(); if (toast) dismiss(toast.id); endReply(); toast = null; refresh(); });
@@ -990,12 +991,12 @@ function showBudsNotice(b) {
   budsAnim?.stop(); clearTimeout(budsStop);
   budsAnim = window.BudsFx.play($('.bd-3d', el), window.BudsFx.kind(b.name));
   $('.bd-art', el).classList.toggle('flat', !budsAnim);
-  budsStop = setTimeout(() => { budsAnim?.stop(); budsAnim = null; }, 7400);        // nothing is drawn once it has gone
+  budsStop = setTimeout(() => { budsAnim?.stop(); budsAnim = null; }, 6600);        // nothing is drawn once it has gone
   el.style.setProperty('--lvl', lvl);
   el.classList.toggle('low', lvl <= 20);
   const pct = $('.bd-pct', el);
   pct.textContent = '0%';
-  budsPop = { until: Date.now() + 5800 };
+  budsPop = { until: Date.now() + 5200 };
   post({ t: 'buds-shown', name: b.name });
   refresh();
   void el.offsetWidth;                                          // restart the animations from the start

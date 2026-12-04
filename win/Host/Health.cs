@@ -117,11 +117,11 @@ public static class Health
         var pk = tPk.Result;
         bool Granted(string perm) => Regex.IsMatch(pk, Regex.Escape(perm) + @": granted=true");
         void Perm(string id, string perm, string title, string why) =>
-            Add(id, "Phone", Granted(perm) ? title : title + " is off", Granted(perm) ? "ok" : "bad", Granted(perm) ? why : "Needed: " + why, Granted(perm) ? "" : "phone-grant");
-        Perm("mic", "android.permission.RECORD_AUDIO", "Microphone", "so the assistant can hear you on a call.");
-        Perm("notif", "android.permission.POST_NOTIFICATIONS", "Notifications", "for alarms, calls and received files.");
-        Perm("logs", "android.permission.READ_LOGS", "Clipboard watcher", "notices a copy in any app and sends it to the PC.");
-        Perm("photos", "android.permission.READ_MEDIA_IMAGES", "Screenshots to PC", "a screenshot appears on the PC’s clipboard.");
+            Add(id, "Phone", Granted(perm) ? title : title + " is off", Granted(perm) ? "ok" : "bad", Granted(perm) ? why : "Needed. " + why, Granted(perm) ? "" : "phone-grant");
+        Perm("mic", "android.permission.RECORD_AUDIO", "Microphone", "So the assistant can hear you on a call.");
+        Perm("notif", "android.permission.POST_NOTIFICATIONS", "Notifications", "For alarms, calls and received files.");
+        Perm("logs", "android.permission.READ_LOGS", "Clipboard watcher", "Notices a copy in any app and sends it to the PC.");
+        Perm("photos", "android.permission.READ_MEDIA_IMAGES", "Screenshots to PC", "A screenshot appears on the PC’s clipboard.");
         var overlay = tOv.Result.Contains("allow");
         Add("overlay", "Phone", overlay ? "Display over other apps" : "Display over other apps is off", overlay ? "ok" : "bad", overlay ? "Lets the clipboard watcher read a copy from any app." : "Needed for copying from any app.", overlay ? "" : "phone-grant");
         var full = !tFs.Result.Contains("deny");

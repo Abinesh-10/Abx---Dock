@@ -15,7 +15,7 @@ import android.view.animation.LinearInterpolator
  * passes, the way two iPhones greet each other. The screen's own pixels are redrawn by a small shader (Android 13+).
  */
 object DropFx {
-    private const val SECONDS = 1.9f
+    private const val SECONDS = 0.9f
     private const val SHADER = """
         uniform shader content;
         uniform float2 size;
@@ -28,9 +28,9 @@ object DropFx {
             float r = length(d);
             float2 dir = d / max(r, 0.001);
 
-            float front = t * 1.25;                                   // how far the wave has travelled
+            float front = t * 1.3;                                    // how far the wave has travelled
             float x = r - front;
-            float life = 1.0 - smoothstep(1.2, 1.9, t);
+            float life = 1.0 - smoothstep(0.66, 0.9, t);
             float band = exp(-x * x / 0.006);
             float wake = sin(x * 38.0) * exp(-abs(x) * 7.0) * step(x, 0.0);
             float push = (band * 0.075 + wake * 0.022) * life;
@@ -46,7 +46,7 @@ object DropFx {
             float a = atan(d.y, d.x);
             half3 tint = half3(0.72 + 0.28 * sin(a * 2.0 + t * 3.0), 0.82 + 0.18 * sin(a * 2.0 + t * 3.0 + 2.1), 1.0);
             c.rgb += tint * half(band * 0.55 * life);
-            float bloom = exp(-r * r / (0.02 + t * 0.16)) * smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.35, 1.25, t));
+            float bloom = exp(-r * r / (0.02 + t * 0.16)) * smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.3, 0.85, t));
             c.rgb += half3(1.0, 0.98, 0.96) * half(bloom * 0.95);
             return c;
         }
