@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dock_ink">#FFF3F3F5</color>
+    <color name="dock_sub">#FF9D9DA4</color>
+    <color name="dock_btn">#1FFFFFFF</color>
+</resources>

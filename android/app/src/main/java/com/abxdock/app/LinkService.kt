@@ -28,6 +28,7 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.RemoteViews
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -107,23 +108,62 @@ class LinkService : Service() {
                 setShowBadge(false); enableVibration(false); setSound(null, null)
             })
         }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
-        val send = PendingIntent.getActivity(this, 1, Intent(this, ClipSendActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
-        val host = PcLink.pc(this)?.host ?: "your PC"
-        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "link") else @Suppress("DEPRECATION") Notification.Builder(this)
-        b.setSmallIcon(R.drawable.ic_stat).setContentTitle("AbxDock").setContentText("Linked to $host")
-            .setContentIntent(open).setOngoing(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE)
-            .addAction(Notification.Action.Builder(null, "Send clipboard", send).build())
-        val n = b.build()
+        val n = linkNotice()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, 0x40000000)           // FOREGROUND_SERVICE_TYPE_SPECIAL_USE
         else startForeground(1, n)
     }
 
+    // The dock card: the PC's name, how it is reached right now, and two round buttons (send files, newest photo).
+    @Volatile private var linked = true
+    @Volatile private var cabled = false
+    private var shown = ""
+
+    private fun routeText(): String = if (!linked) "Can’t reach it" else when (PcLink.pc(this)?.route) {
+        "usb" -> if (cabled) "USB" else "Wi-Fi"                  // wireless debugging carries the same route as the cable
+        "tailscale" -> "Tailscale"
+        else -> "Wi-Fi"
+    }
+
+    private fun linkNotice(): Notification {
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
+        fun quick(request: Int, what: String) = PendingIntent.getActivity(this, request,
+            Intent(this, QuickSendActivity::class.java).setAction(what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+        val host = PcLink.pc(this)?.host ?: "your PC"
+        val route = routeText()
+        shown = "$host · $route"
+        val card = RemoteViews(packageName, R.layout.notif_dock).apply {
+            setTextViewText(R.id.dock_name, host)
+            setTextViewText(R.id.dock_route, route)
+            setImageViewResource(R.id.dock_dot, if (linked) R.drawable.dock_dot_on else R.drawable.dock_dot_off)
+            setOnClickPendingIntent(R.id.dock_files, quick(2, QuickSendActivity.FILES))
+            setOnClickPendingIntent(R.id.dock_photo, quick(3, QuickSendActivity.PHOTO))
+        }
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "link") else @Suppress("DEPRECATION") Notification.Builder(this)
+        b.setSmallIcon(R.drawable.ic_stat).setContentTitle(host).setContentText(route)
+            .setStyle(Notification.DecoratedCustomViewStyle()).setCustomContentView(card).setCustomBigContentView(card)
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE)
+        // copied text goes across by itself with READ_LOGS; without it, this is the one-tap way
+        if (checkSelfPermission("android.permission.READ_LOGS") != PackageManager.PERMISSION_GRANTED) {
+            val send = PendingIntent.getActivity(this, 1, Intent(this, ClipSendActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags)
+            b.addAction(Notification.Action.Builder(null, "Send clipboard", send).build())
+        }
+        return b.build()
+    }
+
+    /** Redraws the card, only when what it says has changed. */
+    @Synchronized private fun paintLink() {
+        if (!running || shown == "${PcLink.pc(this)?.host ?: "your PC"} · ${routeText()}") return
+        (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(1, linkNotice())
+    }
+
     // ---- what the PC asks for: a long-held request that returns the moment there's something to do ----
     private fun pollLoop() {
+        var misses = 0
         while (running) {
             val r = PcLink.call(this, "GET", "api/phone/poll", readTimeoutMs = 35000)
+            misses = if (r == null) misses + 1 else 0
+            if (misses == 0 || misses >= 2) { linked = misses == 0; paintLink() }       // one miss is a network blink
             when {
                 r == null -> sleep(5000)                       // PC unreachable (asleep, other network): try again shortly
                 r.first == 401 -> sleep(30000)                 // not paired any more
@@ -175,6 +215,8 @@ class LinkService : Service() {
             val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
             if (level < 0 || scale <= 0) return
             val pct = Math.round(level * 100f / scale)
+            cabled = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) == BatteryManager.BATTERY_PLUGGED_USB
+            paintLink()
             // charging means the battery is actually taking charge: a phone on a cable that is holding at its limit isn't
             val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
             val charging = status == BatteryManager.BATTERY_STATUS_CHARGING
@@ -186,7 +228,8 @@ class LinkService : Service() {
     private fun sendBattery() {
         if (batPct < 0) return
         batSentAt = SystemClock.elapsedRealtime()
-        PcLink.call(this, "POST", "api/phone/status", PcLink.who(this).put("bat", batPct).put("charging", batCharging).put("vit", vitals()))
+        val r = PcLink.call(this, "POST", "api/phone/status", PcLink.who(this).put("bat", batPct).put("charging", batCharging).put("vit", vitals()))
+        if (r != null) { linked = true; paintLink() }
     }
 
     /** How the phone is doing, for AbxHub's Check-up: heat, battery, memory, storage, network, uptime. Nothing here is personal. */

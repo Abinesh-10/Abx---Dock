@@ -874,6 +874,7 @@ function endReply() {
   replying = null;
   $('.v-toast').classList.remove('replying');
   $('.t-in').value = '';
+  $('.t-form').classList.remove('armed', 'docked');
   post({ t: 'kbd', on: false });
   if (toast) toast.until = inside ? Infinity : Date.now() + 1500;
   refresh();
@@ -886,9 +887,21 @@ function sendReply(id, input) {
   input.value = '';
   return true;
 }
+// the send button arms once there is something to send
+for (const el of [$('.t-in'), $('.ib-in')]) el.addEventListener('input', () => el.form.classList.toggle('armed', !!el.value.trim()));
+// sent: the piece docks and the tick lands, and only then does the field go
+function dockIn(form, then) {
+  form.classList.remove('armed');
+  form.classList.add('docked');
+  setTimeout(() => { form.classList.remove('docked'); then(); }, 480);
+}
 $('.t-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (replying && sendReply(replying, $('.t-in'))) { const n = byId(replying); endReply(); toast = null; showNotice('sent', n ? `Replied to ${n.title}` : 'Reply sent'); }
+  const form = e.currentTarget, id = replying;
+  if (!id || form.classList.contains('docked') || !sendReply(id, $('.t-in'))) return;
+  clearTimeout(replyT);                                        // the now-empty field must not close itself first
+  const n = byId(id);
+  dockIn(form, () => { if (replying !== id) return; endReply(); toast = null; showNotice('sent', n ? `Replied to ${n.title}` : 'Reply sent'); });
 });
 $('.t-in').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); endReply(); } });
 
@@ -919,10 +932,12 @@ $('.ib-list').addEventListener('click', (e) => {
   post({ t: 'notif-open', id: String(row.dataset.id) });       // go to where it came from
   setOpen(false);
 });
-function closeIbReply() { if (ibTarget == null) return; ibTarget = null; $('.ib-form').hidden = true; $('.ib-in').value = ''; post({ t: 'kbd', on: false }); }
+function closeIbReply() { if (ibTarget == null) return; ibTarget = null; $('.ib-form').hidden = true; $('.ib-form').classList.remove('armed', 'docked'); $('.ib-in').value = ''; post({ t: 'kbd', on: false }); }
 $('.ib-form').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (ibTarget != null && sendReply(ibTarget, $('.ib-in'))) { closeIbReply(); }
+  const form = e.currentTarget, to = ibTarget;
+  if (to == null || form.classList.contains('docked') || !sendReply(to, $('.ib-in'))) return;
+  dockIn(form, () => { if (ibTarget === to) closeIbReply(); });
 });
 $('.ib-in').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeIbReply(); } });
 // Clear all: the rows leave one after another from the top, then the empty state fades in.

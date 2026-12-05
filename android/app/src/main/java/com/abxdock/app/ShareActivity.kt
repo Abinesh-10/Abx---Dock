@@ -14,10 +14,11 @@ import kotlin.concurrent.thread
  * (the same bridge the dock's clipboard sync uses); files and pictures are uploaded to the PC and appear in the notch's
  * Tray and in Downloads\AbxDock. No screen of its own: it sends, says so in a toast, and closes.
  */
-class ShareActivity : Activity() {
+open class ShareActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (this is QuickSendActivity) return                    // it finds its own things to send
         val i = intent
         i?.getIntExtra("note", 0)?.takeIf { it != 0 }?.let { (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(it) }
         val uris = ArrayList<Uri>()
@@ -27,7 +28,11 @@ class ShareActivity : Activity() {
             Intent.ACTION_SEND_MULTIPLE -> (if (new) i.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM))?.let { uris += it }
             else -> { finish(); return }
         }
-        val text = i.getStringExtra(Intent.EXTRA_TEXT)?.take(40_000)
+        send(uris, i.getStringExtra(Intent.EXTRA_TEXT)?.take(40_000))
+    }
+
+    /** Uploads [uris] (or puts [text] on the PC's clipboard), says how it went, and closes. */
+    protected fun send(uris: List<Uri>, text: String?) {
         if (uris.isEmpty() && text.isNullOrBlank()) { finish(); return }
         Toast.makeText(this, if (uris.isEmpty()) "Sending…" else "Sending to your PC…", Toast.LENGTH_SHORT).show()
         thread(name = "abx-share") {

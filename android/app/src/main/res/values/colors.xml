@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_bg">#0D0D0F</color>
+    <!-- the standing notification (values-night has the dark ones) -->
+    <color name="dock_ink">#FF1B1B1E</color>
+    <color name="dock_sub">#FF5F5F66</color>
+    <color name="dock_btn">#14000000</color>
 </resources>

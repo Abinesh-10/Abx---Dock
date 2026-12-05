@@ -89,7 +89,16 @@
             </intent-filter>
         </activity>
 
-        <!-- "Send clipboard": the notification's button and the quick-settings tile (see ClipSendActivity.kt). -->
+        <!-- The standing notification's two round buttons (see QuickSendActivity.kt). -->
+        <activity
+            android:name=".QuickSendActivity"
+            android:exported="false"
+            android:label="Send to PC"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+
+        <!-- "Send clipboard": the notification's button (when copies can't go by themselves) and the quick-settings tile. -->
         <activity
             android:name=".ClipSendActivity"
             android:exported="false"
