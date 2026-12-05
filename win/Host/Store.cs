@@ -64,6 +64,8 @@ public sealed class PcPrefs
 {
     public bool lockAway { get; set; }               // lock the PC when the phone has been out of reach for two minutes
     public int nearRssi { get; set; }                // "bring it close": signal strength that means close (0 = not calibrated)
+    public int nearHear { get; set; }                // ... the same, as a phone hears this PC's hello (0 = not calibrated)
+    public string nearPc { get; set; } = "";         // this PC's hello number, for phones that listen for it
     public bool clipboard { get; set; } = true;      // text copied on one side is copied on the other
     public bool clipKeep { get; set; }               // keep the (text) history across restarts, encrypted
     public bool clipHistory { get; set; } = true;    // AbxHub keeps the last things copied on this PC (in memory only)

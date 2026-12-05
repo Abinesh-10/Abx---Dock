@@ -34,7 +34,7 @@ public static partial class Server
 {
     public const int HttpPort = 7878, HttpsPort = 7443, DiscoveryPort = 7877;
     /// <summary>The version of the Android app bundled with this build (the phone offers an update when it is older).</summary>
-    public const string AppVersion = "0.9.10";
+    public const string AppVersion = "0.9.11";
     static readonly ConcurrentDictionary<WebSocket, SemaphoreSlim> Clients = new();
     public static int ClientCount => Clients.Count;
     // What each phone calls itself ("CMF Phone 1"), from the app's user agent; shown on the notch's Send tile.
@@ -247,7 +247,9 @@ public static partial class Server
         {
             case "vitals": VitalsSub(from, m.TryGetProperty("on", out var vo) && vo.ValueKind == JsonValueKind.True); break;
             case "bass": Bass(from, m.TryGetProperty("on", out var bo) && bo.ValueKind == JsonValueKind.True); break;
-            case "near-id": NearId(from, S(m, "id")); break;
+            case "near-id": NearId(from, S(m, "id"), m.TryGetProperty("hear", out var nh) && nh.ValueKind == JsonValueKind.True); break;
+            case "near-hit": NearHit(from, Int(m, "rssi", 127)); break;
+            case "near-cal": NearCalHeard(from, m); break;
             case "media": MediaCommand(m, from); break;
             case "key": if (S(m, "k") is { } k && MediaKeys.TryGetValue(k, out var mk)) Native.Key(mk, 2); break;
             case "vk":

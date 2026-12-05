@@ -5,14 +5,25 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 
 /**
- * "Bring it close": while AbxDock is on screen the phone says a short Bluetooth hello. The PC reads how strong it
- * arrives, which jumps when the phone is held against it. The hello carries a random number and nothing else, and it
- * stops the moment the app leaves the screen.
+ * "Bring it close", while AbxDock is on screen. Where Android lets the app listen (Android 12 and later), the PC says a
+ * short Bluetooth hello and the phone listens: it hears the PC many times a second and notices when the hello suddenly
+ * arrives very strong, which happens when the phone is held against the PC. Otherwise it goes the other way: the phone
+ * says the hello and the PC listens (the PC's Bluetooth, busy with earbud audio, catches only a hello or two a second).
+ * A hello carries a random number and nothing else, nothing pairs or connects, and it all stops when the app leaves
+ * the screen.
  */
 object NearBeacon {
     private var callback: AdvertiseCallback? = null
@@ -33,20 +44,32 @@ object NearBeacon {
 
     fun allowed(c: Context) = Build.VERSION.SDK_INT < 31 ||
         c.checkSelfPermission(android.Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED
+    /** May listen for the PC's hello (Android 12 and later; before that Android ties listening to location). */
+    fun canHear(c: Context) = Build.VERSION.SDK_INT >= 31 &&
+        c.checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+    private fun adapter(c: Context) = (c.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+
+    /** "hear" (the phone listens for the PC) or "say" (the PC listens for the phone). */
+    fun mode(c: Context) = if (canHear(c) && adapter(c)?.bluetoothLeScanner != null) "hear" else "say"
 
     /** "off", "ask" (needs the permission), "bluetooth" (switched off), "unsupported" or "on". */
     fun state(c: Context): String {
         if (!wanted(c)) return "off"
-        if (!allowed(c)) return "ask"
-        val a = (c.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter ?: return "unsupported"
+        if (!allowed(c) && !canHear(c)) return "ask"
+        val a = adapter(c) ?: return "unsupported"
         if (!a.isEnabled) return "bluetooth"
-        return if (a.bluetoothLeAdvertiser == null) "unsupported" else "on"
+        return if (mode(c) == "hear" || (allowed(c) && a.bluetoothLeAdvertiser != null)) "on" else "unsupported"
+    }
+
+    fun start(c: Context) {
+        if (state(c) != "on") return
+        if (mode(c) == "hear") listen(c) else say(c)
     }
 
     @SuppressLint("MissingPermission")
-    fun start(c: Context) {
-        if (callback != null || state(c) != "on") return
-        val advertiser = (c.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter.bluetoothLeAdvertiser ?: return
+    private fun say(c: Context) {
+        if (callback != null) return
+        val advertiser = adapter(c)?.bluetoothLeAdvertiser ?: return
         val id = id(c).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         val settings = AdvertiseSettings.Builder()
             .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
@@ -61,8 +84,71 @@ object NearBeacon {
 
     @SuppressLint("MissingPermission")
     fun stop(c: Context) {
+        scanCb?.let { cb -> scanCb = null; runCatching { adapter(c)?.bluetoothLeScanner?.stopScan(cb) } }
         val cb = callback ?: return
         callback = null
-        runCatching { (c.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeAdvertiser?.stopAdvertising(cb) }
+        runCatching { adapter(c)?.bluetoothLeAdvertiser?.stopAdvertising(cb) }
+    }
+
+    // ---- listening for the PC ----
+    // Only distance counts, never a timer: it fires once as the phone arrives close, and again only after it has been
+    // seen clearly away. "Close" is judged on the middle of the last few readings, so one stray strong one does nothing.
+    @Volatile var pc: String? = null                    // the PC's hello number, once the dock link says it
+    @Volatile var close = -38                           // how strong the hello must arrive, set by the PC's calibration
+    private const val AWAY = 10                         // this many dB under "close" counts as taken away
+    var onHit: ((Int) -> Unit)? = null
+    private var scanCb: ScanCallback? = null
+    private val recent = ArrayDeque<Pair<Long, Int>>()
+    private var armed = false
+    private var calibrating: MutableList<Int>? = null
+    private val heardNow = mutableListOf<Int>()        // for the log: what it heard in the last ten seconds
+    private var since = 0L
+
+    @SuppressLint("MissingPermission")
+    private fun listen(c: Context) {
+        if (scanCb != null) return
+        val scanner = adapter(c)?.bluetoothLeScanner ?: return
+        val filter = ScanFilter.Builder().setManufacturerData(COMPANY, "ABXP".toByteArray(), byteArrayOf(-1, -1, -1, -1)).build()
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES).setReportDelay(0).build()
+        val cb = object : ScanCallback() {                // Android calls these on the main thread
+            override fun onScanResult(type: Int, r: ScanResult) = heard(r)
+            override fun onScanFailed(errorCode: Int) { Log.w("AbxNear", "can't listen: $errorCode"); scanCb = null }
+        }
+        recent.clear(); armed = false; heardNow.clear(); since = SystemClock.elapsedRealtime()
+        scanCb = cb
+        runCatching { scanner.startScan(listOf(filter), settings, cb) }.onFailure { scanCb = null }
+    }
+
+    private fun heard(r: ScanResult) {
+        val d = r.scanRecord?.getManufacturerSpecificData(COMPANY) ?: return
+        if (d.size != 8 || String(d, 0, 4) != "ABXP") return
+        val from = d.copyOfRange(4, 8).joinToString("") { "%02x".format(it) }
+        if (pc != null && from != pc) return               // another PC's
+        val rssi = r.rssi
+        if (rssi <= -100 || rssi >= 0) return
+        val now = SystemClock.elapsedRealtime()
+        heardNow.add(rssi)
+        if (now - since >= 10_000) {
+            val h = heardNow.sorted()
+            Log.i("AbxNear", "heard the PC ${h.size} times in ${(now - since) / 1000} s: ${h.first()} to ${h.last()}, middle ${h[h.size / 2]} dBm, close is $close, ${if (armed) "ready" else "waiting to see it away"}")
+            heardNow.clear(); since = now
+        }
+        calibrating?.let { it.add(rssi); return }
+        recent.addLast(now to rssi)
+        while (recent.size > 8 || now - recent.first().first > 1000) recent.removeFirst()   // the last second only
+        if (recent.size < 3) return
+        val sorted = recent.map { it.second }.sorted()
+        val level = sorted[(sorted.size - 1) / 2]          // the middle one
+        if (level < close - AWAY) armed = true              // clearly away: the next arrival counts
+        else if (armed && level >= close) { armed = false; Log.i("AbxNear", "brought close: $level dBm"); onHit?.invoke(level) }
+    }
+
+    /** Eight seconds of readings with the phone held where it will be tapped, for the PC to set "close" from. */
+    fun calibrate(done: (List<Int>) -> Unit) {
+        if (scanCb == null) { done(emptyList()); return }
+        val got = mutableListOf<Int>()
+        calibrating = got; recent.clear(); armed = false
+        Handler(Looper.getMainLooper()).postDelayed({ if (calibrating === got) calibrating = null; Log.i("AbxNear", "calibrating heard ${got.size}"); done(got) }, 8000)
     }
 }

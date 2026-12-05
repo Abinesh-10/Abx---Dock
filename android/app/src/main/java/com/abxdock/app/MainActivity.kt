@@ -132,6 +132,14 @@ class MainActivity : Activity() {
         })
         applyScreen()
         registerReceiver(bluetooth, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED))
+        NearBeacon.onHit = { level -> js("window.onNearHit && window.onNearHit($level)") }
+        // Listening for the PC came later than the hello: a phone already allowed "Nearby devices" gets it with no
+        // question asked (Android grants it at once), asked only once so a refusal is never asked again.
+        if (android.os.Build.VERSION.SDK_INT >= 31 && NearBeacon.wanted(this) && NearBeacon.allowed(this) && !NearBeacon.canHear(this)
+            && !prefs.getBoolean("nearHearAsked", false)) {
+            prefs.edit().putBoolean("nearHearAsked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_SCAN), 41)
+        }
         NearBeacon.start(this)
     }
     override fun onStop() {
@@ -634,9 +642,18 @@ class Bridge(private val a: MainActivity) {
     // ---- bring it close ----
     @JavascriptInterface fun nearState(): String = NearBeacon.state(a)
     @JavascriptInterface fun nearId(): String = NearBeacon.id(a)
+    @JavascriptInterface fun nearMode(): String = NearBeacon.mode(a)
+    @JavascriptInterface fun nearConfig(pc: String, close: Int) {
+        NearBeacon.pc = pc.takeIf { Regex("^[0-9a-f]{8}$").matches(it) }
+        NearBeacon.close = close.coerceIn(-90, -15)
+    }
+    @JavascriptInterface fun nearCalibrate() = a.runOnUiThread {
+        NearBeacon.calibrate { v -> a.js("window.onNearCal && window.onNearCal(${org.json.JSONArray(v)})") }
+    }
     @JavascriptInterface fun setNear(on: Boolean) = a.runOnUiThread {
         NearBeacon.want(a, on)
-        if (on && !NearBeacon.allowed(a) && android.os.Build.VERSION.SDK_INT >= 31) a.requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_ADVERTISE), 41)
+        if (on && android.os.Build.VERSION.SDK_INT >= 31 && (!NearBeacon.allowed(a) || !NearBeacon.canHear(a)))
+            a.requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_ADVERTISE), 41)
         else if (on) NearBeacon.start(a)
     }
     @JavascriptInterface fun dropFx() = a.runOnUiThread { DropFx.play(a.web) }

@@ -96,19 +96,81 @@ public static class Near
         List<int> got;
         lock (Gate) { got = calibrating; calibrating = null; }
         Server.Diag($"near: calibrating heard {got?.Count ?? 0} hellos");
-        if (got == null || got.Count < 3) return "Couldn’t hear the phone. Keep AbxDock open on it with Bluetooth on, and try again";
+        var (line, msg) = Judge(got, Floor);
+        if (line is int l) Store.Update(d => d.pc.nearRssi = l);
+        return msg;
+    }
+
+    /// <summary>Eight seconds of readings taken up close become the line for "close", or a word on what went wrong.</summary>
+    public static (int? line, string msg) Judge(List<int> got, int floor)
+    {
+        if (got == null || got.Count < 3) return (null, "Couldn’t hear the phone. Keep AbxDock open on it with Bluetooth on, and try again");
         var sorted = got.OrderBy(x => x).ToList();
         var typical = sorted[sorted.Count / 2];
-        // "Close" can't be weaker than Floor, so a spot that reads near or under it could never cross the line again:
-        // keep only a spot with a few dB to spare, and send the owner looking for where this PC's Bluetooth really is.
-        if (typical < Floor + 3)
+        // "Close" can't be weaker than the floor, so a spot that reads near or under it could never cross the line again:
+        // keep only a spot with a few dB to spare, and send the owner looking for where the Bluetooth really is.
+        if (typical < floor + 3)
         {
             Server.Diag($"near: that spot reads {typical} dBm, too weak to use");
-            return $"That spot reads weak ({typical} dBm), so this PC’s Bluetooth sits somewhere else. Hold the phone against another part, such as a top corner of the screen or beside the keyboard, and calibrate again";
+            return (null, $"That spot reads weak ({typical} dBm). Hold the top edge of the phone against the top of the screen, beside the camera, and calibrate again");
         }
-        var threshold = Math.Clamp(typical - 5, Floor, -20);
-        Store.Update(d => d.pc.nearRssi = threshold);
+        var threshold = Math.Clamp(typical - 5, floor, -20);
         Server.Diag($"near: calibrated, held close reads {typical} dBm, threshold {threshold}");
-        return "Set. Bring the phone to that spot to greet this PC";
+        return (threshold, "Set. Bring the phone to that spot to greet this PC");
+    }
+
+    // ---- the other way round: this PC says a hello and the phone listens ----
+    // This PC's Bluetooth is busy with earbud audio and catches only a hello or two a second from a phone. The phone's is
+    // free to listen nearly all the time and hears the PC many times a second, so a phone that may listen judges "close"
+    // itself, against a line this PC keeps (it is set by the same calibration, with the phone doing the hearing).
+    static BluetoothLEAdvertisementPublisher publisher;
+    /// <summary>This PC's own hello number: four random bytes, made once.</summary>
+    public static string PcId
+    {
+        get
+        {
+            var id = Store.D.pc.nearPc;
+            if (id is { Length: 8 }) return id;
+            id = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+            Store.Update(d => d.pc.nearPc = id);
+            return id;
+        }
+    }
+    // This PC's hello arrives at a phone some 15 dB stronger than the phone's at this PC (about -50 dBm from 40 cm away),
+    // so "close" is held to a stronger floor, and before calibration only a really close reading counts.
+    public const int HearFloor = -45;
+    public static bool HearCalibrated => Store.D.pc.nearHear is < -15 and >= HearFloor;
+    public static int HearThreshold => Store.D.pc.nearHear is var v and < -15 and >= HearFloor ? v : -38;
+    /// <summary>"on", "off" or "no-bluetooth".</summary>
+    public static string BeaconStatus { get; private set; } = "off";
+
+    public static void Beacon(bool on)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (on && publisher == null)
+                {
+                    var w = new Windows.Storage.Streams.DataWriter();
+                    w.WriteBytes("ABXP"u8.ToArray());
+                    w.WriteBytes(Convert.FromHexString(PcId));
+                    var p = new BluetoothLEAdvertisementPublisher();
+                    p.Advertisement.ManufacturerData.Add(new BluetoothLEManufacturerData(Company, w.DetachBuffer()));
+                    p.StatusChanged += (s, e) =>
+                    {
+                        if (e.Status != BluetoothLEAdvertisementPublisherStatus.Aborted) return;
+                        lock (Gate) if (publisher == s) { publisher = null; BeaconStatus = "no-bluetooth"; }
+                        Server.Diag("near: this PC's hello stopped, " + e.Error);
+                    };
+                    p.Start();
+                    publisher = p;
+                    BeaconStatus = "on";
+                    Server.Diag("near: saying this PC's hello, for a phone to listen for");
+                }
+                else if (!on && publisher != null) { publisher.Stop(); publisher = null; BeaconStatus = "off"; Server.Diag("near: stopped this PC's hello"); }
+            }
+            catch (Exception e) { publisher = null; BeaconStatus = "no-bluetooth"; Server.Diag("near: hello, " + e.Message); }
+        }
     }
 }

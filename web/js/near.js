@@ -14,8 +14,14 @@ const SAY = {
   unsupported: 'This device can’t send the Bluetooth hello',
   on: 'On. Hold the phone against the PC while AbxDock is open',
 };
-// tells the PC which Bluetooth hello is this phone's, so only paired phones get a response
-const tell = () => has && send({ t: 'near-id', id: native.nearState() === 'on' ? native.nearId() : '' });
+// Tells the PC how this phone does it: listening for the PC's hello itself ("hear", Android 12 and later), or saying
+// its own hello for the PC to listen for (then the PC learns which hello is this phone's, so only paired phones count).
+const mode = () => native.nearMode?.() || 'say';
+function tell() {
+  if (!has) return;
+  const live = native.nearState() === 'on', hear = live && mode() === 'hear';
+  send({ t: 'near-id', id: live && !hear ? native.nearId() : '', hear });
+}
 function paint() {
   const state = native.nearState();
   $('#nearSw').classList.toggle('on', state !== 'off');
@@ -43,6 +49,11 @@ if (has) {
     if (!native.openSpacedesk()) toast('Install “spacedesk” from the Play Store first', 3600);
   };
   on('link', (up) => { if (up) tell(); });
+  // listening: the PC says which hello is its own and how strong is close; the phone says when it arrives close
+  on('near-cfg', (m) => native.nearConfig?.(String(m.pc || ''), m.close | 0));
+  on('near-cal', () => { if (native.nearCalibrate) native.nearCalibrate(); else send({ t: 'near-cal', v: [] }); });
+  window.onNearHit = (level) => send({ t: 'near-hit', rssi: level });
+  window.onNearCal = (v) => send({ t: 'near-cal', v });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { paint(); tell(); } });
 }
 

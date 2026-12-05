@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- "bring it close": the phone's short Bluetooth hello while the app is on screen -->
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <!-- ... and, on Android 12 and later, listening for the PC's own hello instead (never used to find a location) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
