@@ -99,7 +99,13 @@ public static class Near
         if (got == null || got.Count < 3) return "Couldn’t hear the phone. Keep AbxDock open on it with Bluetooth on, and try again";
         var sorted = got.OrderBy(x => x).ToList();
         var typical = sorted[sorted.Count / 2];
-        if (typical < Floor - 2) return $"That reads like arm’s length ({typical} dBm). Hold the phone right against the PC, then calibrate again";
+        // "Close" can't be weaker than Floor, so a spot that reads near or under it could never cross the line again:
+        // keep only a spot with a few dB to spare, and send the owner looking for where this PC's Bluetooth really is.
+        if (typical < Floor + 3)
+        {
+            Server.Diag($"near: that spot reads {typical} dBm, too weak to use");
+            return $"That spot reads weak ({typical} dBm), so this PC’s Bluetooth sits somewhere else. Hold the phone against another part, such as a top corner of the screen or beside the keyboard, and calibrate again";
+        }
         var threshold = Math.Clamp(typical - 5, Floor, -20);
         Store.Update(d => d.pc.nearRssi = threshold);
         Server.Diag($"near: calibrated, held close reads {typical} dBm, threshold {threshold}");
