@@ -16,6 +16,7 @@ class ClipSendActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         if (!hasFocus || done) return
         done = true
+        intent?.getIntExtra("note", 0)?.takeIf { it != 0 }?.let { (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(it) }
         val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
         val clip = runCatching { cm.primaryClip }.getOrNull()
         // a picture (a screenshot just taken) goes as a picture

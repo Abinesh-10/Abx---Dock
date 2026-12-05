@@ -96,13 +96,16 @@ object NearBeacon {
     @Volatile var pc: String? = null                    // the PC's hello number, once the dock link says it
     @Volatile var close = -38                           // how strong the hello must arrive, set by the PC's calibration
     private const val AWAY = 10                         // this many dB under "close" counts as taken away
-    var onHit: ((Int) -> Unit)? = null
+    var onHit: ((Int) -> Unit)? = null                 // the dock is on screen: its page greets the PC
+    var onAway: ((Int) -> Unit)? = null                // AbxDock is in the background: its link offers what to send
+    @Volatile var front = false                         // the dock is on screen
     private var scanCb: ScanCallback? = null
     private val recent = ArrayDeque<Pair<Long, Int>>()
     private var armed = false
     private var calibrating: MutableList<Int>? = null
     private val heardNow = mutableListOf<Int>()        // for the log: what it heard in the last ten seconds
     private var since = 0L
+    private var scanFrom = 0L
 
     @SuppressLint("MissingPermission")
     private fun listen(c: Context) {
@@ -115,7 +118,7 @@ object NearBeacon {
             override fun onScanResult(type: Int, r: ScanResult) = heard(r)
             override fun onScanFailed(errorCode: Int) { Log.w("AbxNear", "can't listen: $errorCode"); scanCb = null }
         }
-        recent.clear(); armed = false; heardNow.clear(); since = SystemClock.elapsedRealtime()
+        recent.clear(); armed = false; heardNow.clear(); since = SystemClock.elapsedRealtime(); scanFrom = since
         scanCb = cb
         runCatching { scanner.startScan(listOf(filter), settings, cb) }.onFailure { scanCb = null }
     }
@@ -141,7 +144,16 @@ object NearBeacon {
         val sorted = recent.map { it.second }.sorted()
         val level = sorted[(sorted.size - 1) / 2]          // the middle one
         if (level < close - AWAY) armed = true              // clearly away: the next arrival counts
-        else if (armed && level >= close) { armed = false; Log.i("AbxNear", "brought close: $level dBm"); onHit?.invoke(level) }
+        else if (armed && level >= close) {
+            armed = false
+            Log.i("AbxNear", "brought close: $level dBm${if (front) "" else ", from another app"}")
+            if (front) onHit?.invoke(level) else onAway?.invoke(level)
+        }
+    }
+
+    /** Android quietly slows a scan that has run for half an hour; a fresh start every twenty minutes keeps it quick. */
+    fun freshen(c: Context) {
+        if (scanCb != null && SystemClock.elapsedRealtime() - scanFrom > 20 * 60_000L) { stop(c); start(c) }
     }
 
     /** Eight seconds of readings with the phone held where it will be tapped, for the PC to set "close" from. */

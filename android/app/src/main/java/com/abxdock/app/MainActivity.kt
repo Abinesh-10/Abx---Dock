@@ -133,6 +133,7 @@ class MainActivity : Activity() {
         applyScreen()
         registerReceiver(bluetooth, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED))
         NearBeacon.onHit = { level -> js("window.onNearHit && window.onNearHit($level)") }
+        NearBeacon.front = true
         // Listening for the PC came later than the hello: a phone already allowed "Nearby devices" gets it with no
         // question asked (Android grants it at once), asked only once so a refusal is never asked again.
         if (android.os.Build.VERSION.SDK_INT >= 31 && NearBeacon.wanted(this) && NearBeacon.allowed(this) && !NearBeacon.canHear(this)
@@ -144,7 +145,8 @@ class MainActivity : Activity() {
     }
     override fun onStop() {
         super.onStop()
-        NearBeacon.stop(this)
+        NearBeacon.front = false
+        if (LinkService.live?.nearAway() != true) NearBeacon.stop(this)      // or it keeps listening from the background
         runCatching { unregisterReceiver(power) }
         runCatching { unregisterReceiver(bluetooth) }
         if (!inCall) { web.onPause(); web.pauseTimers() }
@@ -643,6 +645,16 @@ class Bridge(private val a: MainActivity) {
     @JavascriptInterface fun nearState(): String = NearBeacon.state(a)
     @JavascriptInterface fun nearId(): String = NearBeacon.id(a)
     @JavascriptInterface fun nearMode(): String = NearBeacon.mode(a)
+    /** The greeting's "Newest photo": the latest picture on the phone (a WhatsApp one just opened, say) goes to the PC. */
+    @JavascriptInterface fun sendNewestPhoto(): Boolean {
+        val media = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val id = runCatching { a.contentResolver.query(media, arrayOf("_id"), null, null, "date_added DESC")?.use { if (it.moveToFirst()) it.getLong(0) else null } }.getOrNull() ?: return false
+        a.runOnUiThread {
+            a.startActivity(android.content.Intent(a, ShareActivity::class.java).setAction(android.content.Intent.ACTION_SEND).setType("image/*")
+                .putExtra(android.content.Intent.EXTRA_STREAM, android.content.ContentUris.withAppendedId(media, id)))
+        }
+        return true
+    }
     @JavascriptInterface fun nearConfig(pc: String, close: Int) {
         NearBeacon.pc = pc.takeIf { Regex("^[0-9a-f]{8}$").matches(it) }
         NearBeacon.close = close.coerceIn(-90, -15)

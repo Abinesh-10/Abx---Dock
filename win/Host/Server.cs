@@ -602,6 +602,11 @@ public static partial class Server
                 catch { }
                 await Reply(ctx, 204);
                 return;
+            // "bring it close" with AbxDock in the background on the phone
+            case "/api/phone/near" when post:
+                Presence.Heard(ctx.Connection.RemoteIpAddress);
+                await Reply(ctx, 200, NearAway(tok, await Body(ctx)));
+                return;
             case "/api/phone/poll":
                 Presence.Heard(ctx.Connection.RemoteIpAddress);
                 await Reply(ctx, 200, await PhoneHub.Poll(tok, ctx.RequestAborted));

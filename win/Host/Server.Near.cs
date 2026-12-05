@@ -22,6 +22,33 @@ public static partial class Server
     static TaskCompletionSource<List<int>> hearCal;
     static WebSocket hearCalFrom;
 
+    // phones listening with AbxDock in the background (their background link says so every half minute), by token
+    static readonly ConcurrentDictionary<string, DateTime> AwayHearers = new();
+    static System.Threading.Timer awayTimer;
+
+    static void BeaconUpdate() =>
+        Near.Beacon(!Hearers.IsEmpty || AwayHearers.Values.Any(t => DateTime.UtcNow - t < TimeSpan.FromSeconds(75)));
+
+    /// <summary>A phone's background link: it listens away from the dock ("hear"), or was brought close there ("hit").</summary>
+    public static object NearAway(string tok, JsonElement b)
+    {
+        switch (S(b, "a"))
+        {
+            case "hear":
+                if (b.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True) AwayHearers[tok] = DateTime.UtcNow;
+                else AwayHearers.TryRemove(tok, out _);
+                break;
+            case "hit" when AwayHearers.ContainsKey(tok):
+                var name = DeviceBook.NameOf(tok) ?? "Phone";
+                Diag($"near: {name} brought close from another app (it hears this PC at {Int(b, "rssi", 127)} dBm, close is {Near.HearThreshold})");
+                Dropped?.Invoke(name);
+                break;
+        }
+        awayTimer ??= new System.Threading.Timer(_ => BeaconUpdate(), null, 30_000, 30_000);
+        BeaconUpdate();
+        return new { pc = Near.PcId, close = Near.HearThreshold };
+    }
+
     static void NearId(WebSocket ws, string id, bool hear = false)
     {
         foreach (var k in NearIds.Where(p => p.Value == ws).Select(p => p.Key).ToList()) NearIds.TryRemove(k, out _);
@@ -33,7 +60,7 @@ public static partial class Server
         }
         if (!nearWired) { nearWired = true; Near.Close += NearClose; }
         Near.Listen(!NearIds.IsEmpty);
-        Near.Beacon(!Hearers.IsEmpty);
+        BeaconUpdate();
         if (Hearers.ContainsKey(ws)) NearCfg(ws);
     }
 

@@ -79,6 +79,7 @@ class LinkService : Service() {
             })
         }
         watchClipboard()
+        runCatching { registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) }) }
         return START_STICKY
     }
 
@@ -87,6 +88,8 @@ class LinkService : Service() {
         if (live === this) live = null
         runCatching { unregisterReceiver(batReceiver) }
         runCatching { unregisterReceiver(btReceiver) }
+        runCatching { unregisterReceiver(screen) }
+        if (!NearBeacon.front) NearBeacon.stop(this)
         logcat?.destroy()
         shotObserver?.let { runCatching { contentResolver.unregisterContentObserver(it) } }
         super.onDestroy()
@@ -259,7 +262,7 @@ class LinkService : Service() {
     private fun statusLoop() {
         while (running) {
             if (SystemClock.elapsedRealtime() - wakeAt > 3_600_000L || !Wake.known(this)) { wakeAt = SystemClock.elapsedRealtime(); out.execute { Wake.refresh(this) } }
-            ui.post { watchScreenshots() }
+            ui.post { watchScreenshots(); nearAway() }
             if (SystemClock.elapsedRealtime() - batSentAt > 60_000) out.execute { sendBattery() }       // a heartbeat: the PC shows it only while it keeps arriving
             if (SystemClock.elapsedRealtime() - budsAt > 60_000) out.execute { sendBuds() }
             sleep(5000)
@@ -428,6 +431,85 @@ class LinkService : Service() {
                 sendClipImage(android.content.ContentUris.withAppendedId(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id))
             }
         }
+    }
+
+    // ---- "bring it close" away from AbxDock: listening goes on here while the screen is on, and holding the phone against
+    // the PC brings up a card with the newest photo (say, the WhatsApp picture just opened), to send with one tap ----
+    private var nearOn = false
+    private var nearSaid = 0L
+    private val screen = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { nearAway() } }
+
+    /** Listens for the PC while the dock isn't on screen. False when it shouldn't (screen off, turned off, older Android). */
+    fun nearAway(): Boolean {
+        val lit = (getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+        val want = !NearBeacon.front && lit && NearBeacon.state(this) == "on" && NearBeacon.mode(this) == "hear"
+        if (want) { NearBeacon.onAway = { level -> nearHit(level) }; NearBeacon.start(this); NearBeacon.freshen(this) }
+        else if (!NearBeacon.front) NearBeacon.stop(this)
+        val now = SystemClock.elapsedRealtime()
+        if (want != nearOn || (want && now - nearSaid > 30_000)) {            // the PC says its hello only while someone listens
+            nearOn = want; nearSaid = now
+            out.execute {
+                val r = PcLink.call(this, "POST", "api/phone/near", JSONObject().put("a", "hear").put("on", want)) ?: return@execute
+                if (r.first != 200) return@execute
+                runCatching { JSONObject(r.second) }.getOrNull()?.let { j ->
+                    j.optString("pc").takeIf { Regex("^[0-9a-f]{8}$").matches(it) }?.let { NearBeacon.pc = it }
+                    if (j.has("close")) NearBeacon.close = j.optInt("close", NearBeacon.close).coerceIn(-90, -15)
+                }
+            }
+        }
+        return want
+    }
+
+    private fun nearHit(level: Int) {
+        out.execute { PcLink.call(this, "POST", "api/phone/near", JSONObject().put("a", "hit").put("rssi", level)) }   // the PC's own greeting
+        out.execute { runCatching { showNearCard() } }
+    }
+
+    private data class Photo(val uri: android.net.Uri, val from: String, val added: Long)
+    private fun newestPhoto(): Photo? = runCatching {
+        val media = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        contentResolver.query(media, arrayOf("_id", "bucket_display_name", "date_added"), null, null, "date_added DESC")?.use { c ->
+            if (!c.moveToFirst()) null
+            else Photo(android.content.ContentUris.withAppendedId(media, c.getLong(0)), c.getString(1) ?: "", c.getLong(2))
+        }
+    }.getOrNull()
+
+    private fun ago(sec: Long): String {
+        val s = System.currentTimeMillis() / 1000 - sec
+        return when {
+            s < 60 -> "just now"
+            s < 3600 -> "${s / 60} min ago"
+            s < 86_400 -> "${s / 3600} h ago"
+            else -> "${s / 86_400} d ago"
+        }
+    }
+
+    private fun showNearCard() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel("near") == null) {
+            nm.createNotificationChannel(NotificationChannel("near", "Bring it close", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "What to send when you hold the phone against your PC from another app"
+                setShowBadge(false); setSound(null, null); enableVibration(true); vibrationPattern = longArrayOf(0, 16, 70, 26)
+            })
+        }
+        val host = PcLink.pc(this)?.host ?: "your PC"
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val photo = if (canReadImages()) newestPhoto() else null
+        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "near") else @Suppress("DEPRECATION") Notification.Builder(this)
+        b.setSmallIcon(R.drawable.ic_stat).setContentTitle("Send to $host").setAutoCancel(true).setTimeoutAfter(30_000)
+            .setContentIntent(PendingIntent.getActivity(this, 62, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags))
+        if (photo != null) {
+            val from = if (photo.from.contains("whatsapp", true)) "WhatsApp" else photo.from.ifBlank { "Photos" }
+            val send = Intent(this, ShareActivity::class.java).setAction(Intent.ACTION_SEND).setType("image/*")
+                .putExtra(Intent.EXTRA_STREAM, photo.uri).putExtra("note", 89).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val thumb = if (Build.VERSION.SDK_INT >= 29) runCatching { contentResolver.loadThumbnail(photo.uri, android.util.Size(720, 720), null) }.getOrNull() else null
+            b.setContentText("Newest photo · $from · ${ago(photo.added)}")
+            if (thumb != null) b.setLargeIcon(thumb).setStyle(Notification.BigPictureStyle().bigPicture(thumb).bigLargeIcon(null as android.graphics.drawable.Icon?))
+            b.addAction(Notification.Action.Builder(null, "Send photo", PendingIntent.getActivity(this, 60, send, flags)).build())
+        } else b.setContentText(if (canReadImages()) "No photos yet. Send what you copied?" else "Send what you copied?")
+        val clip = Intent(this, ClipSendActivity::class.java).putExtra("note", 89).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        b.addAction(Notification.Action.Builder(null, "Send clipboard", PendingIntent.getActivity(this, 61, clip, flags)).build())
+        nm.notify(89, b.build())
     }
 
     // ---- a picture copied on the PC lands on the phone's clipboard (through our own little content provider) ----

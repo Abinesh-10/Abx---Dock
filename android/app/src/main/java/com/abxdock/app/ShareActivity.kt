@@ -19,6 +19,7 @@ class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val i = intent
+        i?.getIntExtra("note", 0)?.takeIf { it != 0 }?.let { (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).cancel(it) }
         val uris = ArrayList<Uri>()
         val new = android.os.Build.VERSION.SDK_INT >= 33
         when (i?.action) {

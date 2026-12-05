@@ -157,6 +157,7 @@ notch.addEventListener('pointerenter', (e) => {
   inside = true; clearTimeout(leaveT);
   if (view === 'toast') { toast.until = Infinity; clearTimeout(fullT); fullT = setTimeout(() => { if (inside && view === 'toast') expandToast(true); }, 140); return; }      // reading a banner holds it and shows all of it; it doesn't open the notch
   if (view === 'notice' && notice?.url) { notice.until = Infinity; return; }
+  if (view === 'near' && drop) { drop.until = Infinity; return; }   // a phone just brought close: its buttons stay put to be clicked
   // Pushed against the top edge = a deliberate reach for it: open on the spot. Brushing past lower down needs a
   // brief 60 ms dwell, so the pointer crossing the notch on its way somewhere doesn't pop it open.
   if (e.clientY <= 4 * zoom) setOpen(true);
@@ -167,11 +168,12 @@ notch.addEventListener('pointerleave', () => {
   if (replying) { watchReply(); return; }          // an open, empty reply field closes by itself once the pointer has gone
   if (toast && toast.until === Infinity && !toast.call) { toast.until = Date.now() + 1800; return; }
   if (notice && notice.until === Infinity) { notice.until = Date.now() + 2500; return; }
+  if (drop && drop.until === Infinity) { drop.until = Date.now() + 2500; setTimeout(refresh, 2600); return; }
   leaveT = setTimeout(() => { if (!dragging && !scrubbing && !hudDrag && ibTarget == null && !todoTyping()) setOpen(false); }, 240);
 });
 notch.addEventListener('pointerdown', (e) => {
   if (e.button === 2) { e.preventDefault(); openTo('settings'); return; }
-  if (view === 'toast') return;                                   // handled by the banner itself
+  if (view === 'toast' || view === 'near') return;               // handled by the banner or the greeting itself
   if (view === 'notice' && notice?.url) { post({ t: 'open-url', url: notice.url }); notice.until = 0; refresh(); return; }
   if (!open) { clearTimeout(enterT); setOpen(true); }
 });

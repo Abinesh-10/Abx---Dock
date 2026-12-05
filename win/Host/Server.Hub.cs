@@ -37,7 +37,7 @@ public static partial class Server
     }
 
     static string RouteOf(string ip) =>
-        ip is "127.0.0.1" or "::1" ? "usb" : TailnetAddresses().Count > 0 && System.Net.IPAddress.TryParse(ip, out var a) && IsTailnet(a) ? "tailscale" : "wifi";
+        ip is "127.0.0.1" or "::1" ? (Usb.Cable ? "usb" : "wifi") : TailnetAddresses().Count > 0 && System.Net.IPAddress.TryParse(ip, out var a) && IsTailnet(a) ? "tailscale" : "wifi";
 
     static bool fwOk = true; static DateTime fwAt = DateTime.MinValue;
     public static string PhoneVersion() { var name = DeviceBook.Active?.name; return Links.Values.Where(l => l.phone && l.ver != "").OrderByDescending(l => l.name == name).Select(l => l.ver).FirstOrDefault() ?? ""; }

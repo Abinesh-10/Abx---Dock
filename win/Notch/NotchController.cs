@@ -145,6 +145,11 @@ public sealed class NotchController : IDisposable
 
     void SendFromPc(string what)
     {
+        if (what == "screen")
+        {
+            _ = System.Threading.Tasks.Task.Run(async () => h.Post(new { t = "notice", kind = "sent", text = await Scrcpy.Show(DeviceBook.Active?.ip?.ToString() ?? "") }));
+            return;
+        }
         if (what == "clip")
         {
             string text = ""; try { text = System.Windows.Clipboard.GetText(); } catch { }

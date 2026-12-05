@@ -13,6 +13,7 @@ const SAY = {
   bluetooth: 'Turn Bluetooth on (on the phone and the PC)',
   unsupported: 'This device can’t send the Bluetooth hello',
   on: 'On. Hold the phone against the PC while AbxDock is open',
+  anywhere: 'On. Hold the phone against the PC, here or in any other app, and it offers your newest photo',
 };
 // Tells the PC how this phone does it: listening for the PC's hello itself ("hear", Android 12 and later), or saying
 // its own hello for the PC to listen for (then the PC learns which hello is this phone's, so only paired phones count).
@@ -25,7 +26,7 @@ function tell() {
 function paint() {
   const state = native.nearState();
   $('#nearSw').classList.toggle('on', state !== 'off');
-  $('#nearSub').textContent = SAY[state] || SAY.off;
+  $('#nearSub').textContent = state === 'on' && mode() === 'hear' ? SAY.anywhere : SAY[state] || SAY.off;
 }
 function paintScreen() {
   const mode = native.screenMode();
@@ -66,7 +67,7 @@ function greet(pc) {
     sheet.className = 'drop-sheet';
     sheet.hidden = true;
     sheet.innerHTML = '<div class="ds-card"><span class="ds-ic"><i class="ph ph-laptop"></i></span><b></b><small>Connected up close</small>'
-      + '<div class="ds-acts"><button data-do="files"><i class="ph-fill ph-paper-plane-tilt"></i>Send files</button><button data-do="clip"><i class="ph-fill ph-clipboard-text"></i>Send clipboard</button></div>'
+      + '<div class="ds-acts"><button data-do="files"><i class="ph-fill ph-paper-plane-tilt"></i>Send files</button><button data-do="photo"><i class="ph-fill ph-image"></i>Newest photo</button></div>'
       + '<button class="ds-x" data-do="close">Done</button></div>';
     document.body.appendChild(sheet);
     sheet.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -75,7 +76,7 @@ function greet(pc) {
       if (!what) return;
       buzz(8);
       if (what === 'files') native?.sendToPc?.();
-      if (what === 'clip') sendClip();
+      if (what === 'photo') { if (native?.sendNewestPhoto) { if (!native.sendNewestPhoto()) toast('No photos to send yet', 2600); } else sendClip(); }
       close();
     });
   }

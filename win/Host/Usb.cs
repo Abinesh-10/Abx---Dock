@@ -34,6 +34,10 @@ public static class Usb
         return output;
     }
 
+    /// <summary>A phone is on a real cable. adb also runs over Wi-Fi (wireless debugging, "ip:port" or "adb-…" names), and the
+    /// same tunnel then carries the link, so arriving through the tunnel alone doesn't mean a cable.</summary>
+    public static bool Cable { get; private set; }
+
     public static void Start()
     {
         Adb = FindAdb();
@@ -55,6 +59,7 @@ public static class Usb
                         if (linked.Add(serial) && !serial.Contains(':')) Activity.Raise("phone", "USB device ready");
                     }
                     linked.IntersectWith(now);
+                    Cable = now.Any(s => !s.Contains(':') && !s.StartsWith("adb-"));
                 }
                 catch { }
                 await Task.Delay(4000);
