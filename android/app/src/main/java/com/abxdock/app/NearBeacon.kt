@@ -139,11 +139,17 @@ object NearBeacon {
         }
         calibrating?.let { it.add(rssi); return }
         recent.addLast(now to rssi)
-        while (recent.size > 8 || now - recent.first().first > 1000) recent.removeFirst()   // the last second only
-        if (recent.size < 3) return
-        val sorted = recent.map { it.second }.sorted()
-        val level = sorted[(sorted.size - 1) / 2]          // the middle one
-        if (level < close - AWAY) armed = true              // clearly away: the next arrival counts
+        while (recent.size > 8 || now - recent.first().first > 3000) recent.removeFirst()
+        // Hellos come thick or thin: a PC radio busy with earbud audio may get only one a second through. Thick, the
+        // last second's are judged by their middle; thin, the last two must agree (both strong to count as close,
+        // both weak to count as away), so a single stray reading still does nothing
+        val fresh = recent.filter { now - it.first <= 1000 }
+        val judged = if (fresh.size >= 3) fresh else recent.toList().takeLast(2)
+        if (judged.size < 2) return
+        val sorted = judged.map { it.second }.sorted()
+        val level = sorted[(sorted.size - 1) / 2]          // the middle one, or the weaker of two
+        if (armed && rssi >= close) Log.i("AbxNear", "a close hello: $rssi dBm, ${judged.size} judged, level $level")
+        if (sorted[sorted.size / 2] < close - AWAY) armed = true   // clearly away: the next arrival counts
         else if (armed && level >= close) {
             armed = false
             Log.i("AbxNear", "brought close: $level dBm${if (front) "" else ", from another app"}")
