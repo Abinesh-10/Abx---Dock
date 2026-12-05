@@ -95,7 +95,7 @@ object NearBeacon {
     // seen clearly away. "Close" is judged on the middle of the last few readings, so one stray strong one does nothing.
     @Volatile var pc: String? = null                    // the PC's hello number, once the dock link says it
     @Volatile var close = -38                           // how strong the hello must arrive, set by the PC's calibration
-    private const val AWAY = 10                         // this many dB under "close" counts as taken away
+    private const val AWAY = 5                          // this many dB under "close" counts as taken away: back on the table beside the PC is enough
     var onHit: ((Int) -> Unit)? = null                 // the dock is on screen: its page greets the PC
     var onAway: ((Int) -> Unit)? = null                // AbxDock is in the background: its link offers what to send
     @Volatile var front = false                         // the dock is on screen
