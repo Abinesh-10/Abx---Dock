@@ -71,6 +71,7 @@ public sealed class PcPrefs
     public bool clipHistory { get; set; } = true;    // AbxHub keeps the last things copied on this PC (in memory only)
     public bool aiStop { get; set; } = true;         // stop Ollama after it has been idle
     public int aiIdleMin { get; set; } = 3;          // ... for this many minutes
+    public string name { get; set; } = "";           // what this PC is called on the phone and in AbxHub; "" = its Windows name
     public Dictionary<string, string> nicks { get; set; } = new();   // the name the user gave a device, by the name it calls itself
     public bool callOnAlarm { get; set; }            // call the phone when a reminder rings and nobody has answered it
     public string adbIp { get; set; } = "";           // where the phone's Wi-Fi adb is (learned when it is plugged in)

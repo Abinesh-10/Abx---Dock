@@ -280,7 +280,9 @@ public static partial class Server
                 {
                     var b = await Body(ctx);
                     var dev = S(b, "dev") ?? ""; var nick = (S(b, "name") ?? "").Trim();
-                    if (dev != "") Store.Update(d => { if (nick == "" || nick == dev) d.pc.nicks.Remove(dev); else d.pc.nicks[dev] = nick.Length > 30 ? nick[..30] : nick; });
+                    if (nick.Length > 30) nick = nick[..30];
+                    if (dev == "@pc") Store.Update(d => d.pc.name = nick == Environment.MachineName ? "" : nick);      // this PC itself
+                    else if (dev != "") Store.Update(d => { if (nick == "" || nick == dev) d.pc.nicks.Remove(dev); else d.pc.nicks[dev] = nick.Length > 30 ? nick[..30] : nick; });
                     await Reply(ctx, 200, new { });
                     return;
                 }

@@ -154,7 +154,7 @@ function renderDevices() {
   const pc = st.pc;
   // earbuds belong on the card of whatever they are connected to
   const buds = (via, dev) => (st.buds || []).filter((b) => b.via === via && (!dev || b.dev === dev)).slice(0, 3).map((b) => `<div class="bud">${emo('1f3a7')}<span>${esc(b.name)}</span><b>${b.level}%</b></div>`).join('');
-  const pcCard = `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4bb')}</div><div class="dev-n"><b>${esc(pc.name)}</b><span>This PC</span></div><span class="chip ok"><i></i>Online</span></div>
+  const pcCard = `<article class="card dev"><div class="dev-top"><div class="dev-ic">${emo('1f4bb')}</div><div class="dev-n">${view.rename === '@pc' ? `<input class="field keep" id="nick" value="${esc(pc.name)}" maxlength="30" aria-label="This PC's name" style="height:30px;width:100%">` : `<b>${esc(pc.name)}</b>`}<span>This PC · <button class="link" data-act="rename" data-dev="@pc">${view.rename === '@pc' ? 'Save' : 'Rename'}</button></span></div><span class="chip ok"><i></i>Online</span></div>
     <div class="dev-chips"><span class="chip">AbxDock ${esc(st.version)}</span>${st.game ? `<span class="chip warn"><i></i>Gaming: ${esc(st.game)}</span>` : ''}</div>
     ${pc.present ? meter(pc.level, pc.plugged) : '<div class="meter"><div class="m"><b>Plugged in</b><span>No battery</span></div></div>'}
     ${buds('pc')}

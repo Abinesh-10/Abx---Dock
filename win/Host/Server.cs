@@ -68,7 +68,8 @@ public static partial class Server
         [".html"] = "text/html; charset=utf-8", [".css"] = "text/css; charset=utf-8", [".js"] = "text/javascript; charset=utf-8", [".png"] = "image/png",
         [".svg"] = "image/svg+xml", [".webmanifest"] = "application/manifest+json", [".woff2"] = "font/woff2", [".json"] = "application/json", [".webm"] = "video/webm" };
 
-    public static string Host => Environment.MachineName;
+    /// <summary>This PC's name as the owner sees it (a phone tells PCs apart by their certificate, never by name).</summary>
+    public static string Host => Store.D.pc.name is { Length: > 0 } n ? n : Environment.MachineName;
 
     /// <summary>LAN IPv4 addresses a phone can reach (no VPN / VM / WSL adapters).</summary>
     public static List<string> Addresses() =>

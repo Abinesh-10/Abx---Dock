@@ -12,12 +12,12 @@ public sealed class Tray : IDisposable
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     readonly NotifyIcon icon;
-    readonly ToolStripMenuItem pinItem, islandItem, startItem, phonesItem;
+    readonly ToolStripMenuItem title, pinItem, islandItem, startItem, phonesItem;
 
     public Tray()
     {
         var menu = new ContextMenuStrip { Renderer = new DarkRenderer(), ShowImageMargin = false, Font = new Font("Segoe UI Variable Text", 9.75f), Padding = new Padding(4) };
-        var title = new ToolStripMenuItem($"AbxDock  ·  {Server.Host}") { Enabled = false, Font = new Font("Segoe UI Variable Text", 9.75f, FontStyle.Bold) };
+        title = new ToolStripMenuItem($"AbxDock  ·  {Server.Host}") { Enabled = false, Font = new Font("Segoe UI Variable Text", 9.75f, FontStyle.Bold) };
         phonesItem = new ToolStripMenuItem("No device connected") { Enabled = false };
         var hub = new ToolStripMenuItem("Open AbxHub", null, (_, _) => Ui.Run(() => Hub.HubWindow.Open())) { Font = new Font("Segoe UI Variable Text", 9.75f, FontStyle.Bold) };
         var connect = new ToolStripMenuItem("Connect a device…", null, (_, _) => Ui.Run(ConnectWindow.Open));
@@ -52,6 +52,7 @@ public sealed class Tray : IDisposable
 
     void Refresh()
     {
+        title.Text = $"AbxDock  ·  {Server.Host}";
         pinItem.Text = $"PIN  {Store.D.pin[..3]} {Store.D.pin[3..]}   (click to copy)";
         islandItem.Text = $"Dynamic Island:  {(Store.D.island ? "On" : "Off")}";
         startItem.Text = $"Start with Windows:  {(AutoStart ? "On" : "Off")}";
