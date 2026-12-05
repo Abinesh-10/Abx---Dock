@@ -14,7 +14,9 @@ const SAY = {
   unsupported: 'This device can’t send the Bluetooth hello',
   on: 'On. Hold the phone against the PC while AbxDock is open',
   anywhere: 'On. Hold the phone against the PC, here or in any other app, and it offers your newest photo',
+  pcoff: 'Bluetooth is off on the PC, so the phone can’t hear it. Turn it on there',
 };
+let pcOff = false;                                     // the PC says its own Bluetooth is switched off
 // Tells the PC how this phone does it: listening for the PC's hello itself ("hear", Android 12 and later), or saying
 // its own hello for the PC to listen for (then the PC learns which hello is this phone's, so only paired phones count).
 const mode = () => native.nearMode?.() || 'say';
@@ -26,7 +28,7 @@ function tell() {
 function paint() {
   const state = native.nearState();
   $('#nearSw').classList.toggle('on', state !== 'off');
-  $('#nearSub').textContent = state === 'on' && mode() === 'hear' ? SAY.anywhere : SAY[state] || SAY.off;
+  $('#nearSub').textContent = state === 'on' && mode() === 'hear' ? (pcOff ? SAY.pcoff : SAY.anywhere) : SAY[state] || SAY.off;
 }
 function paintScreen() {
   const mode = native.screenMode();
@@ -51,7 +53,7 @@ if (has) {
   };
   on('link', (up) => { if (up) tell(); });
   // listening: the PC says which hello is its own and how strong is close; the phone says when it arrives close
-  on('near-cfg', (m) => native.nearConfig?.(String(m.pc || ''), m.close | 0));
+  on('near-cfg', (m) => { native.nearConfig?.(String(m.pc || ''), m.close | 0); pcOff = !!m.pcOff; paint(); });
   on('near-cal', () => { if (native.nearCalibrate) native.nearCalibrate(); else send({ t: 'near-cal', v: [] }); });
   window.onNearHit = (level) => send({ t: 'near-hit', rssi: level });
   window.onNearCal = (v) => send({ t: 'near-cal', v });

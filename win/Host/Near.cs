@@ -36,13 +36,63 @@ public static class Near
     public static string Status { get; private set; } = "off";
     public static int Last { get; private set; }
 
+    // ---- this PC's Bluetooth switch: while it is off nothing can be said or heard, and a calibration hears nothing ----
+    static Windows.Devices.Radios.Radio radio;                    // kept, or its StateChanged stops arriving
+    static Task radioTask;
+    /// <summary>False while this PC's Bluetooth is switched off (or it has none), true when on, null until known.</summary>
+    public static bool? RadioOn { get; private set; }
+    /// <summary>This PC's Bluetooth was switched on or off.</summary>
+    public static event Action RadioChanged;
+
+    public static Task WatchRadio() => radioTask ??= FindRadio();
+    static async Task FindRadio()
+    {
+        try
+        {
+            radio = (await Windows.Devices.Radios.Radio.GetRadiosAsync()).FirstOrDefault(r => r.Kind == Windows.Devices.Radios.RadioKind.Bluetooth);
+            if (radio == null) { RadioOn = false; Server.Diag("near: this PC has no Bluetooth radio"); RadioChanged?.Invoke(); return; }
+            radio.StateChanged += (_, _) => SawRadio();
+            SawRadio();
+        }
+        catch (Exception e) { Server.Diag("near: Bluetooth radio, " + e.Message); }
+    }
+    static void SawRadio()
+    {
+        var on = radio?.State == Windows.Devices.Radios.RadioState.On;
+        if (on == RadioOn) return;
+        RadioOn = on;
+        Server.Diag(on ? "near: Bluetooth on this PC is on" : "near: Bluetooth on this PC is off, so no phone can hear it");
+        RadioChanged?.Invoke();
+    }
+
+    /// <summary>The Hub's "Turn on Bluetooth". Empty when done, else what to do instead.</summary>
+    public static async Task<string> TurnRadioOn()
+    {
+        await WatchRadio();
+        if (radio == null) return "This PC has no Bluetooth AbxDock can use";
+        try
+        {
+            if (await Windows.Devices.Radios.Radio.RequestAccessAsync() == Windows.Devices.Radios.RadioAccessStatus.Allowed
+                && await radio.SetStateAsync(Windows.Devices.Radios.RadioState.On) == Windows.Devices.Radios.RadioAccessStatus.Allowed)
+            {
+                for (var i = 0; i < 20 && radio.State != Windows.Devices.Radios.RadioState.On; i++) await Task.Delay(100);
+                SawRadio();
+                if (RadioOn == true) return "";
+            }
+        }
+        catch (Exception e) { Server.Diag("near: turning Bluetooth on, " + e.Message); }
+        return "Windows didn’t let AbxDock switch it on. Turn Bluetooth on in Quick Settings (Win + A)";
+    }
+
     public static void Listen(bool on)
     {
+        _ = WatchRadio();
         lock (Gate)
         {
             try
             {
-                if (on && watcher == null)
+                if (on && RadioOn == false) { if (watcher != null) { watcher.Stop(); watcher = null; } Status = "no-bluetooth"; }
+                else if (on && watcher == null)
                 {
                     var w = new BluetoothLEAdvertisementWatcher { ScanningMode = BluetoothLEScanningMode.Passive };
                     w.SignalStrengthFilter.SamplingInterval = TimeSpan.Zero;      // every hello it catches, not one now and then
@@ -55,6 +105,7 @@ public static class Near
                     Server.Diag("near: listening for a phone brought close");
                 }
                 else if (!on && watcher != null) { watcher.Stop(); watcher = null; Status = "off"; Phones.Clear(); Server.Diag("near: stopped listening"); }
+                else if (!on) Status = "off";
             }
             catch (Exception e) { watcher = null; Status = "no-bluetooth"; Server.Diag("near: " + e.Message); }
         }
@@ -91,20 +142,22 @@ public static class Near
     /// <summary>Hold the phone where you will tap it: eight seconds of readings set what "close" means on this PC.</summary>
     public static async Task<string> Calibrate()
     {
+        if (RadioOn == false) return RadioOff;
         lock (Gate) { if (watcher == null) return "Turn on “Bring it close” on the phone and keep AbxDock open, then try again"; calibrating = new List<int>(); }
         await Task.Delay(8000);
         List<int> got;
         lock (Gate) { got = calibrating; calibrating = null; }
         Server.Diag($"near: calibrating heard {got?.Count ?? 0} hellos");
-        var (line, msg) = Judge(got, Floor);
+        var (line, msg) = Judge(got, Floor, "Couldn’t hear the phone. Keep AbxDock open on it with Bluetooth on, and try again");
         if (line is int l) Store.Update(d => d.pc.nearRssi = l);
         return msg;
     }
+    public const string RadioOff = "Bluetooth is off on this PC, so the phone can’t hear it. Turn it on, then try again. Your calibration is kept";
 
     /// <summary>Eight seconds of readings taken up close become the line for "close", or a word on what went wrong.</summary>
-    public static (int? line, string msg) Judge(List<int> got, int floor)
+    public static (int? line, string msg) Judge(List<int> got, int floor, string deaf)
     {
-        if (got == null || got.Count < 3) return (null, "Couldn’t hear the phone. Keep AbxDock open on it with Bluetooth on, and try again");
+        if (got == null || got.Count < 3) return (null, deaf);
         var sorted = got.OrderBy(x => x).ToList();
         var typical = sorted[sorted.Count / 2];
         // "Close" can't be weaker than the floor, so a spot that reads near or under it could never cross the line again:
@@ -146,11 +199,17 @@ public static class Near
 
     public static void Beacon(bool on)
     {
+        _ = WatchRadio();
         lock (Gate)
         {
             try
             {
-                if (on && publisher == null)
+                if (on && RadioOn == false)                   // switched off: no use trying every few seconds (it said so once)
+                {
+                    if (publisher != null) { publisher.Stop(); publisher = null; }
+                    BeaconStatus = "no-bluetooth";
+                }
+                else if (on && publisher == null)
                 {
                     var w = new Windows.Storage.Streams.DataWriter();
                     w.WriteBytes("ABXP"u8.ToArray());
@@ -169,6 +228,7 @@ public static class Near
                     Server.Diag("near: saying this PC's hello, for a phone to listen for");
                 }
                 else if (!on && publisher != null) { publisher.Stop(); publisher = null; BeaconStatus = "off"; Server.Diag("near: stopped this PC's hello"); }
+                else if (!on) BeaconStatus = "off";
             }
             catch (Exception e) { publisher = null; BeaconStatus = "no-bluetooth"; Server.Diag("near: hello, " + e.Message); }
         }

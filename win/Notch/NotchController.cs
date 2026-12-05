@@ -212,7 +212,7 @@ public sealed class NotchController : IDisposable
                 h.Post(new { t = "toast-gone", id = seen.id });               // the browser's copy gives way to the one that can be answered
             lately[n.title] = (DateTime.Now, id, true);
         }
-        h.Post(new { t = "toast", id, src = "phone", n.app, n.title, body = n.text, n.icon, n.at, n.reply, n.call, n.canAnswer, n.canDecline, n.state, quiet = !n.call && !h.Showing });
+        h.Post(new { t = "toast", id, src = "phone", n.app, n.title, body = n.text, n.icon, n.at, n.reply, n.call, n.canAnswer, n.canDecline, n.state, n.beat, quiet = !n.call && !h.Showing });
     });
     void OnPhoneGone(string key) => ui.InvokeAsync(() => h.Post(new { t = "toast-gone", id = "p:" + key }));
 

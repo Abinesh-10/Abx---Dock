@@ -73,7 +73,7 @@ class NotifService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         silenced = null
-        main.removeCallbacks(callWatch); callKey = null; callSbn = null
+        main.removeCallbacks(callWatch); callKey = null; callSbn = null; watchMode(false)
         listening = false
         if (live === this) live = null
         mediaThread?.interrupt()
@@ -178,15 +178,19 @@ class NotifService : NotificationListenerService() {
     // The dialer redraws its notification many times (and swaps it when answered), so the notification alone can't say
     // when a call ends: that made it vanish from the PC after a second or two. The phone's audio mode says whether it is
     // ringing or being talked on, and the call is over only when both that and the notification agree.
+    // Hanging up shows the moment the audio mode goes back to normal (Android 12+ says so as it happens), which also
+    // catches a call ended and another dialled within a second: that used to run on as one call, its clock still going.
+    // While talking, the PC hears "still on" every half minute, so a lost "it's over" can't leave a call up for hours.
     @Volatile private var callKey: String? = null
     @Volatile private var callSbn: StatusBarNotification? = null
     private var callState = ""
     private var quietFor = 0
     private var bare = 0
+    private var saidAt = 0L
     private val callWatch = object : Runnable {
         override fun run() {
             val key = callKey ?: return
-            val pkg = callSbn?.packageName ?: return
+            val pkg = callSbn?.packageName ?: return endCall()
             val latest = runCatching { activeNotifications.firstOrNull { it.packageName == pkg && it.notification.category == Notification.CATEGORY_CALL } }.getOrNull()
             val mode = (getSystemService(Context.AUDIO_SERVICE) as AudioManager).mode
             val talking = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
@@ -197,14 +201,33 @@ class NotifService : NotificationListenerService() {
                 else -> ""
             }
             bare = if (latest == null) bare + 1 else 0
+            val now = SystemClock.elapsedRealtime()
             if (state == "" || bare > 12) {                       // gone for about two seconds, or long without any notification
                 if (++quietFor >= 3 || bare > 12) { endCall(); return }
             } else {
                 quietFor = 0
                 if (latest != null) callSbn = latest
-                if (state != callState) { callState = state; callSbn?.let { s -> out.execute { send(s, key, state) } } }
+                if (state != callState || (state == "talking" && now - saidAt > 30_000)) {
+                    callState = state; saidAt = now
+                    callSbn?.let { s -> out.execute { send(s, key, state) } }
+                }
             }
             main.postDelayed(this, 700)
+        }
+    }
+
+    private var modeListener: Any? = null                       // an AudioManager.OnModeChangedListener (Android 12+)
+    private fun watchMode(on: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT < 31) return
+        val am = getSystemService(AudioManager::class.java) ?: return
+        if (on && modeListener == null) {
+            val l = AudioManager.OnModeChangedListener { mode ->
+                if (mode == AudioManager.MODE_NORMAL && callKey != null && callState == "talking") endCall()    // hung up
+            }
+            runCatching { am.addOnModeChangedListener(mainExecutor, l); modeListener = l }
+        } else if (!on) {
+            (modeListener as? AudioManager.OnModeChangedListener)?.let { runCatching { am.removeOnModeChangedListener(it) } }
+            modeListener = null
         }
     }
 
@@ -212,9 +235,44 @@ class NotifService : NotificationListenerService() {
         val key = callKey ?: return
         callKey = null; callSbn = null; callState = ""
         main.removeCallbacks(callWatch)
+        watchMode(false)
         if (silenced == key) quiet(null)
         shown.remove(key)
-        out.execute { PcLink.call(this, "POST", "api/phone/gone", JSONObject().put("key", key)) }
+        out.execute {                                             // the PC must hear this one, or the call stays on its notch
+            for (i in 0 until 4) {
+                if (PcLink.call(this, "POST", "api/phone/gone", JSONObject().put("key", key)) != null) break
+                sleep(2000)
+            }
+        }
+    }
+
+    // ---- answering from the PC ----
+    // Android 14+ won't let the dialer's own Answer button open its call screen when pressed from the background (it is
+    // refused outright), so the phone's own dialer is answered through Android's call service, which needs "make and
+    // manage phone calls" (asked once in the app). Decline and Hang up are plain buttons with no screen, so they work as they are.
+    private fun telecom() = getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+    private fun viaTelecom(pkg: String) = android.os.Build.VERSION.SDK_INT >= 26 &&
+        checkSelfPermission(android.Manifest.permission.ANSWER_PHONE_CALLS) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+        pkg == runCatching { telecom()?.defaultDialerPackage }.getOrNull()
+    /** Whether the PC may offer Answer: only when it would really work. */
+    private fun canAnswer(sbn: StatusBarNotification): Boolean {
+        if (viaTelecom(sbn.packageName)) return true
+        val a = callAction(sbn.notification, true) ?: return false
+        return android.os.Build.VERSION.SDK_INT < 34 || !a.actionIntent.isActivity
+    }
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun answer(sbn: StatusBarNotification) {
+        if (viaTelecom(sbn.packageName)) { runCatching { telecom()?.acceptRingingCall() }; return }
+        callAction(sbn.notification, true)?.let { runCatching { press(it.actionIntent) } }
+    }
+
+    /** Presses another app's button. One that opens a screen also needs this app's say-so on Android 14+. */
+    private fun press(p: PendingIntent, fill: Intent? = null) {
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            val mode = if (android.os.Build.VERSION.SDK_INT >= 36) android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                else @Suppress("DEPRECATION") android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+            p.send(this, 0, fill, null, null, null, android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode).toBundle())
+        } else p.send(this, 0, fill)
     }
 
     // apps' own reply buttons stay usable after their notification is cleared (a reply typed on the PC a little later)
@@ -227,10 +285,11 @@ class NotifService : NotificationListenerService() {
         if (sbn.packageName != packageName && n.category == Notification.CATEGORY_CALL) {
             if (callKey == null) {
                 if (!isIncomingCall(n)) return                    // a call placed from the phone: nothing to announce
-                callKey = sbn.key; callSbn = sbn; callState = "ringing"; quietFor = 0; bare = 0
+                callKey = sbn.key; callSbn = sbn; callState = "ringing"; quietFor = 0; bare = 0; saidAt = SystemClock.elapsedRealtime()
                 shown[sbn.key] = sbn
                 out.execute { send(sbn, sbn.key, "ringing") }
                 main.postDelayed(callWatch, 700)
+                watchMode(true)
             } else if (sbn.packageName == callSbn?.packageName) callSbn = sbn
             return
         }
@@ -295,8 +354,8 @@ class NotifService : NotificationListenerService() {
         val j = JSONObject().put("key", key).put("pkg", pkg).put("app", app).put("title", title(n)).put("text", text(n))
             .put("at", sbn.postTime).put("reply", replyAction(n) != null)
         if (state != "") {
-            j.put("call", true).put("state", state).put("reply", false)
-                .put("answer", state == "ringing" && callAction(n, true) != null).put("decline", callAction(n, false) != null)
+            j.put("call", true).put("state", state).put("reply", false).put("beat", true)      // beat: says "still on" while talking
+                .put("answer", state == "ringing" && canAnswer(sbn)).put("decline", callAction(n, false) != null)
             if (text(n).isEmpty()) j.put("text", if (state == "talking") "On call" else "Incoming call")
         }
         if (pkg !in iconSent) icon(pkg)?.let { j.put("icon", it) }
@@ -329,16 +388,10 @@ class NotifService : NotificationListenerService() {
         val sbn = (if (key == callKey) callSbn else null) ?: shown[key] ?: runCatching { activeNotifications.firstOrNull { it.key == key } }.getOrNull()
         if (sbn == null) { if (a.optString("a") == "reply") replies[key]?.let { reply(it, a.optString("text")) }; return }
         when (a.optString("a")) {
-            "open" -> runCatching {
-                val intent = sbn.notification.contentIntent ?: return
-                if (android.os.Build.VERSION.SDK_INT >= 34) {
-                    val o = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
-                    intent.send(this, 0, null, null, null, null, o.toBundle())
-                } else intent.send()
-            }
+            "open" -> runCatching { press(sbn.notification.contentIntent ?: return) }
             "call" -> {
-                val action = callAction(sbn.notification, a.optString("which") == "answer") ?: return
-                runCatching { action.actionIntent.send() }
+                if (a.optString("which") == "answer") answer(sbn)
+                else callAction(sbn.notification, false)?.let { runCatching { press(it.actionIntent) } }
             }
             "silence" -> quiet(key)
             "dismiss" -> cancelNotification(key)

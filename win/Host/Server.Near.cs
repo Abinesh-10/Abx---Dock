@@ -26,8 +26,20 @@ public static partial class Server
     static readonly ConcurrentDictionary<string, DateTime> AwayHearers = new();
     static System.Threading.Timer awayTimer;
 
-    static void BeaconUpdate() =>
+    static void BeaconUpdate()
+    {
+        if (!radioWired) { radioWired = true; Near.RadioChanged += OnRadio; }
         Near.Beacon(!Hearers.IsEmpty || AwayHearers.Values.Any(t => DateTime.UtcNow - t < TimeSpan.FromSeconds(75)));
+    }
+    static bool radioWired;
+    // Bluetooth switched back on: the hello starts again by itself, nothing to calibrate. Phones on the dock screen hear
+    // either way, so they can say "Bluetooth is off on the PC" instead of quietly never firing.
+    static void OnRadio()
+    {
+        BeaconUpdate();
+        Near.Listen(!NearIds.IsEmpty);
+        foreach (var h in Hearers.Keys) NearCfg(h);
+    }
 
     /// <summary>A phone's background link: it listens away from the dock ("hear"), or was brought close there ("hit").</summary>
     public static object NearAway(string tok, JsonElement b)
@@ -68,7 +80,7 @@ public static partial class Server
     static void NearCfg(WebSocket ws)
     {
         if (Clients.TryGetValue(ws, out var gate))
-            _ = SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "near-cfg", pc = Near.PcId, close = Near.HearThreshold }));
+            _ = SendRaw(ws, gate, JsonSerializer.SerializeToUtf8Bytes(new { t = "near-cfg", pc = Near.PcId, close = Near.HearThreshold, pcOff = Near.RadioOn == false }));
     }
 
     /// <summary>The Hub's "See it" button: the same greeting, with no phone involved.</summary>
@@ -107,14 +119,19 @@ public static partial class Server
     /// <summary>"Bring it close" as the Hub shows it, for whichever way it works now.</summary>
     public static object NearInfo(string msg)
     {
-        var hear = !Hearers.IsEmpty;
-        var status = hear ? (Near.BeaconStatus == "no-bluetooth" ? "no-bluetooth" : "listening") : Near.Status;
+        // a phone that listens (any lately, even from the background) is judged by this PC's hello, an older one by this PC's ears
+        var hear = !Hearers.IsEmpty || !AwayHearers.IsEmpty || (Near.Status == "off" && Near.HearCalibrated);
+        var status = Near.RadioOn == false ? "no-bluetooth"
+            : hear ? (Near.BeaconStatus == "no-bluetooth" ? "no-bluetooth" : Near.BeaconStatus == "on" ? "listening" : "off") : Near.Status;
         return new { status, threshold = hear ? Near.HearThreshold : Near.Threshold, calibrated = hear ? Near.HearCalibrated : Near.Calibrated, last = hear ? hearLast : Near.Last, msg };
     }
 
     /// <summary>The Hub's Calibrate: a phone that listens takes the readings itself, otherwise this PC listens for the phone.</summary>
     public static async Task<string> NearCalibrate()
     {
+        await Near.WatchRadio();
+        if (Near.RadioOn == false) return Near.RadioOff;
+        if (hearCal is { Task.IsCompleted: false }) return "Already calibrating: keep the phone held there";
         var active = DeviceBook.Active?.name;
         var ws = Hearers.Keys.FirstOrDefault(w => DevOf.TryGetValue(w, out var d) && d == active) ?? Hearers.Keys.FirstOrDefault();
         if (ws == null || !Clients.TryGetValue(ws, out var gate)) return await Near.Calibrate();
@@ -124,7 +141,7 @@ public static partial class Server
         var got = await Task.WhenAny(tcs.Task, Task.Delay(12000)) == tcs.Task ? tcs.Task.Result : null;
         if (hearCal == tcs) { hearCal = null; hearCalFrom = null; }
         Diag($"near: the phone heard this PC {got?.Count ?? 0} times while calibrating");
-        var (line, msg) = Near.Judge(got, Near.HearFloor);
+        var (line, msg) = Near.Judge(got, Near.HearFloor, "The phone couldn’t hear this PC. Keep AbxDock open on the phone, with Bluetooth on on both, and try again");
         if (line is int l) { Store.Update(d => d.pc.nearHear = l); foreach (var h in Hearers.Keys) NearCfg(h); }
         return msg;
     }

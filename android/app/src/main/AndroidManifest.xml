@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- answering a call from the PC: Android 14+ won't open the dialer's own Answer button from the background, so the
+         phone's dialer is answered through Android's call service (asked once) -->
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- AbxDock updates itself from the paired PC (and adds "Notifications on PC" that way, see Installer.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

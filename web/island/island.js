@@ -681,9 +681,10 @@ function onToast(m) {
   $('.v-toast').classList.toggle('talking', talking);
   $('.v-toast').classList.toggle('go', !call);
   if (talking) { $('.t-decl').hidden = !m.canDecline; $('.t-ans').hidden = true; hush.hidden = true; }
-  // a call card lives as long as the call does (the phone says when it is over); the limits only cover a lost link
+  // a call card lives as long as the call does (the phone says when it is over); the limits only cover a lost link. A
+  // phone that says "still on" every half minute (beat) loses its card 100 s after it goes quiet, an older one after hours
   const since = talking ? (sameCall && toast.since) || Date.now() : 0;
-  toast = { id: m.id, call, rid: m.rid || '', since, until: call ? Date.now() + (talking ? 4 * 3600e3 : 90e3) : inside ? Infinity : Date.now() + (m.reply ? 7000 : 5200) };
+  toast = { id: m.id, call, rid: m.rid || '', since, until: call ? Date.now() + (talking ? (m.beat ? 100e3 : 4 * 3600e3) : 90e3) : inside ? Infinity : Date.now() + (m.reply ? 7000 : 5200) };
   ringing(call && !talking && !hush.classList.contains('on'));
   if (talking) callClock();
   refresh();
@@ -740,8 +741,10 @@ const answer = (a) => (e) => {
   if (!toast) return;
   post({ t: 'phone-call', id: toast.id, a });
   ringing(false);
+  // answering: the card stays, and turns into the call (with its clock) when the phone says it was picked up
+  if (a === 'answer') { $('.t-ans').hidden = true; $('.t-sil').hidden = true; $('.t-body').textContent = 'Answering…'; return; }
   toast = null; refresh();
-  showNotice(a === 'answer' ? 'phone' : 'phone-off', a === 'answer' ? 'Answering on your phone' : 'Call declined', '', 2400);
+  showNotice('phone-off', 'Call declined', '', 2400);
 };
 $('.t-ans').addEventListener('click', answer('answer'));
 // Silence: the phone stops ringing, the call stays so it can still be answered or declined.

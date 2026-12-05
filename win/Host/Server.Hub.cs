@@ -362,11 +362,13 @@ public static partial class Server
             case "/api/hub/near":
                 {
                     string msg = "";
+                    await Near.WatchRadio();
                     if (post)
                     {
                         var what = S(await Body(ctx), "a");
                         if (what == "calibrate") msg = await NearCalibrate();
                         else if (what == "try") { await Task.Delay(300); TryDrop(); }
+                        else if (what == "bt-on") msg = await Near.TurnRadioOn();
                     }
                     await Reply(ctx, 200, NearInfo(msg));
                     return;

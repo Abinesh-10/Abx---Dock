@@ -141,7 +141,7 @@ function badges() {
 }
 
 // ------------------------------------------------------------------ Devices
-async function loadDevices() { if (!S.near) api('hub/near').then((n) => { S.near = n; paint(true); }).catch(() => {}); S.conn = await api('hub/connect'); if (!S.wol) { S.wol = {}; api('hub/wol').then((w) => { S.wol = w; paint(true); }).catch(() => { S.wol = null; }); } }
+async function loadDevices() { api('hub/near').then((n) => { S.near = n; paint(true); }).catch(() => {}); S.conn = await api('hub/connect'); if (!S.wol) { S.wol = {}; api('hub/wol').then((w) => { S.wol = w; paint(true); }).catch(() => { S.wol = null; }); } }
 
 const ring = (lvl) => {
   const c = 2 * Math.PI * 19, off = c * (1 - Math.max(0, Math.min(100, lvl)) / 100);
@@ -194,8 +194,8 @@ function renderDevices() {
     <div class="dev-acts"><button class="btn primary sm" data-act="pair-go">Pair and set up</button><button class="btn ghost sm" data-act="pair-close">Cancel</button></div>${pr.msg ? `<p class="pmsg">${esc(pr.msg)}</p>` : ''}`
     : `<p>No USB cable needed. Android’s Wireless debugging pairs this PC with your phone once; AbxDock then sets the phone up for the background.</p><button class="btn sm" data-act="pair-open">Set up wirelessly</button>`) : ''}</div></div>`;
   const nr = S.near;
-  const nearCard = nr ? `<div class="sec"><h2>Bring it close</h2><div class="card pairc"><p>Touch the top of your phone to the top of the screen, beside the camera, with AbxDock open on it, to send things across. It reacts only up close, once each time you bring it. Turn it on in the phone under Setup, Phone &amp; PC; calibrate with the phone touching that spot.${nr.status === 'no-bluetooth' ? ' <b>Bluetooth on this PC isn’t available.</b>' : ''}</p>
-    ${nr.msg ? `<p class="pmsg">${esc(nr.msg)}</p>` : ''}<div class="dev-acts"><button class="btn sm" data-act="near-cal">${nr.calibrated ? 'Calibrate again' : 'Calibrate'}</button><button class="btn ghost sm" data-act="near-try">See the effect</button></div></div></div>` : '';
+  const nearCard = nr ? `<div class="sec"><h2>Bring it close</h2><div class="card pairc"><p>Touch the top of your phone to the top of the screen, beside the camera, with AbxDock open on it, to send things across. It reacts only up close, once each time you bring it. Turn it on in the phone under Setup, Phone &amp; PC; calibrate with the phone touching that spot.${nr.calibrated ? ` Calibrated: close is ${nr.threshold} dBm, kept through restarts.` : ''}${nr.status === 'no-bluetooth' ? ' <b>Bluetooth is off on this PC, so the phone can’t hear it.</b>' : ''}</p>
+    ${nr.msg ? `<p class="pmsg">${esc(nr.msg)}</p>` : ''}<div class="dev-acts">${nr.status === 'no-bluetooth' ? '<button class="btn sm" data-act="near-bt">Turn on Bluetooth</button>' : `<button class="btn sm" data-act="near-cal">${nr.calibrated ? 'Calibrate again' : 'Calibrate'}</button>`}<button class="btn ghost sm" data-act="near-try">See the effect</button></div></div></div>` : '';
   // one card for adding: scan or copy, then the PIN. The phone gets the build that can send notifications and calls
   const tail = view.addFor === 'phone' ? '/app/full' : '/app';
   const short = (a) => esc(a.replace('http://', ''));
@@ -471,6 +471,7 @@ async function action(a, el) {
     else if (a === 'callme') { await api('hub/callme', { dev: el.dataset.dev }); toast('Calling your phone…'); }
     else if (a === 'near-cal') { S.near = { ...S.near, msg: 'Hold the top edge of the phone against the top of the screen, beside the camera, for eight seconds…' }; paint(true); S.near = await api('hub/near', { a: 'calibrate' }); paint(true); }
     else if (a === 'near-try') { await api('hub/near', { a: 'try' }); }
+    else if (a === 'near-bt') { S.near = await api('hub/near', { a: 'bt-on' }); paint(true); }
     else if (a === 'add-for') { view.addFor = el.dataset.v; paint(true); }
     else if (a === 'main') { await api('hub/main', { dev: el.dataset.dev }); toast(el.dataset.dev ? 'The PC now follows this device' : 'The PC chooses by itself again'); await refresh(true); }
     else if (a === 'rename') {

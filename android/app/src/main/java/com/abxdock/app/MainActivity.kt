@@ -140,6 +140,11 @@ class MainActivity : Activity() {
             && !prefs.getBoolean("nearHearAsked", false)) {
             prefs.edit().putBoolean("nearHearAsked", true).apply()
             requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_SCAN), 41)
+        } else if (NotifService.live != null && checkSelfPermission(android.Manifest.permission.ANSWER_PHONE_CALLS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            && !prefs.getBoolean("answerAsked", false)) {
+            // calls already show on the PC: its Answer button needs "make and manage phone calls" (asked once, never again)
+            prefs.edit().putBoolean("answerAsked", true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.ANSWER_PHONE_CALLS), 42)
         }
         NearBeacon.start(this)
     }

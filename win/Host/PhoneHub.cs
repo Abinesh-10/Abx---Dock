@@ -9,7 +9,9 @@ using System.Threading.Tasks;
 namespace AbxDock.Host;
 
 /// <summary>A notification from a paired phone.</summary>
-public sealed record PhoneNotif(string key, string app, string title, string text, long at, bool reply, string icon, bool call = false, bool canAnswer = false, bool canDecline = false, string state = "", string pkg = "");
+/// <remarks><c>beat</c>: the phone repeats a call's state every half minute while it lasts (0.9.12 on), so a call can be
+/// dropped soon after the phone falls silent; an older phone says it only on change.</remarks>
+public sealed record PhoneNotif(string key, string app, string title, string text, long at, bool reply, string icon, bool call = false, bool canAnswer = false, bool canDecline = false, string state = "", string pkg = "", bool beat = false);
 
 /// <summary>
 /// Phone notifications, both ways. The phone posts what appears in its shade; the PC queues what the user does with
@@ -117,7 +119,7 @@ public static class PhoneHub
         var at = b.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.Number ? a.GetInt64() : DateTimeOffset.Now.ToUnixTimeMilliseconds();
         var reply = b.TryGetProperty("reply", out var r) && r.ValueKind == JsonValueKind.True;
         bool Flag(string k) => b.TryGetProperty(k, out var f) && f.ValueKind == JsonValueKind.True;
-        Posted?.Invoke(new PhoneNotif(id, Trim(S("app"), 40), Trim(S("title"), 120), Trim(S("text"), 400), at, reply, Icons.GetValueOrDefault(pkg, ""), Flag("call"), Flag("answer"), Flag("decline"), S("state"), pkg));
+        Posted?.Invoke(new PhoneNotif(id, Trim(S("app"), 40), Trim(S("title"), 120), Trim(S("text"), 400), at, reply, Icons.GetValueOrDefault(pkg, ""), Flag("call"), Flag("answer"), Flag("decline"), S("state"), pkg, Flag("beat")));
         if (reply) { Replyable[id] = (token, key); while (Replyable.Count > 200) Replyable.TryRemove(Replyable.Keys.First(), out _); }
         return !Icons.ContainsKey(pkg);
     }
