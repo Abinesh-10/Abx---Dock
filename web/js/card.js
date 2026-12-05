@@ -231,6 +231,15 @@
     g.restore();
   }
 
+  /** The AbxDock mark, 28 px wide, standing on the given baseline: the A and the docking piece in one colour, the D in another. */
+  const MARK = ['M156 780 L424 244 H494 V780 Z', 'M530 244 H600 C617.1 244 633.8 245.6 650 248.7 V366 C650 412.4 687.6 450 734 450 H860.8 C865.5 469.9 868 490.7 868 512 C868 660 748 780 600 780 H530 Z', 'M742 226 H820 C849.8 226 874 250.2 874 280 V358 C874 387.8 849.8 412 820 412 H742 C712.2 412 688 387.8 688 358 V280 C688 250.2 712.2 226 742 226 Z'];
+  function mark(g, x, base, ink, hot) {
+    const k = 28 / 718;
+    g.save(); g.translate(x - 156 * k, base - 780 * k); g.scale(k, k);
+    MARK.forEach((d, i) => { g.fillStyle = i === 1 ? hot : ink; g.fill(new Path2D(d)); });
+    g.restore();
+  }
+
   function player(g, W, H, lines, from, to, meta, art, pal) {
     wash(g, W, H, art, pal);
     const story = H / W > 1.6, square = H === W;
@@ -284,9 +293,8 @@
 
     // the mark
     const markY = H - (story ? 128 : square ? 62 : 74);
-    const sq = (x, c) => { g.fillStyle = c; round(g, x, markY - 13, 11, 11, 3); g.fill(); };
-    sq(PAD, 'rgba(255,255,255,.45)'); sq(PAD + 16, 'rgba(255,255,255,.9)'); sq(PAD + 32, 'rgba(255,255,255,.45)');
-    g.font = `500 21px ${MONO}`; g.fillStyle = 'rgba(255,255,255,.45)'; setSpacing(g, 5); g.fillText('ABXDOCK', PAD + 60, markY - 2); setSpacing(g, 0);
+    mark(g, PAD, markY - 2, 'rgba(255,255,255,.45)', 'rgba(255,255,255,.9)');
+    g.font = `500 21px ${MONO}`; g.fillStyle = 'rgba(255,255,255,.45)'; setSpacing(g, 5); g.fillText('ABXDOCK', PAD + 42, markY - 2); setSpacing(g, 0);
   }
 
   /**
@@ -321,10 +329,9 @@
     // ---- top: the mark, small and quiet
     const markY = story ? 168 : 112;
     const accent = pal[0].s < 0.12 ? { h: 18, s: 0.95, l: 0.58 } : mix(pal[0], { s: clamp(pal[0].s * 1.2, 0.55, 1), l: look === 'light' ? 0.45 : 0.64 });
-    const sq = (x, c) => { g.fillStyle = c; round(g, x, markY - 15, 12, 12, 3.2); g.fill(); };
-    sq(PAD, ink(0.5)); sq(PAD + 17, hsl(accent)); sq(PAD + 34, ink(0.5));
+    mark(g, PAD, markY - 3, ink(0.5), hsl(accent));
     g.font = `500 22px ${MONO}`; g.fillStyle = ink(0.5); setSpacing(g, 6);
-    g.fillText('ABXDOCK', PAD + 64, markY - 3);
+    g.fillText('ABXDOCK', PAD + 44, markY - 3);
     setSpacing(g, 0);
 
     // ---- bottom: the cover and the song, the way a music app credits a lyric

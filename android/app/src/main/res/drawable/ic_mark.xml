@@ -1,14 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The AbxDock mark (web/icon.svg scaled ×0.7 around the centre) inside the adaptive icon's 66dp safe zone -->
+<!-- The AbxDock mark (web/icon.svg): A and D with a piece docking into the D, inside the adaptive icon's 66dp safe zone -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#ECEBE6" android:strokeWidth="2.8"
-        android:pathData="M43.5,33 h21 a10.5,10.5 0 0 1 10.5,10.5 v21 a10.5,10.5 0 0 1 -10.5,10.5 h-21 a10.5,10.5 0 0 1 -10.5,-10.5 v-21 a10.5,10.5 0 0 1 10.5,-10.5 z" />
-    <path android:fillColor="#ECEBE6"
-        android:pathData="M41.8,55.4 h4.1 a1.8,1.8 0 0 1 1.8,1.8 v4.1 a1.8,1.8 0 0 1 -1.8,1.8 h-4.1 a1.8,1.8 0 0 1 -1.8,-1.8 v-4.1 a1.8,1.8 0 0 1 1.8,-1.8 z" />
-    <path android:fillColor="#FF5B1F"
-        android:pathData="M51.95,55.4 h4.1 a1.8,1.8 0 0 1 1.8,1.8 v4.1 a1.8,1.8 0 0 1 -1.8,1.8 h-4.1 a1.8,1.8 0 0 1 -1.8,-1.8 v-4.1 a1.8,1.8 0 0 1 1.8,-1.8 z" />
-    <path android:fillColor="#ECEBE6"
-        android:pathData="M62.1,55.4 h4.1 a1.8,1.8 0 0 1 1.8,1.8 v4.1 a1.8,1.8 0 0 1 -1.8,1.8 h-4.1 a1.8,1.8 0 0 1 -1.8,-1.8 v-4.1 a1.8,1.8 0 0 1 1.8,-1.8 z" />
+    <group android:pivotX="515" android:pivotY="503" android:scaleX="0.0703" android:scaleY="0.0703" android:translateX="-461" android:translateY="-449">
+        <path android:fillColor="#F2EEE4" android:pathData="M156 780 L424 244 H494 V780 Z" />
+        <path android:fillColor="#FF4F1F" android:pathData="M530 244 H600 C617.1 244 633.8 245.6 650 248.7 V366 C650 412.4 687.6 450 734 450 H860.8 C865.5 469.9 868 490.7 868 512 C868 660 748 780 600 780 H530 Z" />
+        <path android:fillColor="#F2EEE4" android:pathData="M742 226 H820 C849.8 226 874 250.2 874 280 V358 C874 387.8 849.8 412 820 412 H742 C712.2 412 688 387.8 688 358 V280 C688 250.2 712.2 226 742 226 Z" />
+    </group>
 </vector>
